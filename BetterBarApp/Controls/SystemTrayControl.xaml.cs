@@ -159,7 +159,16 @@ public partial class SystemTrayControl : UserControl
         btn.Click += (_, _) =>
         {
             OverflowPopup.PlacementTarget = btn;
-            OverflowPopup.Placement = _verticalBar ? PlacementMode.Right : PlacementMode.Top;
+            // Open toward the usable desktop area on all four taskbar edges.
+            var position = (Window.GetWindow(this) as BetterBarApp.Windows.PanelWindow)?.Panel.Position
+                           ?? (_verticalBar ? PanelPosition.Left : PanelPosition.Bottom);
+            OverflowPopup.Placement = position switch
+            {
+                PanelPosition.Left => PlacementMode.Right,
+                PanelPosition.Right => PlacementMode.Left,
+                PanelPosition.Top => PlacementMode.Bottom,
+                _ => PlacementMode.Top,
+            };
             OverflowPopup.IsOpen = !OverflowPopup.IsOpen;
         };
         btn.AllowDrop = true;
