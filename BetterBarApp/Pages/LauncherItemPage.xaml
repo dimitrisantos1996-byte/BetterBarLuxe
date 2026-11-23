@@ -25,10 +25,19 @@
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <StackPanel Orientation="Horizontal">
-                        <ui:TextBox x:Name="DirectoryBox" IsReadOnly="True" MinWidth="300" Margin="0,0,8,0"/>
-                        <ui:Button Content="Browse…" Click="Browse_Click"/>
-                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MinWidth="0"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBox x:Name="DirectoryBox" Grid.Column="0"
+                                    MinWidth="0" HorizontalAlignment="Stretch"
+                                    Margin="0,0,8,0" ToolTip="Type a folder path, then press Enter or leave the field"
+                                    KeyDown="DirectoryBox_KeyDown"
+                                    LostKeyboardFocus="DirectoryBox_LostKeyboardFocus"/>
+                        <ui:Button Grid.Column="1" Content="Browse…" MinWidth="84"
+                                   Click="Browse_Click"/>
+                    </Grid>
                 </ui:CardControl>
 
                 <ui:CardControl Icon="{ui:SymbolIcon TextBulletListLtr24}" Margin="0,0,0,8">
