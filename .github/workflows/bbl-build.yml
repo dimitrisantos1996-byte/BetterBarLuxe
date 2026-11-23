@@ -1,9 +1,10 @@
 name: BBL Windows build and tests
+
+# Only the develop branch builds automatically. The owner controls merges to main.
 on:
   push:
     branches:
-      - main
-      - 'bbl/**'
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -15,29 +16,94 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Verify .NET SDK
         run: dotnet --info
+
       - name: Restore
         run: dotnet restore BetterBar.sln
+
       - name: Build (Release)
         run: dotnet build BetterBar.sln --configuration Release --no-restore
+
       - name: Test
         run: dotnet test BetterBarApp.Tests/BetterBarApp.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=bbl-test-results.trx"
-      - name: Publish portable development build
-        shell: pwsh
-        run: dotnet publish BetterBarApp/BetterBarApp.csproj --configuration Release --no-restore --output "$env:RUNNER_TEMP\BetterBarLuxe"
-      - name: Save build on local Windows runner
+
+      - name: Publish portable development build to temporary staging
         shell: pwsh
         run: |
-          $sha = $env:GITHUB_SHA.Substring(0, 7)
-          $source = Join-Path $env:RUNNER_TEMP 'BetterBarLuxe'
-          $target = Join-Path $env:LOCALAPPDATA "BetterBarLuxe\\Builds\\$sha"
-          New-Item -Path $target -ItemType Directory -Force | Out-Null
-          Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
-          Write-Host "BBL test build saved to $target"
-      # GitHub artifact upload is temporarily disabled: this account currently
-      # has no free GitHub Actions artifact storage quota. The portable output
-      # is still published to RUNNER_TEMP\\BetterBarLuxe on bblbuild.
-      - name: Show local development build path
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP "BBL-publish-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path -LiteralPath $stage) {
+            Remove-Item -LiteralPath $stage -Recurse -Force
+          }
+          "BBL_STAGE=$stage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          dotnet publish BetterBarApp/BetterBarApp.csproj --configuration Release --no-restore --output "$stage"
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
+          if (-not (Test-Path -LiteralPath (Join-Path $stage 'BetterBarApp.exe'))) {
+            throw "Published executable not found in $stage"
+          }
+
+      - name: Move BBL builds and test reports into Dimit Downloads
         shell: pwsh
-        run: Write-Host "Local build at $env:RUNNER_TEMP\\BetterBarLuxe"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $downloads = 'C:\Users\Dimit\Downloads'
+          if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
+            throw "Expected Downloads directory does not exist: $downloads"
+          }
+
+          # Previous BBL workflow saved builds under LocalAppData.
+          # Move those old outputs too, rather than leaving duplicate artefacts.
+          $oldRoot = Join-Path $env:LOCALAPPDATA 'BetterBarLuxe\Builds'
+          if (Test-Path -LiteralPath $oldRoot -PathType Container) {
+            foreach ($oldBuild in (Get-ChildItem -LiteralPath $oldRoot -Directory)) {
+              $oldDest = Join-Path $downloads "BetterBarLuxe-previous-$($oldBuild.Name)"
+              if (Test-Path -LiteralPath $oldDest) {
+                $oldDest = Join-Path $downloads "BetterBarLuxe-previous-$($oldBuild.Name)-$env:GITHUB_RUN_ID"
+              }
+              Move-Item -LiteralPath $oldBuild.FullName -Destination $oldDest -ErrorAction Stop
+              Write-Host "Moved previous BBL build into $oldDest"
+            }
+            if (@(Get-ChildItem -LiteralPath $oldRoot -Force).Count -eq 0) {
+              Remove-Item -LiteralPath $oldRoot -Force
+            }
+          }
+
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $destination = Join-Path $downloads "BetterBarLuxe-develop-$sha-run$env:GITHUB_RUN_ID"
+          if (Test-Path -LiteralPath $destination) {
+            throw "Refusing to overwrite an existing download: $destination"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $env:BBL_STAGE 'BetterBarApp.exe'))) {
+            throw "Staged build missing; nothing has been delivered."
+          }
+
+          # Move instead of copy: the original staging directory is removed.
+          Move-Item -LiteralPath $env:BBL_STAGE -Destination $destination -ErrorAction Stop
+          if (-not (Test-Path -LiteralPath (Join-Path $destination 'BetterBarApp.exe'))) {
+            throw "Build not found in Downloads after move: $destination"
+          }
+
+          $testResults = Join-Path $env:GITHUB_WORKSPACE 'BetterBarApp.Tests\TestResults'
+          if (Test-Path -LiteralPath $testResults -PathType Container) {
+            Move-Item -LiteralPath $testResults -Destination (Join-Path $destination 'TestResults') -ErrorAction Stop
+          }
+
+          @"
+          BetterBarLuxe (BBL) development test build
+          Branch: develop
+          Commit: $env:GITHUB_SHA
+          Run: $env:GITHUB_RUN_ID
+
+          Start: run BetterBarApp.exe from this folder.
+          Before testing: close DisplayFusion and any other BetterBar instance.
+          Start11: leave it enabled and test Start menu, Windows key and flyouts.
+          BBL currently leaves Windows taskbars visible by default.
+          Do not merge into main until the desktop smoke test is complete.
+          "@ | Set-Content -LiteralPath (Join-Path $destination 'READ-ME-FIRST.txt') -Encoding utf8
+
+          Write-Host "BBL_TEST_BUILD=$destination"
+          "### BBL test build" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Build saved to: \`$destination\`" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Executable: \`$destination\BetterBarApp.exe\`" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
