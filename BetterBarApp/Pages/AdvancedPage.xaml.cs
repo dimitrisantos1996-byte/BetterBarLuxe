@@ -10,6 +10,7 @@ public partial class AdvancedPage : Page
     public AdvancedPage()
     {
         InitializeComponent();
+        PageScrolling.Attach(PageScroll, GetType().Name);
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
         InitUpdateCard();
@@ -42,7 +43,7 @@ public partial class AdvancedPage : Page
 
     private void ShowReady(string? version)
     {
-        UpdateStatus.Text = $"Version {version} is ready. Restart BetterBar to finish updating.";
+        UpdateStatus.Text = $"Version {version} is ready. Restart BBL to finish updating.";
         UpdateButton.Content = "Restart to update";
         UpdateButton.IsEnabled = true;
     }
@@ -102,8 +103,8 @@ public partial class AdvancedPage : Page
         var bundle = ConfigTransferService.Read(dlg.FileName);
         if (bundle == null)
         {
-            MessageBox.Show(Window.GetWindow(this)!, "That file isn't a valid BetterBar configuration.",
-                "BetterBar", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(Window.GetWindow(this)!, "That file isn't a valid BBL configuration.",
+                "BBL", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

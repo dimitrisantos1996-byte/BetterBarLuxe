@@ -3,11 +3,12 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:pages="clr-namespace:BetterBarApp.Pages"
-                 Title="BetterBar Settings"
+                 Title="BBL Settings"
                  Icon="pack://application:,,,/app.ico"
                  Width="980" Height="680"
                  MinWidth="720" MinHeight="480"
                  ExtendsContentIntoTitleBar="True"
+                 Background="{DynamicResource WindowBg}"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  WindowStartupLocation="CenterScreen"
@@ -18,13 +19,14 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <ui:TitleBar Grid.Row="0" Title="BetterBar Settings">
+        <ui:TitleBar Grid.Row="0" Title="BBL Settings">
             <ui:TitleBar.Icon>
                 <ui:ImageIcon Source="pack://application:,,,/app.ico"/>
             </ui:TitleBar.Icon>
         </ui:TitleBar>
 
         <ui:NavigationView x:Name="Nav" Grid.Row="1"
+                           Background="{DynamicResource WindowBg}"
                            PaneDisplayMode="Left"
                            OpenPaneLength="220"
                            IsBackButtonVisible="Collapsed"

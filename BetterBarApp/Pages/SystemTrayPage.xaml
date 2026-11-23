@@ -17,7 +17,7 @@
 
         <ScrollViewer x:Name="PageScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <TextBlock Text="Shows the notification-area icons. The clock is handled by the Clock item; the sound icon by the Audio Control item."
+                <TextBlock Text="The chevron opens two compact icon grids: Pinned to taskbar and Hidden icons. Drag icons directly between the grids to pin or unpin them. BBL remembers these choices independently of Windows Explorer."
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                            TextWrapping="Wrap" Margin="2,0,0,10"/>
 
@@ -30,6 +30,19 @@
                         </StackPanel>
                     </ui:CardControl.Header>
                     <controls:NumericBox x:Name="RowsBox" Minimum="1" Maximum="5" Step="1" MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Tray icon size on taskbar (px)"/>
+                            <TextBlock Text="Small app notification icons on the bar (8–32 px). The overflow uses its own compact icon grid."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <controls:NumericBox x:Name="IconSizeBox" Minimum="8" Maximum="32"
+                                         Step="1" MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>
 
                 <ui:CardControl Icon="{ui:SymbolIcon AutoFitWidth24}" Margin="0,0,0,8">

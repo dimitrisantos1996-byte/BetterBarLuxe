@@ -616,7 +616,7 @@ public partial class StartMenuWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show(this, "Could not launch:\n" + ex.Message,
-                "BetterBar", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "BBL", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!Pinned) Close();
@@ -641,7 +641,7 @@ public partial class StartMenuWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show(this, "Could not open:\n" + ex.Message,
-                "BetterBar", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "BBL", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!Pinned) Close();
@@ -1197,8 +1197,7 @@ public partial class StartMenuWindow : Window
         var created = QuickLaunchPins.Pin(_item.SourceDirectory, entry);
         if (created == null)
         {
-            MessageBox.Show(this, "Could not pin that item.", "BetterBar",
-                            MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Could not pin that item.", "BBL", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -1339,7 +1338,7 @@ public partial class StartMenuWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show(this, "Could not launch:\n" + ex.Message,
-                "BetterBar", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "BBL", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -1373,7 +1372,7 @@ public partial class StartMenuWindow : Window
             if (failures.Count > 0)
                 MessageBox.Show(this,
                     "Could not add:\n" + string.Join("\n", failures),
-                    "BetterBar", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "BBL", MessageBoxButton.OK, MessageBoxImage.Warning);
 
             // If we were pinned open during a hover-launched drag, release it
             // now so the menu can dismiss normally once focus moves away.

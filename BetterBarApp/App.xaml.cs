@@ -27,6 +27,7 @@ namespace BetterBarApp
             // Apply the saved theme before panels are built so they're born with
             // the right palette (DynamicResource would update them live anyway).
             ThemeService.Initialize();
+            IconTintService.Initialize();
             // Put WPF-UI into Dark so the FluentWindow settings app gets the dark Mica
             // chrome and themed controls. This is independent of the taskbar palette.
             Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
@@ -54,15 +55,9 @@ namespace BetterBarApp
             // start each button's private engine warming in the background (spec §10.1).
             MigrateAndWarmStartButtons();
 
-            bool hasStartButton = PanelManager.Definitions
-                .SelectMany(d => d.Items)
-                .OfType<StartButtonItem>()
-                .Any();
-
-            // Take over the Windows key to open our Start Button (leftmost on the highest-priority
-            // monitor — see PanelManager.FindPrimaryStartButton) when one exists.
-            if (hasStartButton)
-                WinKeyHook.Install(() => PanelManager.FindPrimaryStartButton()?.ToggleMenu());
+            // BBL deliberately does not install a global keyboard hook. This leaves
+            // the physical Windows key and all Win+ shortcuts to Start11 / Explorer.
+            // BBL Start buttons explicitly request the native Start menu on click.
 
             // The config screen no longer opens on startup. With nothing else configured there'd be
             // no way in, so show it only on a truly empty (first-run) profile.

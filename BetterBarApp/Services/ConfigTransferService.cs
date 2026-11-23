@@ -48,7 +48,7 @@ public sealed class PlacementEntry
 public static class ConfigTransferService
 {
     public const string Extension = ".bbconfig";
-    public const string FileFilter = "BetterBar configuration (*.bbconfig)|*.bbconfig|JSON (*.json)|*.json";
+    public const string FileFilter = "BBL configuration (*.bbconfig)|*.bbconfig|JSON (*.json)|*.json";
     private const string FormatId = "BetterBar.Config";
 
     private static readonly JsonSerializerOptions Opts = new()

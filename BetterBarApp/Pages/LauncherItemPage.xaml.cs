@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.IO;
 using BetterBarApp.Models;
 using BetterBarApp.Services;
 using BetterBarApp.Windows;
@@ -37,18 +39,61 @@ public partial class LauncherItemPage : Page
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Select source folder" };
-        if (dlg.ShowDialog() == true)
+        var dlg = new OpenFolderDialog { Title = "Select launcher source folder" };
+        if (Directory.Exists(DirectoryBox.Text)) dlg.InitialDirectory = DirectoryBox.Text;
+        if (dlg.ShowDialog(Window.GetWindow(this)) == true)
         {
             DirectoryBox.Text = dlg.FolderName;
-            Changed(sender, e);
+            CommitDirectory();
         }
+    }
+
+    private void DirectoryBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitDirectory();
+        e.Handled = true;
+        Keyboard.ClearFocus();
+    }
+
+    private void DirectoryBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        CommitDirectory();
+
+    private void CommitDirectory()
+    {
+        if (!_loaded || _item == null) return;
+        string previous = _item.SourceDirectory;
+        string path = Environment.ExpandEnvironmentVariables(DirectoryBox.Text.Trim().Trim('"'));
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            // Blank means restore the launcher’s managed quick-launch directory.
+            _item.SourceDirectory = "";
+            QuickLaunchFolders.Ensure(_item);
+            path = _item.SourceDirectory;
+        }
+        else if (!Directory.Exists(path))
+        {
+            MessageBox.Show(Window.GetWindow(this),
+                "That folder does not exist or cannot be accessed. Choose an existing folder.",
+                "BBL launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            DirectoryBox.Text = _item.SourceDirectory;
+            return;
+        }
+        if (string.Equals(previous, path, StringComparison.OrdinalIgnoreCase))
+        {
+            DirectoryBox.Text = _item.SourceDirectory;
+            return;
+        }
+        _item.SourceDirectory = path;
+        _item.IconOrder.Clear(); // Old ordering belongs to the previous folder.
+        DirectoryBox.Text = path;
+        SettingsService.Save();
+        if (_def != null) PanelManager.RefreshDefinition(_def);
     }
 
     private void Changed(object sender, RoutedEventArgs e)
     {
         if (!_loaded || _item == null) return;
-        _item.SourceDirectory = DirectoryBox.Text.Trim();
         _item.Rows = RowsBox.Value;
         _item.IconSpacing = SpacingBox.Value;
         _item.IconMargin = MarginBox.Value;

@@ -469,7 +469,7 @@
 
                 <!-- Cold-start state shown if the user types before the index is ready -->
                 <TextBlock x:Name="LoadingText" Visibility="Collapsed"
-                           Text="BetterBar is Loading"
+                           Text="BBL is Loading"
                            Foreground="{DynamicResource TaskBtnFg}" Opacity="0.7"
                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
                            Margin="0,16" FontSize="13"/>

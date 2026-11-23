@@ -31,6 +31,23 @@
                     </ComboBox>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Task button labels" FontWeight="SemiBold"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Auto uses icons only on narrow vertical bars, with labels on horizontal bars. Select an explicit mode to override it; hover previews still show window titles."/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ComboBox x:Name="DisplayModeBox" MinWidth="240" SelectionChanged="DisplayMode_Changed">
+                        <ComboBoxItem Content="Auto (icons only on vertical bars)"/>
+                        <ComboBoxItem Content="Icons and text"/>
+                        <ComboBoxItem Content="Icons only"/>
+                        <ComboBoxItem Content="Text only"/>
+                    </ComboBox>
+                </ui:CardControl>
+
                 <ui:CardControl Icon="{ui:SymbolIcon TextBulletListLtr24}" Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>
@@ -47,12 +64,25 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="Max button width (px)" VerticalAlignment="Center"/>
-                            <TextBlock Text="The widest a button gets; buttons shrink below this to fit when space runs out."
+                            <TextBlock Text="Maximum horizontal button width, or button size on vertical bars. Supports compact 10 px buttons and shrinks further only when needed."
                                        FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <controls:NumericBox x:Name="MaxWidthBox" Minimum="40" Maximum="400" Step="10"
+                    <controls:NumericBox x:Name="MaxWidthBox" Minimum="10" Maximum="400" Step="1"
                                   MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Task icon size (px)" FontWeight="SemiBold"/>
+                            <TextBlock Text="Size of the app icon inside each task button (4–64 px). Large icons scale down to fit narrower buttons; works on horizontal and vertical taskbars."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <controls:NumericBox x:Name="IconSizeBox" Minimum="4" Maximum="64" Step="1"
+                                         MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>
 
                 <ui:CardControl Icon="{ui:SymbolIcon TextboxAlignMiddle24}" Margin="0,0,0,8">
@@ -79,6 +109,18 @@
                                   MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Vertical spacing between buttons (px)"/>
+                            <TextBlock Text="Gap between button rows and buttons on left/right taskbars."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <controls:NumericBox x:Name="VerticalSpacingBox" Minimum="0" Maximum="40"
+                                         MinWidth="120" Step="1" ValueChanged="Changed"/>
+                </ui:CardControl>
                 <ui:CardControl Icon="{ui:SymbolIcon ArrowSortDownLines24}" Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>
@@ -171,6 +213,17 @@
                     <ui:ToggleSwitch x:Name="TooltipsBox" Click="Changed"/>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Show window previews on hover"/>
+                            <TextBlock Text="Show the window icon, title and a DWM thumbnail where Windows provides one, including minimized windows."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch x:Name="PreviewBox" Click="Changed"/>
+                </ui:CardControl>
                 <ui:CardControl Icon="{ui:SymbolIcon Timer24}">
                     <ui:CardControl.Header>
                         <StackPanel>

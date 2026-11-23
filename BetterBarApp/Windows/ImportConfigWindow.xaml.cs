@@ -71,7 +71,7 @@ public partial class ImportConfigWindow : Wpf.Ui.Controls.FluentWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Import failed: " + ex.Message, "BetterBar",
+            MessageBox.Show(this, "Import failed: " + ex.Message, "BBL",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

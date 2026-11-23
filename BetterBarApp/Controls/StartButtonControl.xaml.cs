@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using BetterBarApp.Models;
+using BetterBarApp.Services;
 using BetterBarApp.Windows;
 
 namespace BetterBarApp.Controls;
@@ -10,11 +11,13 @@ public partial class StartButtonControl : UserControl
     private StartMenuWindow? _openMenu;
 
     private readonly StartButtonItem _item;
-    private double _lastBuiltHeight = -1;
+    private double _lastBuiltLength = -1;
+    private readonly bool _verticalBar;
 
-    public StartButtonControl(StartButtonItem item)
+    public StartButtonControl(StartButtonItem item, bool verticalBar = false)
     {
         _item = item;
+        _verticalBar = verticalBar;
         InitializeComponent();
         Loaded += OnLoaded;
     }
@@ -27,26 +30,28 @@ public partial class StartButtonControl : UserControl
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!e.HeightChanged) return;
-        if (Math.Abs(ActualHeight - _lastBuiltHeight) < 1.0) return;
+        if (_verticalBar ? !e.WidthChanged : !e.HeightChanged) return;
+        double length = _verticalBar ? ActualWidth : ActualHeight;
+        if (Math.Abs(length - _lastBuiltLength) < 1.0) return;
         Rebuild();
     }
 
     private void Rebuild()
     {
-        if (ActualHeight <= 0) return;
-        _lastBuiltHeight = ActualHeight;
+        double span = _verticalBar ? ActualWidth : ActualHeight;
+        if (span <= 0) return;
+        _lastBuiltLength = span;
 
         // Clamp the margin so the button is at least minSize px.
         const double minSize = 12;
-        double panelH = ActualHeight;
-        double maxMargin = Math.Max(0, (panelH - minSize) / 2.0);
+        double maxMargin = Math.Max(0, (span - minSize) / 2.0);
         double margin    = Math.Clamp(_item.Margin, 0, maxMargin);
 
-        double buttonSize = panelH - 2 * margin;
+        double buttonSize = span - 2 * margin;
 
-        // Outer width: same margin on left and right plus the square button.
-        Width = 2 * margin + buttonSize;
+        // A vertical panel stacks unrotated square buttons from top to bottom.
+        if (_verticalBar) Height = 2 * margin + buttonSize;
+        else Width = 2 * margin + buttonSize;
 
         // Button sits centered in the control with the user's margin on all sides.
         // The Path fills the button (no extra inset) so margin alone controls spacing.
@@ -63,6 +68,12 @@ public partial class StartButtonControl : UserControl
 
     private void OpenOrToggleMenu()
     {
+        if (_item.MenuMode != StartMenuMode.BetterBarMenu)
+        {
+            NativeStartMenu.Open(_item.MenuMode);
+            return;
+        }
+
         // Click again while already open → close, like the real Start button toggle.
         if (_openMenu != null && _openMenu.IsLoaded)
         {
@@ -80,6 +91,28 @@ public partial class StartButtonControl : UserControl
 
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (dpi <= 0) dpi = 1.0;
+
+        if (_verticalBar && host is PanelWindow sideBar)
+        {
+            var bar = host.PointToScreen(new Point(0, 0));
+            double barLeft = bar.X / dpi;
+            double barRight = barLeft + host.ActualWidth;
+            var monitor = System.Windows.Forms.Screen.FromPoint(
+                new System.Drawing.Point((int)bar.X, (int)bar.Y));
+            double workLeftSide = monitor.WorkingArea.Left / dpi;
+            double workRightSide = monitor.WorkingArea.Right / dpi;
+            double workTopSide = monitor.WorkingArea.Top / dpi;
+            double workBottomSide = monitor.WorkingArea.Bottom / dpi;
+            double itemTop = PointToScreen(new Point(0, 0)).Y / dpi;
+            menu.Height = Math.Min(menu.Height, Math.Max(240, workBottomSide - workTopSide));
+            menu.Left = sideBar.Panel.Position == PanelPosition.Left
+                ? Math.Min(barRight, workRightSide - menu.Width)
+                : Math.Max(workLeftSide, barLeft - menu.Width);
+            menu.Top = Math.Max(workTopSide, Math.Min(itemTop, workBottomSide - menu.Height));
+            menu.Show();
+            menu.Activate();
+            return;
+        }
 
         // Horizontal anchor: the LEFT of the whole start-button item (this control, margin included),
         // not the inset icon — so a start button that's first in the bar puts the menu against the
@@ -131,6 +164,8 @@ public partial class StartButtonControl : UserControl
     /// </summary>
     public void OpenMenuForDrag()
     {
+        // Drag-to-open/pin is only supported by BBL's built-in menu.
+        if (_item.MenuMode != StartMenuMode.BetterBarMenu) return;
         if (_openMenu != null && _openMenu.IsLoaded) return;
         OpenOrToggleMenu();
         if (_openMenu != null)

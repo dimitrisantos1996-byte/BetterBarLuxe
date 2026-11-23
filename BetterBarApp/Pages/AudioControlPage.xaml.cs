@@ -23,9 +23,11 @@ public partial class AudioControlPage : Page
         if (_item != null)
         {
             ShowSpeakerBox.IsChecked = _item.ShowSpeaker;
+            WindowsAudioBox.IsChecked = _item.UseWindowsAudioFlyout;
             ShowMicBox.IsChecked     = _item.ShowMicrophone;
             IconSizeBox.Value        = _item.IconSize;
             HMarginBox.Value         = _item.HorizontalMargin;
+            VMarginBox.Value         = _item.VerticalMargin;
             IconSpacingBox.Value     = _item.IconSpacing;
             GapBox.Value             = _item.IconMeterGap;
             MeterThicknessBox.Value  = _item.MeterThickness;
@@ -41,9 +43,11 @@ public partial class AudioControlPage : Page
     {
         if (!_loaded || _item == null) return;
         _item.ShowSpeaker     = ShowSpeakerBox.IsChecked == true;
+        _item.UseWindowsAudioFlyout = WindowsAudioBox.IsChecked == true;
         _item.ShowMicrophone  = ShowMicBox.IsChecked == true;
         _item.IconSize        = IconSizeBox.Value;
         _item.HorizontalMargin = HMarginBox.Value;
+        _item.VerticalMargin = VMarginBox.Value;
         _item.IconSpacing     = IconSpacingBox.Value;
         _item.IconMeterGap    = GapBox.Value;
         _item.MeterThickness  = MeterThicknessBox.Value;

@@ -11,7 +11,11 @@ public static class ItemTypeRegistry
         new(ItemTypes.Launcher,    "Launcher",     () => new LauncherItem()),
         new(ItemTypes.TaskButtons, "Task Buttons", () => new TaskButtonsItem()),
         new(ItemTypes.Separator,   "Separator",    () => new SeparatorItem()),
-        new(ItemTypes.StartButton, "Start Button", () => new StartButtonItem()),
+        new(ItemTypes.StartButton, "Windows / Start11 Button", () => new StartButtonItem
+        {
+            MenuMode = StartMenuMode.WindowsKey,
+            DisplayName = "Windows / Start11 Button",
+        }),
         new(ItemTypes.Clock,       "Clock",        () => new ClockItem()),
         new(ItemTypes.SystemMonitor, "System Monitor", () => new SystemMonitorItem()),
         new(ItemTypes.AudioControl,  "Audio Control",  () => new AudioControlItem()),

@@ -1,0 +1,190 @@
+# BetterBarLuxe development plan
+
+Base: [Renbo2024/better-bar](https://github.com/Renbo2024/better-bar), commit `154480b0182fe6c9f8445e02fb93a0623ff55fef`.
+The original licence and third-party notices remain in the repository.
+
+## Phase 0 — safe development baseline
+- [x] Import source from the matching upstream revision.
+- [x] Configure the `bblbuild` Windows self-hosted CI workflow.
+- [x] Isolate BBL user settings, themes, quick-launch paths and startup entry.
+- [x] Allow Windows/Start11 to handle the Windows key (default).
+- [x] Confirm build and tests on the actual Windows runner.
+- [ ] Confirm Start11 Start-menu invocation and native flyout behaviour on real monitors.
+
+## Phase 1 — Start11 / Windows shell coexistence
+- Let the BBL Start button open the Windows/Start11 Start menu without owning it.
+- Avoid interfering with native network, audio and notification flyouts.
+- Document safe Explorer restart and taskbar restoration procedures.
+- Verify running in native-taskbar-coexistence and replacement modes.
+
+## Phase 2 — monitor-specific taskbar profiles
+- Use a stable monitor identifier rather than only layout-ordered screen numbers.
+- Add per-monitor profile names, duplication, save/apply and fallback rules.
+- Prevent profile changes from reordering or losing bars on hot-plug / docking.
+
+## Phase 3 — polish and modularity
+- Improve diagnostics/logging for bar, tray and window-monitoring failures.
+- Per-panel widget settings and reusable modules.
+- Optional visual enhancements after shell functionality is stable.
+
+## Test matrix
+Windows 11 single / multi-monitor; Explorer restart; Start11 enabled / disabled;
+primary monitor change; monitor disconnect/reconnect; mixed DPI; fullscreen apps;
+network/audio flyouts; Windows key and Win+shortcuts; app launch/restart;
+app exit restores the native taskbar.
+
+## Important
+- BBL starts conservatively: native taskbars remain visible by default.
+- When a BBL bar is configured to replace a native taskbar, hide it manually from Advanced.
+- The built-in BBL Start button still opens its own menu when clicked; native Start-button delegation is planned separately.
+- Updates have been pointed at the BBL repository to prevent accidental adoption of upstream BetterBar releases.
+
+## Phase 1A — four edges and Start11 coexistence (development build)
+- [x] Position selector contains Bottom, Top, Left and Right, per monitor placement.
+- [x] Vertical AppBar reservation uses width rather than height.
+- [x] Vertical stacking for Start, Launcher, Task Buttons, Separator and System Tray.
+- [x] BBL flyouts and own Start menu can open alongside vertical bars.
+- [x] Start item picker offers **Windows / Start11 Button**.
+- [x] Each Start button has modes: Windows-key (default), Ctrl+Esc fallback, BBL built-in menu.
+- [x] Remove BBL's low-level Windows-key hook entirely. Windows / Start11 handle physical keys.
+- [ ] Verify side taskbars and Start11 on actual multi-monitor Windows 11 desktop.
+- [ ] Fine-tune other widgets (weather/graphs/audio) for narrow vertical bars.
+- [ ] Investigate Start11's behaviour if neither Windows-key nor Ctrl+Esc delegation triggers its menu.
+
+### Test this development build
+1. Close DisplayFusion and old BBL instances; leave Start11 running.
+2. BBL Settings → Bars → edit a bar → Placements → choose **Left** on one monitor.
+3. Check launcher, task and tray icons stack top-to-bottom. Switch to **Right**.
+4. Edit a Start Button → **Start menu** → **Windows / Start11 (Windows key)**.
+5. Click it repeatedly; try the **Ctrl + Esc fallback** if needed.
+6. Test the physical Windows key (and Win+E/Win+D) with BBL running and exited.
+7. Test audio/calendar/weather flyouts at each edge, mixed DPI, and maximized windows.
+8. Check native taskbar hiding is *off* in Advanced while diagnosing Start11.
+
+**Known limitation:** A Windows shortcut is a best-effort delegation to the currently
+configured Start implementation, not a direct Start11 API call. Start11 may still
+open its menu on a different screen or fail due to its own shell integration.
+Other complex widgets still need vertical-specific layouts.
+
+## Settings usability pass — 2026-11-23
+- Settings pages now constrain the actual inner scroll viewer to the visible client-area height.
+- Scroll wheel is explicitly forwarded to the visible page scroller; no more unbounded `Grid *` row.
+- Scroll viewer no longer steals keyboard focus from inputs immediately after navigation.
+- Advanced and Appearance pages have genuine scrollable containers.
+- Theme toolbar wraps on smaller settings windows; editor hint no longer overlaps the theme name field.
+- Editing Dark/Light automatically creates a saved editable copy; original built-ins stay intact.
+- First changed colour/corner radius remains shown after auto-copy and updates the current palette.
+- Bar item drag starts only from the dedicated drag handle, so Edit/Clone/Move/Delete buttons are not accidentally interrupted.
+
+### Desktop acceptance checklist (not covered by unit tests)
+1. Resize the Settings window to minimum height, open Bar Editor and scroll from top to last widget.
+2. Edit bar name and thickness; switch an existing placement to Left/Right and confirm it sticks.
+3. Click every item action (Edit, Clone, Move Up/Down, Delete); use drag handle to reorder.
+4. Open the Start, Tray, Launcher, Clock, Weather and Task Buttons pages; scroll to last field and edit it.
+5. Open Appearance and select Light, then Dark. Open Theme Editor, edit a built-in swatch and confirm an editable copy is created.
+6. Close and reopen settings: the selected custom palette and new bar settings should persist.
+7. Verify Ctrl+mouse wheel, PageUp/PageDown, text box typing, ComboBox selection and colour popups still behave.
+
+## BBL native integrations: auto-hide, tray overflow, Windows audio
+- Per-placement auto-hide uses ManagedShell's AppBarMode.AutoHide and edge-triggered animation (experimental).
+- Each screen/edge placement stores its own AutoHide flag in settings.json.
+- Speaker Audio Control can request the native Windows 11 Quick Settings (Win+A) rather than BBL's own audio flyout; microphone still uses the BBL mixer.
+- BBL's ManagedShell tray hosts **real application notification icons**, forwarding their mouse events to owner applications.
+- Icons are divided into visible/pinned and overflow. The chevron opens the overflow, whose Pin/Hide buttons and drag handles update BBL's persisted tray-pins.json.
+- This does NOT transplant Explorer's native notification-area window into BBL; Windows does not expose a supported embedding API. Pinning applies to BBL, not Explorer's Settings.
+- Desktop acceptance test required: left/right/top/bottom auto-hide, appbar work-area handling, multimonitor Start11, tray owner clicks, overflow drag/drop, native Win+A, Explorer restart, and system native tray interactions.
+
+## Stability pass — Windows 11 multi-monitor (2026-11-23)
+- [x] Auto-hidden AppBars use a transparent WPF top-level window, so the hidden portion is not a black always-on-top rectangle.
+- [x] Audio widget has independent horizontal and vertical outer margins.
+- [x] Task Buttons have separately configurable horizontal and vertical spacing.
+- [x] Monitor-filtered task buttons use the configured placement's monitor instead of the potentially stale panel HWND monitor.
+- [x] Reconcile application/window membership every 750ms; skip UI rebuilds if the set is unchanged.
+- [x] Retain last-known monitor for minimized windows to keep the task button recoverable.
+- [x] Optional hover window previews use DwmRegisterThumbnail, with title/icon fallback for minimized or unsupported windows.
+- [x] BBL audio flyout follows the original clicked icon using anchor coordinates, clamps into the same monitor's working area, and repositions when layout changes.
+- [x] Repeated click on the same BBL audio button toggles the flyout closed (guard against WPF Deactivated before Click).
+- [ ] Manual tests on Windows 11 with Start11, especially layered auto-hide visual correctness and DWM thumbnail rendering for minimized UWP/Win32 apps.
+- [ ] Investigate further shell notifications if any application continues to disappear after movement; screenshots and actual bar definitions are needed to isolate missing TaskButtons widgets.
+
+**Windows native Quick Settings limitation:** Win+A is shell-controlled, not per-anchor.
+Use Audio Control → disable **Open the Windows audio flyout** to select the BBL-local, button-anchored flyout.
+
+## Visual layout and audio toggle improvements — 2026-11-23
+
+- Task Buttons -> **Task button labels** offers Auto, Icons and text, Icons only and Text only. Auto (the default) removes narrow vertical labels while keeping the task preview/tooltip for the full title. Existing task definitions without the new field deserialize to Auto.
+- Start Button -> **Lock Start button position** offers Normal, Left/Top, Centre/Middle, Right/Bottom. These are fixed positions based on the bar's full width/height. They do not depend on the current number of task buttons.
+- BarItemsPanel now reserves pinned Start-button areas and gives the other bar items flow zones around the lock(s). A centre lock preserves its viewport-centred position even when a grow-to-fill Task Buttons item changes size. Unlocked definitions retain their previous sequential layout.
+- Native Windows 11 Quick Settings uses BBL's own per-source toggle decision: a second press does not dispatch Win+A, avoiding the OS light-dismiss/reopen race. Esc is dispatched only when a recognized Quick Settings shell window is in the foreground.
+- BBL-local speaker/microphone flyout retains the separate pre-click WPF toggle path.
+- **Known native limitation:** Quick Settings is an operating-system-managed shell surface. If it was closed independently of the BBL button (e.g. Escape, Win+A or click outside), BBL's logical state might be stale, requiring an extra click. No undocumented shell window re-parenting is attempted.
+
+### Manual smoke test
+1. Vertical bar -> Task Buttons -> Auto / Icons only: no truncated text or ellipsis, title visible on preview.
+2. Toggle text-only and icons-and-text explicitly on a wide horizontal bar.
+3. Start Button -> lock to Top, Middle, Bottom; open/close multiple windows and ensure anchored Start does not move.
+4. Change task list grow-to-fill and spacers; ensure the Start button keeps its coordinate.
+5. Test native Windows audio flyout via speaker button: first click opens, second click closes without reopening. Also switch Audio Control to BBL popup and test the same.
+6. Close Quick Settings by clicking outside and reopening via the BBL button; report any stale logical-toggle case to refine shell state observation.
+
+## Compact task buttons and icon-size control (2026-11-23)
+- Task Buttons → **Task icon size (px)** is editable independently of button dimensions (4–64, default 16).
+- Task Buttons → **Max button width (px)** accepts 10–400 with 1 px increments (was 40–400, step 10).
+- Task icon dimensions are capped by the actual button content area so narrow icon-only buttons do not silently grow to 16 px.
+- Left/right taskbars now respect Max Button Width for their *square* task buttons. Previously these always occupied up to 52 px regardless of this setting; compact icons can now be centred within the bar thickness.
+- Both settings persist in BBL task-item JSON and apply live when saving the Task Buttons editor.
+- Manual desktop test: choose Icons only, Max button width 10 and Icon size 6 on a horizontal and vertical bar; confirm compact buttons, icons remain visible, hover previews still work and button click restores the correct window.
+
+## Windows-like icon-grid tray — 2026-11-23
+- The chevron now shows **two small 7-column icon grids** instead of text rows: **Pinned to taskbar** and **Hidden icons**.
+- Drag the icon itself from either grid into the other (no Pin/Hide buttons, no separate handles). Both sections remain drop targets even when empty.
+- A drag starts only after Windows' minimum drag distance, preserving ordinary tray-app clicks. Left-click activation is forwarded to the icon owner on mouse-up if no drag started; right-click menus continue to use ManagedShell callbacks.
+- The overflow popup temporarily sets `StaysOpen=true` during `DoDragDrop`, avoiding the loss-of-mouse-capture dismissal that broke the old drag handles. Once the operation ends, normal outside-click light-dismiss is restored.
+- Bar-pinned icons are draggable too: dragging directly from the bar opens the two-grid flyout so icons can be moved into Hidden.
+- The pinned icon strip on the taskbar is now compact: default native icon draw size 16px, cell capped by icon size + spacing + 4px instead of filling the entire bar thickness. Setting: System Tray → **Tray icon size on taskbar**, 8–32px.
+- Overflow icon tiles use 18px native icons in 32px cells with hover tips (titles) and no visible text labels.
+- Pin/unpin still updates BBL's `tray-pins.json` on its tray STA, independent of Explorer's own notification-area preferences.
+
+### Required desktop test
+1. Open tray overflow, drag a pinned tile into the Hidden icons grid; the icon disappears from BBL's bar and appears under Hidden.
+2. Drag that same tile back into Pinned; confirm it reappears on BBL and remains pinned after BBL restart.
+3. Unpin everything and drag into the empty pinned grid (drop zone must remain usable).
+4. Drag from the BBL bar directly onto Hidden, with overflow opening automatically.
+5. Check ordinary left/right clicks on a tray icon still invoke its owning application and do NOT unintentionally drag it.
+6. Check tray popup can be dismissed by outside click or Close, and works on all four edges.
+7. Check multi-monitor layouts and different DPI scales; ensure appbar auto-hide stays visible while the tray popup is open.
+
+## Appearance, colour propagation, and BBL branding (2026-11-23)
+- Appearance adds **Taskbar background opacity** (0–100%, default 100) and **Blur behind taskbar** (default off); both persist in app.json.
+- Opacity multiplies the alpha channel in the theme editor's existing Panel background colour picker. Native Windows Acrylic is requested for normal bars when enabled; auto-hide always uses WPF layered transparency instead (native acrylic cannot be relied on with layered windows). A failed native blur falls back to a solid themed background, not a black/blank rectangle.
+- PanelManager re-creates an AppBar window only when its layered/non-layered rendering mode changes. Updating colours within the same mode updates the brush/native backdrop without touching the registered shell AppBar.
+- ThemeService emits PaletteChanged after theme selection and live edits. Task-button active/unselected underline brushes and audio level meter colour re-evaluate theme Accent or TaskBtnUnselectedAccent immediately. Explicit per-widget underline/meter colour overrides remain respected.
+- Tray popup close control shrunk from 22px to 14px, transparent with theme text. Pinned/Hidden tray drop zones use TaskBtnHoverBg and PanelSeparator rather than white hard-coded fills; drag highlighting uses the current theme Accent.
+- Visible product labels (Settings title, wizard, start-menu messages, context menus, import/export and help README) now use BBL. Internal BetterBarApp namespaces, BetterBarLuxe application data, existing config format identifiers and historical GPL attribution remain unchanged.
+- Manual desktop QA: toggle opacity through 0/50/100, switch blur on/off, check all four edges including auto-hide and monitor DPI differences; switch between built-in light/dark/custom themes, verify task underline, audio meter and tray backgrounds update LIVE; test in Start11 mode.
+
+## Global icon tint — 2026-11-23
+- Appearance -> **Automatic taskbar icon tint** is off by default. Enable, choose a tint colour, adjust Tint intensity 0–100%, and choose **Colour tint** (retains per-pixel brightness/shading) or **Monochrome** (flat colour).
+- Applies without touching source files or Windows icon registrations: task-button icons, launcher icons, both pinned/hidden system tray grids, and BBL's Start, audio, power and launcher Add vector glyphs. It does not recolour text labels, task-status underline pills, or the audio meter.
+- WPF Image controls retain their original ImageSource using a private attached property. Live preference changes invalidate the weak-source image cache and refresh only icon visuals; no taskbar/appbar rebuild, window toggle or tray host reset is required.
+- AppPrefs persists `IconTintEnabled`, `IconTintColour`, `IconTintStrength` and `IconTintMode` in `%APPDATA%\\BetterBarLuxe\\app.json`. Legacy installs default to OFF.
+- Tint algorithm uses straight-alpha BGRA32, preserves alpha (including antialiased edges), and works with BitmapSource and DrawingImage. All created sources are frozen, and failures fall back to original app images.
+- Vector glyphs use a dynamic `BBLIconForeground` brush that follows the same colour and the currently selected TaskBtnFg theme when the global tint is off. Existing theme changes update this resource.
+- **Manual checks**: toggle on/off; use bright red, green and white colours; compare Tint vs Monochrome; drag to/from tray overflow; open and minimize tasks; hover previews should retain original window graphics; try mixed-DPI dual-monitor setup; verify no noticeable lag or icon flashing on colour changes.
+
+## Launcher source folder and replacement native blur (2026-11-23)
+- Launcher and Start Button Quick Launch editors use responsive 2-column Grid: a freely editable folder path plus an always-visible Browse button. Press Enter or move focus to validate/commit; Browse uses OpenFolderDialog with the current directory preselected. Invalid/inaccessible locations are rejected with a clear warning; blank path restores the automatically managed per-widget folder.
+- Folder edits persist immediately. Launcher IconOrder is reset to avoid mixing shortcuts from different directories. Each primary/secondary launcher remains independently configurable by its model's stable Id.
+- Native blur rework: no longer use `DWMWA_SYSTEMBACKDROP_TYPE` and `DwmExtendFrameIntoClientArea` directly on the WPF AppBar; this was reported to produce black/solid taskbars. The WPF bar now stays layered/transparent. A separate Win32 `PanelBlurUnderlay` HWND is inserted directly BELOW it in Z-order, rendered through the simple `ACCENT_ENABLE_BLURBEHIND` composition state (with Acrylic fallback). The native underlay is no-activate/click-through/no taskbar entry, is not an AppBar and is cleaned up when BBL closes. It tracks AppBar window geometry in physical screen pixels for multiple monitors/DPI.
+- Appearance -> Blur behind taskbar includes a **Blur visibility (%)** slider, 0–100 (default 75). Native blur radius is controlled by Windows and cannot be adjusted with this API. Slider changes alpha of the colour overlay atop the blur, from ~85% theme tint to ~8%, i.e. stronger visible blur at higher settings. Settings persist in app.json as `TaskbarBlurVisibility` without changing old configs.
+- Auto-hide bars still use ordinary transparency; native blur is only attempted for non-autohide bars. Failure to create the native Win32 underlay falls back to WPF translucency (rather than opaque/black).
+- Manual acceptance: check blur on/off at 0, 50, 100 and taskbar opacity 100/50; verify bars across monitors/edges, Z-order when full-screen apps run, auto-hide disabled blur behavior, mouse clicks/drop targets, correct bar reservation and no black rectangle; test Launcher and Start Quick Launch paths with browse, typed, invalid, and blank reset.
+
+## Smart icon tint and hover-stable tray fixes — 2026-11-23
+- Appearance > Automatic taskbar icon tint > Rendering style adds **Smart tint (preserve white highlights)** alongside Tint and Monochrome. Existing numeric mode values (0/1) are unchanged; Smart is mode 2, persisted by AppPrefs.
+- Smart mode recognises bright, low-saturation RGB pixels (white, near-white and soft grey highlights) with a smooth opacity weight and leaves genuine white pixels unchanged. Saturated pastels and dark pixels are recoloured; per-pixel alpha stays exact. The BBL vector glyph resource follows the same white-preservation rule.
+- TaskButtonsControl retains the last non-null app ImageSource across transient ManagedShell Icon=null updates. A neutral window glyph appears if an app supplies no initial icon; the existing 750ms monitor check retries only missing icons until the shell provides one, avoiding repeated repaint of valid icons.
+- TrayHostService caches frozen bitmap snapshots by live NotifyIcon identity so unrelated hover/title notifications no longer clone every icon source.
+- SystemTrayControl compares icon identity/order and cell geometry. If unchanged it **reuses pinned icon Buttons, the chevron and overflow icon Buttons**, refreshing only a changed tooltip/image in place. It no longer clears Canvas/UniformGrid and causes MouseLeave/MouseEnter loops on each 500ms tray snapshot. Structural changes still update the entire layout, so pin/unpin drag behaviour continues.
+- Additional test coverage for Smart white preservation, alpha/strength, and tray visual-tree reuse versus owner replacement/order changes.
+- Manual verification: hover pinned icons and chevron for several seconds without flashing; check task icons when opening/closing apps and switching displays; enable Smart tint for a coloured app with a white logo/background; check drag pin/hidden and 0–100% tint strength.

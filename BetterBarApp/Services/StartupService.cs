@@ -11,7 +11,7 @@ namespace BetterBarApp.Services;
 public static class StartupService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName  = "BetterBar";
+    private const string ValueName  = "BetterBarLuxe";
 
     /// <summary>The executable to relaunch at sign-in (the running host exe).</summary>
     private static string? ExecutablePath => Environment.ProcessPath;

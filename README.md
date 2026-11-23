@@ -1,7 +1,7 @@
-# BetterBar
+# BBL
 
 A configurable **Windows 10/11 taskbar replacement** for the desktop, built on WPF (.NET 8).
-BetterBar docks one or more bars to the top or bottom edge of any monitor and fills them
+BBL docks one or more bars to the top or bottom edge of any monitor and fills them
 with the widgets you choose: start button, task buttons, system tray, clock, launchers,
 audio controls and more, all themeable and laid out exactly how you like.  Some inspiration
 taken from XFCE panels in the design of this system.
@@ -21,7 +21,7 @@ present features, but those are beginning to disappear and become unsupported.
 > [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Prefer pictures? See the **[visual showcase](docs/showcase.md)** for screenshots of
-BetterBar in action.
+BBL in action.
 
 ---
 
@@ -63,7 +63,7 @@ BetterBar in action.
 
 ## What it is
 
-BetterBar replaces (or supplements) the Windows taskbar with a fully configurable bar of your
+BBL replaces (or supplements) the Windows taskbar with a fully configurable bar of your
 own design. It uses the Win32 **AppBar** API so the bar reserves screen space like a real
 taskbar, and it is **per-monitor DPI aware**, so bars position and scale correctly across
 mixed-DPI multi-monitor setups.
@@ -77,7 +77,7 @@ You decide:
 
 ## Project status
 
-BetterBar is in **active development**, in its **early public releases**. Most items are fully
+BBL is in **active development**, in its **early public releases**. Most items are fully
 functional; a few actions are still being finished. Expect rough edges and configuration changes
 between releases.
 
@@ -91,8 +91,8 @@ between releases.
 
 ### Install (recommended)
 
-Download the latest **`BetterBar-win-Setup.exe`** from the
-[Releases](https://github.com/Renbo2024/better-bar/releases) page and run it. BetterBar installs
+Download the latest **`BBL-win-Setup.exe`** from the
+[Releases](https://github.com/dimitrisantos1996-byte/BetterBarLuxe/releases) page and run it. BBL installs
 per-user and afterwards updates itself from GitHub Releases — use **Settings → Advanced → Check for
 updates**, or let the automatic background check stage the next version for you. Builds are currently
 **unsigned**, so Windows SmartScreen may warn on first run; choose *More info → Run anyway*.
@@ -109,14 +109,14 @@ dotnet run --project BetterBarApp/BetterBarApp.csproj
 
 Or open `BetterBar.sln` in Visual Studio 2022 and press F5.
 
-On first launch BetterBar opens a short **setup wizard** that asks a few quick questions and then
+On first launch BBL opens a short **setup wizard** that asks a few quick questions and then
 places a bar along the bottom of your primary monitor; its settings are written to
-`%APPDATA%\BetterBar`. Right-click a bar (or use the tray/start entry point) to open **Settings**,
+`%APPDATA%\BBL`. Right-click a bar (or use the tray/start entry point) to open **Settings**,
 where everything is configured. The wizard can also be re-run as a testing aid — see
 [Re-run the setup wizard](#re-run-the-setup-wizard-testing-aid).
 
-To have BetterBar launch automatically every time you sign in, turn on
-**Settings → Advanced → "Start BetterBar when I sign in"** (see [below](#start-with-windows)).
+To have BBL launch automatically every time you sign in, turn on
+**Settings → Advanced → "Start BBL when I sign in"** (see [below](#start-with-windows)).
 
 ---
 
@@ -124,7 +124,7 @@ To have BetterBar launch automatically every time you sign in, turn on
 
 ### Bar definitions vs. panels
 
-BetterBar separates *what a bar contains* from *where it is shown*:
+BBL separates *what a bar contains* from *where it is shown*:
 
 - A **Bar Definition** is a reusable layout: a **name**, a **height** (in pixels), and an
   ordered list of **items**. Edit a definition once and every place it is shown updates.
@@ -151,7 +151,7 @@ fill** the remaining width, and **Task Buttons** additionally shrink to fit when
 
 ### Start Button
 
-A clickable Start icon that opens BetterBar's **start menu**: a search box over a scrollable
+A clickable Start icon that opens BBL's **start menu**: a search box over a scrollable
 list of pinned/recent entries.
 
 - **Search sources** (toggle each on/off): Quick Launch, installed Apps, Windows Settings
@@ -183,7 +183,7 @@ One persistent button per open window, like the classic taskbar.
   and background windows a full-width grey bar.
 - **Behaviour:** click to focus / restore, or minimize if already focused (matching the
   Windows behaviour); right-click for the standard window menu (move/size/minimize/maximize/
-  close) plus BetterBar extras.
+  close) plus BBL extras.
 - **Grow to fill** the bar's leftover space if desired.
 
 ### Launcher
@@ -194,13 +194,13 @@ A grid of shortcuts sourced from a folder you choose.
 - **Reorder** icons by dragging; the order persists.
 - **Drag in** files from Explorer to add them as shortcuts.
 - **Right-click** gives the real Explorer shell context menu (Open, Copy, Properties, …) plus
-  a BetterBar **Hide** command to drop an item from the launcher without deleting the file.
+  a BBL **Hide** command to drop an item from the launcher without deleting the file.
 
 ### System Tray
 
 Hosts the Windows **notification area** (the tray icons that normally live by the clock).
 
-- BetterBar becomes the tray host and renders the icons, forwarding clicks/menus to their
+- BBL becomes the tray host and renders the icons, forwarding clicks/menus to their
   owning apps exactly like Explorer's tray.
 - **Layout:** rows, icon spacing, and margin (it grows in width and balances across rows as
   icons come and go).
@@ -211,7 +211,7 @@ Hosts the Windows **notification area** (the tray icons that normally live by th
 
 ### Clock
 
-A configurable date/time readout. Clicking it opens BetterBar's own themed **calendar flyout**:
+A configurable date/time readout. Clicking it opens BBL's own themed **calendar flyout**:
 a month grid that follows the bar palette (weekends in an accent colour, today highlighted),
 with arrows to page by month or year and a **Today** button to jump back.
 
@@ -290,7 +290,7 @@ A spacer/divider between items.
 
 ## Themes
 
-BetterBar themes the **bar and start menu** (the Fluent settings window keeps the system
+BBL themes the **bar and start menu** (the Fluent settings window keeps the system
 Fluent look). Two built-in themes ship:
 
 - **Dark** — a dark bar with light text (the default).
@@ -313,7 +313,7 @@ Built-in themes are read-only; clone one to start customizing.
 ## Keyboard
 
 - **Windows key** — opens (or toggles) the leftmost Start Button on the primary monitor.
-  BetterBar captures the lone Win keypress and re-injects Win-key *combinations* (Win+E,
+  BBL captures the lone Win keypress and re-injects Win-key *combinations* (Win+E,
   Win+R, …) so your shortcuts keep working.
 - Inside the **start menu**: type to search, arrow keys to move through results, Enter to
   launch, Esc to close.
@@ -326,17 +326,17 @@ Found under **Settings → Advanced**.
 
 ### Start with Windows
 
-Toggle **"Start BetterBar when I sign in"** to launch BetterBar automatically at sign-in for
+Toggle **"Start BBL when I sign in"** to launch BBL automatically at sign-in for
 the **current user**. This is implemented with the standard per-user *Run* registry entry
 (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) pointing at the current executable, so
 it keeps working wherever the app is located — whether installed or run from a build.
 
 ### Hide the Windows taskbar
 
-Toggle **"Hide the Windows taskbar"** to control whether BetterBar hides the native Explorer
-taskbar(s) while it runs (on by default). Turn it off to run BetterBar *alongside* the Windows
+Toggle **"Hide the Windows taskbar"** to control whether BBL hides the native Explorer
+taskbar(s) while it runs (on by default). Turn it off to run BBL *alongside* the Windows
 taskbar. Either way, the original taskbar — including its auto-hide preference — is restored when
-BetterBar exits.
+BBL exits.
 
 ### Import / export configuration
 
@@ -346,7 +346,7 @@ already have, so you can merge selectively.
 
 ### Software updates
 
-When BetterBar is **installed** (from the [Releases](https://github.com/Renbo2024/better-bar/releases)
+When BBL is **installed** (from the [Releases](https://github.com/dimitrisantos1996-byte/BetterBarLuxe/releases)
 `Setup.exe`), it updates itself from GitHub Releases. The **Updates** card shows your **installed
 version**. On startup it checks in the background and quietly downloads any newer version; the card then
 shows **"Restart to update"**, and **Check for updates** looks right away. Updates apply on the next
@@ -360,7 +360,7 @@ disabled and the card shows that no version is installed.
 > switch exists mainly to test/preview the first-run wizard, and because it **overwrites** your
 > bottom-primary bar it's best kept to that purpose.
 
-The same short wizard shown on first launch can be re-run by starting BetterBar with the `--setup`
+The same short wizard shown on first launch can be re-run by starting BBL with the `--setup`
 command-line switch:
 
 ```powershell
@@ -368,7 +368,7 @@ BetterBarApp.exe --setup
 ```
 
 Completing the wizard **replaces any bar(s) on the bottom of your primary monitor** with the new one
-(bars on other edges/monitors are left untouched); cancelling changes nothing. BetterBar runs as a
+(bars on other edges/monitors are left untouched); cancelling changes nothing. BBL runs as a
 **single instance**, so **close it first** — a second copy (including one launched with `--setup`) won't
 start while one is already running.
 
@@ -376,19 +376,19 @@ start while one is already running.
 
 ## Where your settings live
 
-Everything BetterBar stores lives under `%APPDATA%\BetterBar`:
+Everything BBL stores lives under `%APPDATA%\BBL`:
 
 - `settings.json` — bar definitions and panels.
 - `app.json` — app-wide preferences (active theme, etc.).
 - `Themes\*.json` — your custom themes.
 
-Deleting that folder resets BetterBar to defaults.
+Deleting that folder resets BBL to defaults.
 
 ---
 
 ## Architecture (for contributors)
 
-BetterBar is a single-project WPF app (`BetterBarApp`) targeting `net8.0-windows`, with an
+BBL is a single-project WPF app (`BetterBarApp`) targeting `net8.0-windows`, with an
 xUnit test project (`BetterBarApp.Tests`).
 
 - **AppBar / positioning** is delegated to **ManagedShell**'s `AppBarWindow` (the engine
@@ -415,19 +415,19 @@ dotnet run   --project BetterBarApp/BetterBarApp.csproj      # launch
 
 ## License & attribution
 
-BetterBar is free software, released under the **GNU General Public License, version 3**.
+BBL is free software, released under the **GNU General Public License, version 3**.
 You may redistribute and/or modify it under the terms of the GPL as published by the Free
-Software Foundation. See [LICENSE](LICENSE) for the full text. BetterBar is distributed in the
+Software Foundation. See [LICENSE](LICENSE) for the full text. BBL is distributed in the
 hope that it will be useful, but **without any warranty**.
 
-BetterBar builds on several open-source libraries; their copyrights and licenses (all
+BBL builds on several open-source libraries; their copyrights and licenses (all
 GPLv3-compatible) are reproduced in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 
 ## Support the project
 
-BetterBar is free and open-source, built in my own time. If it's useful to you and you'd like
+BBL is free and open-source, built in my own time. If it's useful to you and you'd like
 to help support its continued development, donations are welcome and entirely optional.
 
 **Bitcoin (BTC)**
@@ -441,3 +441,8 @@ bc1qykz8q6m4yrctfazra2yfclcta2f9298pe28uac
 ```
 8BHA64nccm2GT3S7NbtEaLCP47FBhPfcyJd8BybXYdwHEWUwgzyFDErZjdLAh7VSf2GMThgdreToGXNDcCAyDdPSNc3PhHb
 ```
+
+
+## Upstream attribution
+
+BBL is a fork of the original **BetterBar** by Renbo2024, and continues under the GNU GPL v3. The original project and copyright notices are retained for license compliance: https://github.com/Renbo2024/better-bar.

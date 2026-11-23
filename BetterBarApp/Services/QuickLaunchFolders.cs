@@ -17,7 +17,7 @@ namespace BetterBarApp.Services;
 public static class QuickLaunchFolders
 {
     private static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBar", "QuickLaunch");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBarLuxe", "QuickLaunch");
 
     /// <summary>The parent of every allocated per-item folder.</summary>
     public static string RootPath => Root;

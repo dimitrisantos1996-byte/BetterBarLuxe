@@ -23,8 +23,10 @@ public partial class TaskButtonsPage : Page
         if (_item != null)
         {
             MonitorCombo.SelectedIndex = _item.ShowAllMonitors ? 1 : 0;
+            DisplayModeBox.SelectedIndex = (int)_item.DisplayMode;
             RowsBox.Value = _item.Rows;
             MaxWidthBox.Value = _item.MaxButtonWidth;
+            IconSizeBox.Value = _item.IconSize;
             GrowBox.IsChecked  = _item.GrowToFill;
             AccentThicknessBox.Value = _item.AccentThickness;
             AccentColorPicker.Value  = _item.AccentColor;
@@ -32,7 +34,9 @@ public partial class TaskButtonsPage : Page
             UnselectedPillBox.Value  = _item.UnselectedPillPercent;
             TextMarginBox.Value      = _item.TextMargin;
             HorizontalSpacingBox.Value = _item.HorizontalSpacing;
+            VerticalSpacingBox.Value = _item.VerticalSpacing;
             TooltipsBox.IsChecked      = _item.ShowTooltips;
+            PreviewBox.IsChecked = _item.ShowWindowPreviews;
             TooltipDelayBox.Value      = _item.TooltipDelayMs;
             UnselectedAccentColorPicker.Value = _item.UnselectedAccentColor;
             PriorityBox.Text         = _item.PriorityOrder;
@@ -40,11 +44,20 @@ public partial class TaskButtonsPage : Page
         _loaded = true;
     }
 
+    private void DisplayMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _item == null || DisplayModeBox.SelectedIndex < 0) return;
+        _item.DisplayMode = (TaskButtonDisplayMode)DisplayModeBox.SelectedIndex;
+        SettingsService.Save();
+        if (_def != null) PanelManager.RefreshDefinition(_def);
+    }
+
     private void Changed(object sender, RoutedEventArgs e)
     {
         if (!_loaded || _item == null) return;
         _item.Rows = RowsBox.Value;
         _item.MaxButtonWidth = MaxWidthBox.Value;
+        _item.IconSize = IconSizeBox.Value;
         _item.ShowAllMonitors = MonitorCombo.SelectedIndex == 1;
         _item.GrowToFill = GrowBox.IsChecked == true;
         _item.AccentThickness = AccentThicknessBox.Value;
@@ -53,7 +66,9 @@ public partial class TaskButtonsPage : Page
         _item.UnselectedPillPercent = UnselectedPillBox.Value;
         _item.TextMargin            = TextMarginBox.Value;
         _item.HorizontalSpacing     = HorizontalSpacingBox.Value;
+        _item.VerticalSpacing = VerticalSpacingBox.Value;
         _item.ShowTooltips          = TooltipsBox.IsChecked == true;
+        _item.ShowWindowPreviews = PreviewBox.IsChecked == true;
         _item.TooltipDelayMs        = TooltipDelayBox.Value;
         _item.UnselectedAccentColor = UnselectedAccentColorPicker.Value;
         _item.PriorityOrder         = PriorityBox.Text;

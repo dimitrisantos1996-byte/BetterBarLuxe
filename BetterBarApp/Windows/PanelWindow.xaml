@@ -25,18 +25,18 @@
                 in MouseRightButtonUp is required.
             -->
             <ContextMenu x:Key="PanelMenu" Style="{StaticResource SystemContextMenu}">
-                <MenuItem Header="BetterBar Settings" Click="Configure_Click" Style="{StaticResource SystemMenuItem}">
+                <MenuItem Header="BBL Settings" Click="Configure_Click" Style="{StaticResource SystemMenuItem}">
                     <MenuItem.Icon>
                         <Image Source="pack://application:,,,/app.ico" Width="16" Height="16"/>
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator Style="{StaticResource SystemMenuSeparator}"/>
-                <MenuItem Header="Restart BetterBar" Click="Restart_Click" Style="{StaticResource SystemMenuItem}">
+                <MenuItem Header="Restart BBL" Click="Restart_Click" Style="{StaticResource SystemMenuItem}">
                     <MenuItem.Icon>
                         <ui:SymbolIcon Symbol="ArrowClockwise24" Foreground="{DynamicResource TaskBtnFg}"/>
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Exit BetterBar" Click="Exit_Click" Style="{StaticResource SystemMenuItem}">
+                <MenuItem Header="Exit BBL" Click="Exit_Click" Style="{StaticResource SystemMenuItem}">
                     <MenuItem.Icon>
                         <ui:SymbolIcon Symbol="Power24" Foreground="{DynamicResource TaskBtnFg}"/>
                     </MenuItem.Icon>

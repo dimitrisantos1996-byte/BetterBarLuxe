@@ -51,7 +51,7 @@ public partial class PowerControl : UserControl
     private void AddButton(PowerEntry entry, ref bool first)
     {
         var icon = new SymbolIcon { Symbol = entry.Icon, FontSize = Math.Max(8, _item.IconSize) };
-        icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TaskBtnFg");
+        icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "BBLIconForeground");
 
         var content = new StackPanel { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Center };
         content.Children.Add(icon);
@@ -93,7 +93,7 @@ public partial class PowerControl : UserControl
         if (_item.ConfirmAction)
         {
             var confirm = System.Windows.MessageBox.Show(
-                $"Are you sure you want to {entry.Verb}?", "BetterBar",
+                $"Are you sure you want to {entry.Verb}?", "BBL",
                 System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question);
             if (confirm != System.Windows.MessageBoxResult.OK) return;
         }

@@ -43,7 +43,7 @@ public sealed class Frecency
     {
         _filePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "BetterBar", $"frecency_{ownerId:N}.json");
+            "BetterBarLuxe", $"frecency_{ownerId:N}.json");
         _isEnabled = isFrecencyEnabled;
         _maxBonus = maxBonus;
         Load();

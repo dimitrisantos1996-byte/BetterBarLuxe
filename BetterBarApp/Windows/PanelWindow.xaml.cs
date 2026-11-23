@@ -21,6 +21,9 @@ public partial class PanelWindow : AppBarWindow
     private readonly PanelConfig   _panel;   // placement: monitor + edge
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
+    private PanelBlurUnderlay? _nativeBlur;
+    private bool _blurSyncQueued;
+    private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
     // layout change (edge/monitor/height) from an item-only change.
@@ -34,12 +37,34 @@ public partial class PanelWindow : AppBarWindow
                ShellService.FullScreenHelper,
                ResolveScreen(panel),
                ResolveEdge(panel.Position),
-               AppBarMode.Normal,
+               panel.AutoHide ? AppBarMode.AutoHide : AppBarMode.Normal,
                def.HeightPx)
     {
         _panel = panel;
         _def   = def;
         InitializeComponent();
+
+        // Fully-opaque bars keep their fast non-layered HWND. Partial transparency
+        // (including auto-hide) needs per-pixel alpha; native DWM acrylic instead
+        // requires a non-layered HWND. Changes across modes recreate only this bar.
+        _layeredForBackdrop = PanelBackdropService.NeedsLayered(panel.AutoHide);
+        AllowsTransparency = _layeredForBackdrop;
+        if (_layeredForBackdrop) Background = Brushes.Transparent;
+
+        AutoHideElement = OuterGrid;
+        if (panel.AutoHide) AutoHideShowMargin = 2;
+
+        Closed += (_, _) =>
+        {
+            _nativeBlur?.Dispose();
+            _nativeBlur = null;
+        };
+        LocationChanged += (_, _) => QueueBackdropSync();
+        SizeChanged += (_, _) => QueueBackdropSync();
+        IsVisibleChanged += (_, _) => QueueBackdropSync();
+
+        ItemsHost.ItemOrientation = IsVertical(panel.Position)
+            ? Orientation.Vertical : Orientation.Horizontal;
 
         // Let ManagedShell re-place us on display / DPI / work-area changes.
         ProcessScreenChanges = true;
@@ -47,6 +72,70 @@ public partial class PanelWindow : AppBarWindow
         _registeredPosition = panel.Position;
         _registeredHeight   = def.HeightPx;
         _registeredMonitor  = panel.MonitorNumber;
+    }
+
+    /// <summary>WPF's AllowsTransparency flag is fixed when the HWND is created.
+    /// Recreate only if a new opacity/blur choice crosses that boundary.</summary>
+    public bool NeedsBackdropRecreation =>
+        _layeredForBackdrop != PanelBackdropService.NeedsLayered(_panel.AutoHide);
+
+    public void ApplyBackdrop()
+    {
+        var tint = PanelBackdropService.EffectiveColour();
+        bool wantsBlur = PanelBackdropService.WantsBlur(_panel.AutoHide);
+        if (wantsBlur && _layeredForBackdrop && _hwnd != IntPtr.Zero)
+        {
+            _nativeBlur ??= PanelBlurUnderlay.TryCreate(_hwnd);
+            if (_nativeBlur != null)
+            {
+                // WPF is always layered with working per-pixel transparency.
+                // A separate click-through Win32 window behind it provides
+                // the blur, so the WPF client cannot paint black over the DWM.
+                Background = Brushes.Transparent;
+                OuterGrid.Background = new SolidColorBrush(
+                    PanelBackdropService.BlurOverlay(tint,
+                        AppPrefs.TaskbarBlurVisibility));
+                QueueBackdropSync();
+                return;
+            }
+        }
+
+        _nativeBlur?.Dispose();
+        _nativeBlur = null;
+
+        // If Windows refuses native blur, fall back to *working transparency*.
+        // Do not make an unsupported backdrop turn into a black or solid bar.
+        if (wantsBlur && _layeredForBackdrop)
+            tint = Color.FromArgb((byte)Math.Min((int)tint.A, 160),
+                tint.R, tint.G, tint.B);
+
+        var surface = new SolidColorBrush(tint);
+        surface.Freeze();
+        Background = _layeredForBackdrop ? Brushes.Transparent : surface;
+        OuterGrid.Background = surface;
+    }
+
+    private void QueueBackdropSync()
+    {
+        if (_blurSyncQueued || _nativeBlur == null) return;
+        _blurSyncQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+            new Action(() =>
+            {
+                _blurSyncQueued = false;
+                _nativeBlur?.SyncPosition();
+            }));
+    }
+
+    private IntPtr BackdropWindowProc(IntPtr hwnd, int message,
+                                      IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // ManagedShell repositions its AppBar in physical pixels; the native
+        // background must track those moves even when WPF's logical geometry
+        // does not appear to change (DPI, hot-plug, taskbar reservations).
+        if (message is 0x0047 or 0x0005 or 0x0018 or 0x02E0)
+            QueueBackdropSync();
+        return IntPtr.Zero;
     }
 
     private static AppBarScreen ResolveScreen(PanelConfig panel)
@@ -60,8 +149,33 @@ public partial class PanelWindow : AppBarWindow
         return AppBarScreen.FromPrimaryScreen();
     }
 
-    private static AppBarEdge ResolveEdge(PanelPosition pos) =>
-        pos == PanelPosition.Top ? AppBarEdge.Top : AppBarEdge.Bottom;
+    /// <summary>The overflow menu must keep the bar visible while a tray icon is
+    /// being selected. Re-evaluate when the popup opens or closes.</summary>
+    public void RefreshAutoHideState()
+    {
+        if (AppBarMode == AppBarMode.AutoHide)
+            OnPropertyChanged("AllowAutoHide");
+    }
+
+    protected override bool ShouldAllowAutoHide()
+    {
+        if (!base.ShouldAllowAutoHide()) return false;
+        // During the AppBarWindow base constructor ItemsHost is not initialized yet.
+        if (ItemsHost == null) return true;
+        return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);
+    }
+
+    private static bool IsVertical(PanelPosition position) =>
+        position is PanelPosition.Left or PanelPosition.Right;
+
+    private static AppBarEdge ResolveEdge(PanelPosition pos) => pos switch
+    {
+        PanelPosition.Top => AppBarEdge.Top,
+        PanelPosition.Bottom => AppBarEdge.Bottom,
+        PanelPosition.Left => AppBarEdge.Left,
+        PanelPosition.Right => AppBarEdge.Right,
+        _ => AppBarEdge.Bottom,
+    };
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
@@ -71,6 +185,7 @@ public partial class PanelWindow : AppBarWindow
         // the OS never shrinks the work area. So we confirm/retry the reservation while the bar is still
         // empty and the pump is free, THEN fill the bar.
         EnsureReserved();
+        ApplyBackdrop();
 
         // Build items STAGGERED — one per Background-priority dispatcher pass — so heavy item creation
         // never competes with the reservation handshake or the other bars coming up. This is the
@@ -109,7 +224,7 @@ public partial class PanelWindow : AppBarWindow
     {
         var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
 
-        if (ProcessScreenChanges && !AllowClose
+        if (AppBarMode == AppBarMode.Normal && ProcessScreenChanges && !AllowClose
             && msg == (int)NativeMethods.WM.SETTINGCHANGE
             && wParam == (IntPtr)NativeMethods.SPI.SETWORKAREA)
         {
@@ -132,6 +247,7 @@ public partial class PanelWindow : AppBarWindow
 
     private void EnsureReserved()
     {
+        if (AppBarMode != AppBarMode.Normal) return; // auto-hide bars must not reserve work area
         _reserveTimer?.Stop();          // re-entrant safe (also called from Refresh after a layout change)
         _reserveTimer = null;
         _reserveAttempts = 0;
@@ -159,10 +275,16 @@ public partial class PanelWindow : AppBarWindow
         try
         {
             var sc = System.Windows.Forms.Screen.FromHandle(_hwnd == IntPtr.Zero ? Handle : _hwnd);
-            int expected = (int)Math.Round(DesiredHeight * DpiScale) - 2;   // small slack for rounding
-            int actual = AppBarEdge == AppBarEdge.Bottom
-                ? sc.Bounds.Bottom - sc.WorkingArea.Bottom
-                : sc.WorkingArea.Top - sc.Bounds.Top;
+            bool vertical = IsVertical(_panel.Position);
+            int expected = (int)Math.Round((vertical ? DesiredWidth : DesiredHeight) * DpiScale) - 2;
+            int actual = _panel.Position switch
+            {
+                PanelPosition.Bottom => sc.Bounds.Bottom - sc.WorkingArea.Bottom,
+                PanelPosition.Top => sc.WorkingArea.Top - sc.Bounds.Top,
+                PanelPosition.Left => sc.WorkingArea.Left - sc.Bounds.Left,
+                PanelPosition.Right => sc.Bounds.Right - sc.WorkingArea.Right,
+                _ => 0,
+            };
             return actual >= expected;
         }
         catch { return false; }
@@ -193,6 +315,7 @@ public partial class PanelWindow : AppBarWindow
 
         _hwnd = Handle;   // set by the base
         if (_hwnd == IntPtr.Zero) return;
+        HwndSource.FromHwnd(_hwnd)?.AddHook(BackdropWindowProc);
 
         // (The base already hides us from Alt+Tab / the taskbar via WindowHelper.HideWindowFromTasks,
         //  so no manual WS_EX_TOOLWINDOW handling is needed here.)
@@ -352,14 +475,14 @@ public partial class PanelWindow : AppBarWindow
     {
         FrameworkElement? ctrl = item switch
         {
-            LauncherItem    launcher => new LauncherControl(launcher),
-            TaskButtonsItem tasks    => new TaskButtonsControl(tasks),
-            SeparatorItem   sep      => new SeparatorControl(sep),
-            StartButtonItem start    => new StartButtonControl(start),
+            LauncherItem    launcher => new LauncherControl(launcher, IsVertical(_panel.Position)),
+            TaskButtonsItem tasks    => new TaskButtonsControl(tasks, IsVertical(_panel.Position)),
+            SeparatorItem   sep      => new SeparatorControl(sep, IsVertical(_panel.Position)),
+            StartButtonItem start    => new StartButtonControl(start, IsVertical(_panel.Position)),
             ClockItem       clock    => new ClockControl(clock),
             SystemMonitorItem sysmon => new SystemMonitorControl(sysmon),
             AudioControlItem  audio  => new AudioControlControl(audio),
-            SystemTrayItem    tray   => new SystemTrayControl(tray),
+            SystemTrayItem    tray   => new SystemTrayControl(tray, IsVertical(_panel.Position)),
             PowerItem         power  => new PowerControl(power),
             WeatherItem       weather => new WeatherControl(weather),
             _                       => null,
@@ -375,6 +498,8 @@ public partial class PanelWindow : AppBarWindow
 
         BarItemsPanel.SetGrow(ctrl, isGrow);
         BarItemsPanel.SetShrinkable(ctrl, item.Shrinkable);
+        BarItemsPanel.SetDock(ctrl, item is StartButtonItem dockedStart
+            ? dockedStart.DockMode : StartButtonDock.Flow);
         SetItem(ctrl, item);   // so a right-click in this area can offer "Configure <type>"
         ItemsHost.Children.Add(ctrl);
     }
@@ -395,13 +520,17 @@ public partial class PanelWindow : AppBarWindow
             UnregisterAppBar();
             Screen        = ResolveScreen(_panel);
             AppBarEdge    = ResolveEdge(_panel.Position);
-            DesiredHeight = _def.HeightPx;
+            DesiredHeight = IsVertical(_panel.Position) ? 0 : _def.HeightPx;
+            DesiredWidth = IsVertical(_panel.Position) ? _def.HeightPx : 0;
+            ItemsHost.ItemOrientation = IsVertical(_panel.Position)
+                ? Orientation.Vertical : Orientation.Horizontal;
             RegisterAppBar();
             EnsureReserved();   // confirm the new edge/monitor actually reserved
         }
         else if (heightChanged)
         {
-            DesiredHeight = _def.HeightPx;
+            if (IsVertical(_panel.Position)) DesiredWidth = _def.HeightPx;
+            else DesiredHeight = _def.HeightPx;
             UpdatePosition();
             EnsureReserved();
         }

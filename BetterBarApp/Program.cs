@@ -19,7 +19,7 @@ public static class Program
     // automatically when the process exits — including Velopack's update-restart, which exits the old
     // process before launching the new build, so there is no hand-off race.
     private static Mutex? _instanceMutex;
-    private const string InstanceName = @"Local\BetterBar.SingleInstance.8116f400-a45e-44c1-811a";
+    private const string InstanceName = @"Local\BetterBarLuxe.SingleInstance.8116f400-a45e-44c1-811a";
 
     [STAThread]
     public static void Main(string[] args)

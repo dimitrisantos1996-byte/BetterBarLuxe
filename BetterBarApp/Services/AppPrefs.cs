@@ -12,7 +12,7 @@ namespace BetterBarApp.Services;
 public static class AppPrefs
 {
     private static readonly string Dir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBar");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBarLuxe");
 
     private static readonly string FilePath = Path.Combine(Dir, "app.json");
 
@@ -21,8 +21,31 @@ public static class AppPrefs
     /// <summary>Name of the active theme; matches a <see cref="ThemeService.ThemeInfo.Name"/>.</summary>
     public static string Theme { get; set; } = "Dark";
 
-    /// <summary>Hide the Explorer taskbar(s) while BetterBar runs (restored on exit). Default true.</summary>
-    public static bool HideNativeTaskbar { get; set; } = true;
+    /// <summary>Hide native Explorer taskbars. Opt-in by default for safer Start11 coexistence.</summary>
+    public static bool HideNativeTaskbar { get; set; } = false;
+
+    /// <summary>Intercept a solo Windows-key press for the built-in Start menu.
+    /// Off by default so Windows and Start11 retain keyboard handling.</summary>
+    public static bool CaptureWindowsKey { get; set; } = false;
+
+    /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
+    /// colours so a theme can be recoloured without losing the user's translucency.</summary>
+    public static int TaskbarOpacity { get; set; } = 100;
+
+    /// <summary>Ask DWM for the Windows 11 acrylic backdrop on normal bars.
+    /// Auto-hide bars use layered transparency instead of native acrylic.</summary>
+    public static bool TaskbarBlur { get; set; } = false;
+
+    /// <summary>How visible the Windows blur appears through its theme-colour
+    /// overlay. Does not change Windows' fixed blur kernel radius.</summary>
+    public static int TaskbarBlurVisibility { get; set; } = 75;
+
+    /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
+    /// Default off; existing users retain every application's original icon.</summary>
+    public static bool IconTintEnabled { get; set; } = false;
+    public static string IconTintColour { get; set; } = "#A78BFA";
+    public static int IconTintStrength { get; set; } = 85;
+    public static IconTintMode IconTintMode { get; set; } = IconTintMode.Tint;
 
     // ── Legacy global search config (pre per-button search) ──────────────────────
     // Search config now lives on each StartButtonItem. These fields are still loaded
@@ -42,7 +65,15 @@ public static class AppPrefs
     private class Model
     {
         public string Theme { get; set; } = "Dark";
-        public bool HideNativeTaskbar { get; set; } = true;
+        public bool HideNativeTaskbar { get; set; } = false;
+        public bool CaptureWindowsKey { get; set; } = false;
+        public int TaskbarOpacity { get; set; } = 100;
+        public bool TaskbarBlur { get; set; } = false;
+        public int TaskbarBlurVisibility { get; set; } = 75;
+        public bool IconTintEnabled { get; set; } = false;
+        public string IconTintColour { get; set; } = "#A78BFA";
+        public int IconTintStrength { get; set; } = 85;
+        public IconTintMode IconTintMode { get; set; } = IconTintMode.Tint;
         // Legacy global search fields — read for migration, written as null going forward.
         public List<SearchLocation>? SearchLocations { get; set; }
         public bool FrecencyApps        { get; set; }
@@ -62,6 +93,15 @@ public static class AppPrefs
             {
                 Theme = model.Theme;
                 HideNativeTaskbar = model.HideNativeTaskbar;
+                CaptureWindowsKey = model.CaptureWindowsKey;
+                TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
+                TaskbarBlur = model.TaskbarBlur;
+                TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
+                IconTintEnabled = model.IconTintEnabled;
+                IconTintColour = model.IconTintColour ?? "#A78BFA";
+                IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
+                IconTintMode = Enum.IsDefined(model.IconTintMode)
+                    ? model.IconTintMode : IconTintMode.Tint;
                 LegacySearchLocations    = model.SearchLocations ?? new();
                 LegacyFrecencyApps        = model.FrecencyApps;
                 LegacyFrecencySettings    = model.FrecencySettings;
@@ -88,6 +128,14 @@ public static class AppPrefs
                 {
                     Theme             = Theme,
                     HideNativeTaskbar = HideNativeTaskbar,
+                    CaptureWindowsKey = CaptureWindowsKey,
+                    TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
+                    TaskbarBlur = TaskbarBlur,
+                    TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
+                    IconTintEnabled = IconTintEnabled,
+                    IconTintColour = IconTintColour,
+                    IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),
+                    IconTintMode = IconTintMode,
                     SearchWeights     = SearchWeights,
                 }, Opts));
         }

@@ -32,7 +32,7 @@
         -->
         <Path x:Name="StartIcon"
               Data="{StaticResource StartIconGeometry}"
-              Fill="{DynamicResource TaskBtnFg}"
+              Fill="{DynamicResource BBLIconForeground}"
               Stretch="Uniform"
               IsHitTestVisible="False"/>
     </Button>

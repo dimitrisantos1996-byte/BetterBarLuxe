@@ -13,8 +13,12 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _rows           = 1;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _maxButtonWidth = 120;
+    // WPF logical pixels, not an OS icon asset size. Existing configurations use 16.
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int _iconSize = 16;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _showAllMonitors;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _growToFill;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))]
+    private TaskButtonDisplayMode _displayMode = TaskButtonDisplayMode.Auto;
 
     // Windows 11-style accent bar drawn along the bottom of each button.
     [ObservableProperty] private int    _accentThickness = 3;
@@ -26,11 +30,13 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     // Empty space kept around each button's text label.
     [ObservableProperty] private int _textMargin = 4;
 
-    // Horizontal gap (px) between adjacent button columns. Vertical (row) spacing is fixed.
+    // Independent gaps for horizontal columns and vertical rows / side taskbars.
     [ObservableProperty] private int _horizontalSpacing = 3;
+    [ObservableProperty] private int _verticalSpacing = 3;
 
     // Hover tooltip (window title) on each button.
-    [ObservableProperty] private bool _showTooltips   = true;
+    [ObservableProperty] private bool _showTooltips = true;
+    [ObservableProperty] private bool _showWindowPreviews = true;
     [ObservableProperty] private int  _tooltipDelayMs = 700;
 
     // Comma-separated list of text to match (Title or app); matched buttons sort first, in list
@@ -49,6 +55,8 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
             {
                 $"{Rows} row{(Rows == 1 ? "" : "s")}",
                 $"max {MaxButtonWidth}px",
+                $"icon {IconSize}px",
+                DisplayMode.ToString(),
                 ShowAllMonitors ? "all monitors" : "this monitor",
             };
             if (GrowToFill) parts.Add("grow to fill");

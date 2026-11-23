@@ -40,6 +40,8 @@ public partial class StartButtonPage : Page
 
             // A new start button has no folder yet; allocate it now so the box shows a real path.
             if (QuickLaunchFolders.Ensure(_item)) SettingsService.Save();
+            MenuModeBox.SelectedIndex = (int)_item.MenuMode;
+            DockModeBox.SelectedIndex = (int)_item.DockMode;
             DirectoryBox.Text   = _item.SourceDirectory;
             MarginBox.Value = _item.Margin;
             IconSizeBox.Value = _item.IconSize;
@@ -100,11 +102,24 @@ public partial class StartButtonPage : Page
         if (_previewMenu is { IsLoaded: true }) _previewMenu.Refresh();
     }
 
+    private void MenuMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _item == null || MenuModeBox.SelectedIndex < 0) return;
+        _item.MenuMode = (StartMenuMode)MenuModeBox.SelectedIndex;
+        RefreshPanels();
+    }
+
+    private void DockMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _item == null || DockModeBox.SelectedIndex < 0) return;
+        _item.DockMode = (StartButtonDock)DockModeBox.SelectedIndex;
+        RefreshPanels();
+    }
+
     // ── Basics + search max/fade (no engine impact) ──
     private void Basics_Changed(object sender, RoutedEventArgs e)
     {
         if (!_loaded || _item == null) return;
-        _item.SourceDirectory = DirectoryBox.Text.Trim();
         _item.Margin = MarginBox.Value;
         _item.IconSize = IconSizeBox.Value;
         _item.IconMargin = IconMarginBox.Value;
@@ -126,8 +141,55 @@ public partial class StartButtonPage : Page
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Select source folder" };
-        if (dlg.ShowDialog() == true) { DirectoryBox.Text = dlg.FolderName; Basics_Changed(sender, e); }
+        var dlg = new OpenFolderDialog { Title = "Select Quick Launch folder" };
+        if (Directory.Exists(DirectoryBox.Text)) dlg.InitialDirectory = DirectoryBox.Text;
+        if (dlg.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            DirectoryBox.Text = dlg.FolderName;
+            CommitDirectory();
+        }
+    }
+
+    private void DirectoryBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitDirectory();
+        e.Handled = true;
+        Keyboard.ClearFocus();
+    }
+
+    private void DirectoryBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        CommitDirectory();
+
+    private void CommitDirectory()
+    {
+        if (!_loaded || _item == null) return;
+        string previous = _item.SourceDirectory;
+        string path = Environment.ExpandEnvironmentVariables(DirectoryBox.Text.Trim().Trim('"'));
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            _item.SourceDirectory = "";
+            QuickLaunchFolders.Ensure(_item);
+            path = _item.SourceDirectory;
+        }
+        else if (!Directory.Exists(path))
+        {
+            MessageBox.Show(Window.GetWindow(this),
+                "That folder does not exist or cannot be accessed. Choose an existing folder.",
+                "BBL Quick Launch", MessageBoxButton.OK, MessageBoxImage.Warning);
+            DirectoryBox.Text = _item.SourceDirectory;
+            return;
+        }
+        if (string.Equals(previous, path, StringComparison.OrdinalIgnoreCase))
+        {
+            DirectoryBox.Text = _item.SourceDirectory;
+            return;
+        }
+        _item.SourceDirectory = path;
+        _item.IconOrder.Clear();
+        DirectoryBox.Text = path;
+        RefreshPanels();
+        _search?.Reload();
     }
 
     // ── Which built-in sources are searched → rebuild the engine ──

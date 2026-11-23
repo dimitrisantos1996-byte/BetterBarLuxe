@@ -27,34 +27,84 @@ public partial class TaskButtonsControl : UserControl
         public required ApplicationWindow Window;
         public required Button    Button;
         public required Image     Icon;
+        // Store the last non-null source. ManagedShell sometimes reports null
+        // mid-window update; that is not a reason to blank a visible button.
+        public ImageSource? LastSourceIcon;
         public required TextBlock Label;
         public required Rectangle Accent;
         public ApplicationWindow.WindowState PressedState = ApplicationWindow.WindowState.Unknown;
         public double X, Y, W, H;   // current layout rect, so the accent can be re-placed cheaply
     }
 
+    private static readonly ImageSource MissingAppIcon = CreateMissingAppIcon();
+
+    private static ImageSource CreateMissingAppIcon()
+    {
+        // Distinct neutral fallback; never substitute BBL's logo for another app.
+        var drawing = new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(90, 102, 118)),
+            new Pen(new SolidColorBrush(Color.FromRgb(185, 195, 207)), 1),
+            new RectangleGeometry(new Rect(1, 1, 14, 14), 2, 2));
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return image;
+    }
+
     private readonly TaskButtonsItem _item;
+    private readonly bool _verticalBar;
     private readonly Dictionary<ApplicationWindow, WindowButton> _buttons = [];
     private List<ApplicationWindow> _order = [];
     private Brush _accentBrush = Brushes.DodgerBlue;             // focused/selected accent bar
     private Brush _unselectedAccentBrush = Brushes.DodgerBlue;   // running (unfocused) accent bar
 
     private double HGap => Math.Max(0, _item.HorizontalSpacing);   // configurable gap between columns
-    private const double VGap = 3;                                 // fixed gap between rows
+    private double VGap => Math.Max(0, _item.VerticalSpacing);      // independent vertical gap
     private const double Pad = 2;
+
+    // A tiny button may need to display an even smaller icon. Keep the requested
+    // size as the upper bound and scale it down when the available button content
+    // rectangle is smaller; never let the icon force a button above MaxButtonWidth.
+    private double ConfiguredIconSize => Math.Clamp(_item.IconSize, 4, 64);
+    private double VerticalButtonSize(double barWidth) =>
+        Math.Max(1, Math.Min(Math.Min(52, Math.Max(10, _item.MaxButtonWidth)),
+                             Math.Max(1, barWidth - 2 * Pad)));
+
+    private void FitIcon(WindowButton button)
+    {
+        if (button.Icon.Visibility != Visibility.Visible) return;
+        // TaskButton's ContentPresenter consumes Padding on all sides.
+        double inset = button.Button.Padding.Left + button.Button.Padding.Right;
+        double availableWidth = Math.Max(1, button.W - inset);
+        double availableHeight = Math.Max(1, button.H -
+            button.Button.Padding.Top - button.Button.Padding.Bottom);
+        if (button.Icon.Margin.Right > 0)
+            availableWidth = Math.Max(1, availableWidth - button.Icon.Margin.Right);
+        double size = Math.Max(1, Math.Min(ConfiguredIconSize,
+            Math.Min(availableWidth, availableHeight)));
+        button.Icon.Width = size;
+        button.Icon.Height = size;
+    }
 
     private double _lastWidth  = -1;
     private double _lastHeight = -1;
     private bool   _syncQueued;
     private bool   _layoutQueued;
 
+    // ManagedShell can miss a monitor-change notification on some Win11 builds,
+    // especially during the transition into the minimized state. Reconcile
+    // membership at a low frequency, but no-op when the window set is unchanged.
+    private readonly DispatcherTimer _monitorRecheck = new()
+        { Interval = TimeSpan.FromMilliseconds(750) };
+    private readonly Dictionary<ApplicationWindow, IntPtr> _lastKnownMonitors = [];
+
     // Windows we've hooked for monitor moves — ALL windows, not just displayed ones, so we notice a
     // window arriving on this bar's monitor (its button isn't here yet to be hooked otherwise).
     private readonly HashSet<ApplicationWindow> _monitorHooked = [];
 
-    public TaskButtonsControl(TaskButtonsItem item)
+    public TaskButtonsControl(TaskButtonsItem item, bool verticalBar = false)
     {
         _item = item;
+        _verticalBar = verticalBar;
         InitializeComponent();
         HorizontalAlignment = HorizontalAlignment.Stretch;
         Loaded   += OnLoaded;
@@ -67,15 +117,64 @@ public partial class TaskButtonsControl : UserControl
         if (TaskbarService.Windows is INotifyCollectionChanged incc)
             incc.CollectionChanged += OnWindowsChanged;
         SizeChanged += OnSizeChanged;
+        ThemeService.PaletteChanged += OnPaletteChanged;
+        IconTintService.SettingsChanged += OnIconTintChanged;
         SyncMonitorHooks();
         Sync();
+        _monitorRecheck.Tick += OnMonitorRecheck;
+        _monitorRecheck.Start();
+    }
+
+    private void OnIconTintChanged()
+    {
+        foreach (var windowButton in _buttons.Values)
+            IconTintService.Refresh(windowButton.Icon);
+    }
+
+    private void OnPaletteChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(OnPaletteChanged);
+            return;
+        }
+        _accentBrush = AccentBrush();
+        _unselectedAccentBrush = UnselectedAccentBrush();
+        foreach (var button in _buttons.Values)
+            ApplyAccent(button);
+    }
+
+    private void OnMonitorRecheck(object? sender, EventArgs e)
+    {
+        SyncMonitorHooks();
+        QueueSync();
+        // Some shell apps update an icon without a reliable Icon notification,
+        // or briefly return null during HWND transitions. Reconcile cheaply
+        // using the existing 750ms watchdog, without rebuilding the buttons.
+        foreach (var (window, button) in _buttons)
+            if (button.LastSourceIcon == null)
+                UpdateButtonIconIfAvailable(button, window.Icon);
+    }
+
+    private static void UpdateButtonIconIfAvailable(WindowButton button, ImageSource? next)
+    {
+        if (next == null || ReferenceEquals(button.LastSourceIcon, next))
+            return;
+        button.LastSourceIcon = next;
+        IconTintService.SetOriginal(button.Icon, next);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _monitorRecheck.Stop();
+        _monitorRecheck.Tick -= OnMonitorRecheck;
+        TaskPreview.DismissFor(this);
+        _lastKnownMonitors.Clear();
         if (TaskbarService.Windows is INotifyCollectionChanged incc)
             incc.CollectionChanged -= OnWindowsChanged;
         SizeChanged -= OnSizeChanged;
+        ThemeService.PaletteChanged -= OnPaletteChanged;
+        IconTintService.SettingsChanged -= OnIconTintChanged;
         foreach (var w in _monitorHooked) w.PropertyChanged -= OnWindowMonitorChanged;
         _monitorHooked.Clear();
         foreach (var w in _buttons.Keys) w.PropertyChanged -= OnWindowPropertyChanged;
@@ -99,6 +198,7 @@ public partial class TaskButtonsControl : UserControl
         {
             w.PropertyChanged -= OnWindowMonitorChanged;
             _monitorHooked.Remove(w);
+            _lastKnownMonitors.Remove(w);
         }
         foreach (var w in current)
             if (_monitorHooked.Add(w)) w.PropertyChanged += OnWindowMonitorChanged;
@@ -131,7 +231,8 @@ public partial class TaskButtonsControl : UserControl
         var visible = TaskbarService.Windows
             .Cast<ApplicationWindow>()
             .Where(w => w.ShowInTaskbar)
-            .Where(w => _item.ShowAllMonitors || w.HMonitor == panelMonitor)
+            .Where(w => _item.ShowAllMonitors || MonitorForWindow(w) == panelMonitor ||
+                panelMonitor == IntPtr.Zero)
             .ToList();
 
         var clusters = new List<List<ApplicationWindow>>();
@@ -151,6 +252,19 @@ public partial class TaskButtonsControl : UserControl
             clusters = [.. clusters.OrderBy(c => PriorityIndex(c, priority))];   // OrderBy is stable
 
         return [.. clusters.SelectMany(c => c)];
+    }
+
+    private IntPtr MonitorForWindow(ApplicationWindow window)
+    {
+        // Minimized windows can have transient/off-screen coordinates. Retain the
+        // last monitor seen while they were visible so they remain recoverable
+        // from their taskbar rather than disappearing from both taskbars.
+        if (window.IsMinimized && _lastKnownMonitors.TryGetValue(window, out var previous))
+            return previous;
+        IntPtr monitor = window.HMonitor;
+        if (monitor != IntPtr.Zero)
+            _lastKnownMonitors[window] = monitor;
+        return monitor;
     }
 
     private List<string> ParsePriorityList() =>
@@ -191,6 +305,9 @@ public partial class TaskButtonsControl : UserControl
     {
         var desired = ComputeOrderedWindows();
 
+        // The watchdog may run while nothing moved; don't redraw the taskbar.
+        if (_order.SequenceEqual(desired)) return;
+
         bool changed = false;
         foreach (var w in _buttons.Keys.Where(w => !desired.Contains(w)).ToList())
         {
@@ -211,29 +328,46 @@ public partial class TaskButtonsControl : UserControl
         QueueLayout();
     }
 
+    private TaskButtonDisplayMode EffectiveDisplayMode =>
+        _item.DisplayMode == TaskButtonDisplayMode.Auto
+            ? (_verticalBar ? TaskButtonDisplayMode.IconsOnly : TaskButtonDisplayMode.IconAndText)
+            : _item.DisplayMode;
+
     private void AddButton(ApplicationWindow w)
     {
+        var mode = EffectiveDisplayMode;
+        bool iconVisible = mode != TaskButtonDisplayMode.TextOnly;
+        bool labelVisible = mode != TaskButtonDisplayMode.IconsOnly;
         var icon = new Image
         {
-            Width = 16, Height = 16,
-            Source = w.Icon,
+            Width = ConfiguredIconSize, Height = ConfiguredIconSize,
             Stretch = Stretch.Uniform,
             SnapsToDevicePixels = true,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
+            Margin = new Thickness(0, 0, iconVisible && labelVisible ? 6 : 0, 0),
+            Visibility = iconVisible ? Visibility.Visible : Visibility.Collapsed,
         };
+
+        var initialIcon = w.Icon;
+        IconTintService.SetOriginal(icon, initialIcon ?? MissingAppIcon);
 
         var label = new TextBlock
         {
             Text = w.Title,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
+            Visibility = labelVisible ? Visibility.Visible : Visibility.Collapsed,
         };
         // Explicit (the global implicit TextBlock style forces a near-black Foreground); a resource
         // *reference* keeps it tracking live theme swaps.
         label.SetResourceReference(TextBlock.ForegroundProperty, "TaskBtnFg");
 
-        var content = new DockPanel { LastChildFill = true };
+        var content = new DockPanel
+        {
+            LastChildFill = true,
+            HorizontalAlignment = labelVisible ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         DockPanel.SetDock(icon, Dock.Left);
         content.Children.Add(icon);
         content.Children.Add(label);
@@ -242,17 +376,29 @@ public partial class TaskButtonsControl : UserControl
         {
             Style   = (Style)FindResource("TaskButton"),
             Content = content,
-            Padding = new Thickness(_item.TextMargin),   // empty space around the icon+label (all sides)
+            Padding = mode == TaskButtonDisplayMode.IconsOnly
+                ? new Thickness(2)
+                : new Thickness(_item.TextMargin),
             Visibility = Visibility.Collapsed,           // hidden until Layout gives it a slot + width
+            HorizontalContentAlignment = labelVisible
+                ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+            ClipToBounds = true,
         };
         TaskButtonState.SetIsActive(btn, w.State == ApplicationWindow.WindowState.Active);
 
         // Optional cursor-trailing hover tip; the provider reads the live title so renames show through.
-        HoverTip.Attach(btn, () => w.Title, _item.ShowTooltips, _item.TooltipDelayMs);
+        if (_item.ShowWindowPreviews)
+            TaskPreview.Attach(btn, w, _item.TooltipDelayMs);
+        else
+            HoverTip.Attach(btn, () => w.Title, _item.ShowTooltips, _item.TooltipDelayMs);
 
         var accent = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
 
-        var wb = new WindowButton { Window = w, Button = btn, Icon = icon, Label = label, Accent = accent };
+        var wb = new WindowButton
+        {
+            Window = w, Button = btn, Icon = icon, Label = label, Accent = accent,
+            LastSourceIcon = initialIcon,
+        };
 
         // RetroBar's activation logic exactly: capture the window's state on mouse-DOWN (before the
         // asynchronous shell-hook foreground update, so it's still accurate), then on Click minimize
@@ -297,16 +443,23 @@ public partial class TaskButtonsControl : UserControl
         if (n == 0) return 0;
         int rows    = Math.Max(1, _item.Rows);
         int numCols = (int)Math.Ceiling((double)n / rows);
-        double maxBtnW = Math.Max(8, _item.MaxButtonWidth);
+        double maxBtnW = Math.Max(10, _item.MaxButtonWidth);
         return numCols * maxBtnW + (numCols - 1) * HGap + 2 * Pad;
     }
 
     protected override Size MeasureOverride(Size constraint)
     {
         base.MeasureOverride(constraint);
+        if (_verticalBar)
+        {
+            double w = double.IsInfinity(constraint.Width) ? 48 : constraint.Width;
+            double button = VerticalButtonSize(w);
+            double desired = Math.Max(1, _order.Count) * (button + VGap) + 2 * Pad;
+            return new Size(w, double.IsInfinity(constraint.Height) ? desired : constraint.Height);
+        }
         double h = double.IsInfinity(constraint.Height) ? 0 : constraint.Height;
-        double w = double.IsInfinity(constraint.Width) ? ComputeNaturalWidth() : constraint.Width;
-        return new Size(w, h);
+        double width = double.IsInfinity(constraint.Width) ? ComputeNaturalWidth() : constraint.Width;
+        return new Size(width, h);
     }
 
     private void Layout()
@@ -321,11 +474,43 @@ public partial class TaskButtonsControl : UserControl
         int n = _order.Count;
         if (n == 0) return;
 
+        if (_verticalBar)
+        {
+            _accentBrush = AccentBrush();
+            _unselectedAccentBrush = UnselectedAccentBrush();
+            double buttonSize = VerticalButtonSize(ActualWidth);
+            for (int i = 0; i < _order.Count; i++)
+            {
+                if (!_buttons.TryGetValue(_order[i], out var wb)) continue;
+                wb.W = buttonSize;
+                wb.H = buttonSize;
+                // Centre a compact task in the bar's thickness rather than
+                // stretching an invisible hit target across the whole bar.
+                wb.X = Math.Max(0, (ActualWidth - buttonSize) / 2);
+                wb.Y = Pad + i * (buttonSize + VGap);
+                wb.Button.Width = wb.W;
+                wb.Button.Height = wb.H;
+                wb.Button.Visibility = Visibility.Visible;
+                FitIcon(wb);
+                Canvas.SetLeft(wb.Button, wb.X);
+                Canvas.SetTop(wb.Button, wb.Y);
+                ApplyAccent(wb);
+            }
+            var displayed = new HashSet<ApplicationWindow>(_order);
+            foreach (var (win, wb) in _buttons)
+                if (!displayed.Contains(win))
+                {
+                    wb.Button.Visibility = Visibility.Collapsed;
+                    wb.Accent.Visibility = Visibility.Collapsed;
+                }
+            return;
+        }
+
         int rows = Math.Max(1, _item.Rows);
         double availH    = ActualHeight - 2 * Pad;
         double rowHeight = Math.Max(8, Math.Floor((availH - (rows - 1) * VGap) / rows));
         int    numCols   = (int)Math.Ceiling((double)n / rows);
-        double maxBtnW   = Math.Max(8, _item.MaxButtonWidth);
+        double maxBtnW   = Math.Max(10, _item.MaxButtonWidth);
         double gaps      = (numCols - 1) * HGap;
 
         // MaxButtonWidth is a ceiling; if the granted width is smaller, shrink uniformly (no minimum).
@@ -363,6 +548,7 @@ public partial class TaskButtonsControl : UserControl
             wb.Button.Visibility = Visibility.Visible;
             wb.Button.Width  = btnW;
             wb.Button.Height = rowHeight;
+            FitIcon(wb);
             Canvas.SetLeft(wb.Button, wb.X);
             Canvas.SetTop(wb.Button, wb.Y);
 
@@ -439,7 +625,9 @@ public partial class TaskButtonsControl : UserControl
                 ApplyAccent(wb);
                 break;
             case nameof(ApplicationWindow.Icon):
-                wb.Icon.Source = w.Icon;
+                // Keep the last good image if the shell transiently supplies null.
+                // Never swap a visible task button's source for an empty bitmap.
+                UpdateButtonIconIfAvailable(wb, w.Icon);
                 break;
             case nameof(ApplicationWindow.Title):
                 wb.Label.Text = w.Title;   // the hover tip reads w.Title live, so no separate update needed
@@ -527,6 +715,10 @@ public partial class TaskButtonsControl : UserControl
     // ── Win32 ──────────────────────────────────────────────────────────────────────
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int  GetWindowLong(IntPtr hwnd, int nIndex);
@@ -549,6 +741,17 @@ public partial class TaskButtonsControl : UserControl
     private IntPtr GetHostMonitor()
     {
         var host = Window.GetWindow(this);
+        // AppBar windows can have transitional coordinates during docking,
+        // auto-hide and display changes. Use the placement's configured screen
+        // rather than guessing from its HWND whenever we have a stable screen.
+        if (host is PanelWindow bar &&
+            ScreenService.ForNumber(bar.Panel.MonitorNumber) is { } screen)
+        {
+            var b = screen.Bounds;
+            return MonitorFromPoint(
+                new POINT { X = b.Left + b.Width / 2, Y = b.Top + b.Height / 2 },
+                MONITOR_DEFAULTTONEAREST);
+        }
         if (host == null) return IntPtr.Zero;
         var hwnd = new System.Windows.Interop.WindowInteropHelper(host).Handle;
         return hwnd == IntPtr.Zero ? IntPtr.Zero : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);

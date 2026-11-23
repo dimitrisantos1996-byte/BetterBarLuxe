@@ -17,6 +17,9 @@ public partial class PanelConfig : ObservableObject
 
     [ObservableProperty] private PanelPosition _position = PanelPosition.Bottom;
     [ObservableProperty] private bool _isEnabled;
+    // ManagedShell auto-hide is per placement, not per reusable bar definition.
+    // Existing settings default to off so no user layout changes unexpectedly.
+    [ObservableProperty] private bool _autoHide;
 
     // Synthetic monitor number: 0 = primary (always present); 1..N = layout-ordered
     // screens (see ScreenService). Bound to numbers, not device names, so it survives

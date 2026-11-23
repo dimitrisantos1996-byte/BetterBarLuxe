@@ -100,7 +100,9 @@ public partial class ThemeEditorPage : Page
         foreach (var key in ThemeSchema.Keys)
         {
             if (!_editors.TryGetValue(key.Key, out var editor)) continue;
-            editor.IsEnabled = !info.BuiltIn;
+            // Built-in themes are read-only on disk, but their editors remain interactive.
+            // The first actual change automatically creates a user-owned copy.
+            editor.IsEnabled = true;
             if (!_values.TryGetValue(key.Key, out var v)) continue;
             if (editor is NumericBox box) box.Value = Convert.ToInt32(v);
             else if (editor is ColorPickerButton picker) picker.Value = HexOf((Color)v);
@@ -108,22 +110,47 @@ public partial class ThemeEditorPage : Page
         _loading = false;
     }
 
-    // ── Edits (user themes only) → live preview + autosave ──────────────────────────
+    // ── Edits → live preview + autosave ─────────────────────────────────────────────
+    // Stock themes are intentionally immutable on disk. Make a custom copy only on the
+    // FIRST real user change, not simply by opening the editor or switching a theme.
+    private bool EnsureEditableTheme()
+    {
+        if (_current == null) return false;
+        if (!_current.BuiltIn) return true;
+        var copy = ThemeService.CloneTheme(_current);
+        RefreshThemeList();
+        SelectInfo(copy); // LoadTheme selects/applies the new theme and updates its editors.
+        return _current is { BuiltIn: false };
+    }
+
     private void ColorChanged(object sender, RoutedEventArgs e)
     {
-        if (_loading || _current is not { BuiltIn: false } || sender is not ColorPickerButton p || p.Tag is not ThemeKey key) return;
-        if (ParseColor(p.Value) is not { } c) return;
-        _values[key.Key] = c;
-        ThemeService.SetLiveValue(key.Key, ThemeKeyKind.Color, c);
+        if (_loading || sender is not ColorPickerButton p || p.Tag is not ThemeKey key) return;
+        if (ParseColor(p.Value) is not { } color) return;
+        // Copy before changing _values; LoadTheme refreshes the editable copy.
+        if (!EnsureEditableTheme() || _current == null) return;
+        _values[key.Key] = color;
+        ThemeService.SetLiveValue(key.Key, ThemeKeyKind.Color, color);
         ThemeService.Save(_current, _values);
+        // Switching from the built-in theme to the new copy refreshes all picker
+        // controls. Restore the value that the user just selected so the swatch
+        // and popup never appear to discard the first edit.
+        _loading = true;
+        try { p.Value = HexOf(color); }
+        finally { _loading = false; }
     }
 
     private void CornerChanged(object sender, RoutedEventArgs e)
     {
-        if (_loading || _current is not { BuiltIn: false } || sender is not NumericBox box || box.Tag is not ThemeKey key) return;
-        _values[key.Key] = box.Value;
-        ThemeService.SetLiveValue(key.Key, ThemeKeyKind.CornerRadius, box.Value);
+        if (_loading || sender is not NumericBox box || box.Tag is not ThemeKey key) return;
+        int radius = box.Value;
+        if (!EnsureEditableTheme() || _current == null) return;
+        _values[key.Key] = radius;
+        ThemeService.SetLiveValue(key.Key, ThemeKeyKind.CornerRadius, radius);
         ThemeService.Save(_current, _values);
+        _loading = true;
+        try { box.Value = radius; }
+        finally { _loading = false; }
     }
 
     // ── Name ────────────────────────────────────────────────────────────────────────
@@ -159,7 +186,7 @@ public partial class ThemeEditorPage : Page
 
     private void Import_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "BetterBar theme (*.json)|*.json", Title = "Import theme" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "BBL theme (*.json)|*.json", Title = "Import theme" };
         if (dlg.ShowDialog() != true) return;
         var info = ThemeService.Import(dlg.FileName);
         RefreshThemeList();
@@ -171,7 +198,7 @@ public partial class ThemeEditorPage : Page
         if (_current == null) return;
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "BetterBar theme (*.json)|*.json",
+            Filter = "BBL theme (*.json)|*.json",
             Title = "Export theme",
             FileName = _current.Name + ".json",
         };
@@ -181,8 +208,7 @@ public partial class ThemeEditorPage : Page
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (_current is not { BuiltIn: false } info) return;
-        if (MessageBox.Show($"Delete the theme \"{info.Name}\"?", "BetterBar",
-                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        if (MessageBox.Show($"Delete the theme \"{info.Name}\"?", "BBL", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
         ThemeService.DeleteUserTheme(info);
         RefreshThemeList();
         SelectInfo(ThemeService.Current);

@@ -47,6 +47,7 @@ public partial class AudioControlControl : UserControl
         // Each visible meter opens its endpoint's metering (the mic capture stream only runs while a
         // mic meter is actually shown). Balanced in OnUnloaded.
         foreach (var ch in _channels) ch.Endpoint.AcquireMeter();
+        ThemeService.PaletteChanged += OnPaletteChanged;
         _timer.Tick += OnTick;
         _timer.Start();
     }
@@ -55,6 +56,7 @@ public partial class AudioControlControl : UserControl
     {
         _timer.Stop();
         _timer.Tick -= OnTick;
+        ThemeService.PaletteChanged -= OnPaletteChanged;
         foreach (var ch in _channels)
         {
             ch.Endpoint.ReleaseMeter();
@@ -65,7 +67,8 @@ public partial class AudioControlControl : UserControl
 
     private void Build()
     {
-        Outer.Margin = new Thickness(_item.HorizontalMargin, 0, _item.HorizontalMargin, 0);
+        Outer.Margin = new Thickness(_item.HorizontalMargin, _item.VerticalMargin,
+                                     _item.HorizontalMargin, _item.VerticalMargin);
         Host.Children.Clear();
         _channels.Clear();
 
@@ -81,6 +84,7 @@ public partial class AudioControlControl : UserControl
     private void AddChannel(AudioEndpoint endpoint, bool isSpeaker, Color meterColor, ref bool first)
     {
         var glyph = new SymbolIcon { FontSize = Math.Max(8, _item.IconSize) };
+        glyph.SetResourceReference(Control.ForegroundProperty, "BBLIconForeground");
 
         var iconButton = new Button
         {
@@ -90,7 +94,28 @@ public partial class AudioControlControl : UserControl
         };
         if (TryFindResource("BarIconButton") is Style style) iconButton.Style = style;
         iconButton.SetResourceReference(ForegroundProperty, "TaskBtnFg");
-        iconButton.Click += (_, _) => AudioFlyoutWindow.ShowFor(endpoint, isSpeaker, iconButton);
+        // Mouse-down happens BEFORE the normal Click event. Deactivation of a WPF
+        // floating Window can happen in between, so capture the original flyout's
+        // open state here; the subsequent Click must not reopen a dismissed flyout.
+        bool suppressNextClick = false;
+        iconButton.PreviewMouseLeftButtonDown += (_, _) =>
+        {
+            suppressNextClick = !(isSpeaker && _item.UseWindowsAudioFlyout) &&
+                                AudioFlyoutWindow.DismissOnButtonPress(iconButton);
+        };
+        iconButton.Click += (_, _) =>
+        {
+            if (suppressNextClick)
+            {
+                suppressNextClick = false;
+                return;
+            }
+
+            if (isSpeaker && _item.UseWindowsAudioFlyout)
+                NativeStartMenu.ToggleWindowsQuickSettings(iconButton);
+            else
+                AudioFlyoutWindow.ShowFor(endpoint, isSpeaker, iconButton);
+        };
 
         var meter = new AudioMeter
         {
@@ -118,6 +143,25 @@ public partial class AudioControlControl : UserControl
         _channels.Add(ch);
 
         UpdateGlyph(ch);
+    }
+
+    private void OnPaletteChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(OnPaletteChanged);
+            return;
+        }
+        // A widget-specific meter colour remains an intentional override.
+        // With Default selected, changing the theme Accent updates every meter
+        // immediately rather than keeping the first colour cached by Build().
+        var colour = ParseColor(_item.MeterColor)
+                    ?? (TryFindResource("Accent") as SolidColorBrush)?.Color
+                    ?? Colors.DodgerBlue;
+        foreach (var channel in _channels)
+            channel.Meter.Configure(colour, _item.MeterThickness,
+                _item.MeterSmoothing / 100.0, _item.MeterAutoScale,
+                _item.MeterScaleSpeed / 100.0);
     }
 
     private void OnTick(object? sender, EventArgs e)

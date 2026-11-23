@@ -3,14 +3,9 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="Advanced">
-    <Grid Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
 
         <TextBlock Grid.Row="0" Text="Advanced"
                    FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16"/>
@@ -18,10 +13,10 @@
         <ui:CardControl Grid.Row="1" Icon="{ui:SymbolIcon Power24}" Margin="0,0,0,8">
             <ui:CardControl.Header>
                 <StackPanel>
-                    <TextBlock Text="Start BetterBar when I sign in" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Start BBL when I sign in" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Launch BetterBar automatically at Windows sign-in for the current user."/>
+                               Text="Launch BBL automatically at Windows sign-in for the current user."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="StartupToggle" Click="Startup_Toggled"/>
@@ -33,13 +28,24 @@
                     <TextBlock Text="Hide the Windows taskbar" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Hide the native Explorer taskbar(s) while BetterBar runs. Turning this off lets the Windows taskbar show alongside BetterBar. Either way, the taskbar is restored when BetterBar exits."/>
+                               Text="Hide the native Explorer taskbar(s) while BBL runs. Turning this off lets the Windows taskbar show alongside BBL. Either way, the taskbar is restored when BBL exits."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="HideTaskbarToggle" Click="HideTaskbar_Toggled"/>
         </ui:CardControl>
 
-        <ui:CardControl Grid.Row="3" Icon="{ui:SymbolIcon ArrowSwap24}">
+        <ui:CardControl Grid.Row="3" Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Windows key controlled by Windows / Start11" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
+                               Text="BBL no longer intercepts keyboard shortcuts. Configure each Start button to open Windows/Start11 or the BBL built-in menu in its item settings."/>
+                </StackPanel>
+            </ui:CardControl.Header>
+        </ui:CardControl>
+
+        <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSwap24}">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Import / export configuration" FontWeight="SemiBold" FontSize="14"/>
@@ -54,7 +60,7 @@
             </StackPanel>
         </ui:CardControl>
 
-        <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSync24}" Margin="0,8,0,0">
+        <ui:CardControl Grid.Row="5" Icon="{ui:SymbolIcon ArrowSync24}" Margin="0,8,0,0">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Updates" FontWeight="SemiBold" FontSize="14"/>
@@ -62,11 +68,12 @@
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                     <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Check GitHub for a newer version of BetterBar."/>
+                               Text="Check GitHub for a newer version of BBL."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:Button x:Name="UpdateButton" Icon="{ui:SymbolIcon ArrowDownload24}"
                        Content="Check for updates" Click="Update_Click"/>
         </ui:CardControl>
-    </Grid>
+        </StackPanel>
+    </ScrollViewer>
 </Page>

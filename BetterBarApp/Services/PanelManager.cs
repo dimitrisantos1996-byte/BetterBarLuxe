@@ -78,6 +78,22 @@ public static class PanelManager
                 window.Refresh();
     }
 
+    /// <summary>Live theme/backdrop changes. Recreate a panel only when
+    /// its Win32 layered-window mode must change; otherwise update the HWND and
+    /// WPF tint in place without rebuilding task buttons or shell registrations.</summary>
+    public static void RefreshBackdrops()
+    {
+        foreach (var (id, window) in _activeWindows.ToArray())
+        {
+            if (window.NeedsBackdropRecreation)
+            {
+                var placement = Panels.FirstOrDefault(p => p.Id == id);
+                if (placement != null) RefreshPanel(placement);
+            }
+            else window.ApplyBackdrop();
+        }
+    }
+
     // ── Panels (placements) ──────────────────────────────────────────────────────
 
     public static void AddPanel(PanelConfig panel) => Panels.Add(panel);
@@ -114,9 +130,15 @@ public static class PanelManager
     /// <summary>Applies a placement change (monitor/edge) to a live panel.</summary>
     public static void RefreshPanel(PanelConfig panel)
     {
+        // A placement switch (edge, monitor or auto-hide) changes AppBar registration
+        // rules. Recreate just this one window so no stale edge reservation survives.
         if (_activeWindows.TryGetValue(panel.Id, out var window))
-            window.Refresh();
-        else if (panel.IsEnabled)
+        {
+            window.AllowClose = true;
+            window.Close();
+            _activeWindows.Remove(panel.Id);
+        }
+        if (panel.IsEnabled)
             EnablePanel(panel);
     }
 

@@ -17,7 +17,7 @@ namespace BetterBarApp.Services;
 public static class UpdateService
 {
     // The public GitHub repository whose Releases hold BetterBar's update packages.
-    private const string RepoUrl = "https://github.com/Renbo2024/better-bar";
+    private const string RepoUrl = "https://github.com/dimitrisantos1996-byte/BetterBarLuxe";
 
     private static UpdateManager? _manager;
     private static UpdateInfo? _pending;   // set once an update has been downloaded and is ready to apply
