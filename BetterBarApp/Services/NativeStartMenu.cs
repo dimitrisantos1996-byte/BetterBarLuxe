@@ -57,10 +57,23 @@ public static class NativeStartMenu
         var className = new System.Text.StringBuilder(256);
         GetClassName(hwnd, className, className.Capacity);
         string type = className.ToString();
-        return type is "ControlCenterWindow" or "Windows.UI.Core.CoreWindow";
+        // On Windows 11 24H2+ Quick Settings is hosted by ShellHost; older
+        // versions use ShellExperienceHost. Never send Escape merely because
+        // some unrelated UWP app happens to use the CoreWindow class.
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            return (type == "ControlCenterWindow" &&
+                    process.ProcessName.Equals("ShellHost", StringComparison.OrdinalIgnoreCase)) ||
+                   (type == "Windows.UI.Core.CoreWindow" &&
+                    process.ProcessName.Equals("ShellExperienceHost", StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return false; }
     }
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr window, System.Text.StringBuilder buffer, int capacity);
 
