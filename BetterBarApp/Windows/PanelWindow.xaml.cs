@@ -426,6 +426,8 @@ public partial class PanelWindow : AppBarWindow
 
         BarItemsPanel.SetGrow(ctrl, isGrow);
         BarItemsPanel.SetShrinkable(ctrl, item.Shrinkable);
+        BarItemsPanel.SetDock(ctrl, item is StartButtonItem start
+            ? start.DockMode : StartButtonDock.Flow);
         SetItem(ctrl, item);   // so a right-click in this area can offer "Configure <type>"
         ItemsHost.Children.Add(ctrl);
     }

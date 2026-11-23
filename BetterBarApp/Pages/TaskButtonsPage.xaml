@@ -31,6 +31,23 @@
                     </ComboBox>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Task button labels" FontWeight="SemiBold"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Auto uses icons only on narrow vertical bars, with labels on horizontal bars. Select an explicit mode to override it; hover previews still show window titles."/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ComboBox x:Name="DisplayModeBox" MinWidth="240" SelectionChanged="DisplayMode_Changed">
+                        <ComboBoxItem Content="Auto (icons only on vertical bars)"/>
+                        <ComboBoxItem Content="Icons and text"/>
+                        <ComboBoxItem Content="Icons only"/>
+                        <ComboBoxItem Content="Text only"/>
+                    </ComboBox>
+                </ui:CardControl>
+
                 <ui:CardControl Icon="{ui:SymbolIcon TextBulletListLtr24}" Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>

@@ -16,6 +16,11 @@ public partial class StartButtonItem : BarItem
     [NotifyPropertyChangedFor(nameof(Description))]
     private StartMenuMode _menuMode = StartMenuMode.WindowsKey;
 
+    /// <summary>Optional fixed placement on a bar, independent of changing task counts.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Description))]
+    private StartButtonDock _dockMode = StartButtonDock.Flow;
+
     // Stable identity for this start button, used to key its private search index /
     // recency store. Survives edits; a definition shared across monitors reuses it.
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -117,7 +122,7 @@ public partial class StartButtonItem : BarItem
         get
         {
             var src = string.IsNullOrWhiteSpace(SourceDirectory) ? "(no folder)" : SourceDirectory;
-            return $"{MenuMode}  ·  {src}  ·  {Margin}px button";
+            return $"{MenuMode}  ·  {DockMode}  ·  {src}  ·  {Margin}px button";
         }
     }
 }

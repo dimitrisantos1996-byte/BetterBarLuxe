@@ -40,6 +40,23 @@
                     </ComboBox>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Lock Start button position" FontWeight="SemiBold"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Keep this Start button anchored when tasks open or close. Left / Centre / Right become Top / Middle / Bottom on vertical bars. Normal follows the item order and separator spacing."/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ComboBox x:Name="DockModeBox" MinWidth="280" SelectionChanged="DockMode_Changed">
+                        <ComboBoxItem Content="Normal (follow bar layout)"/>
+                        <ComboBoxItem Content="Left / Top"/>
+                        <ComboBoxItem Content="Centre / Middle"/>
+                        <ComboBoxItem Content="Right / Bottom"/>
+                    </ComboBox>
+                </ui:CardControl>
+
                 <!-- ── General ── -->
                 <TextBlock Text="General" FontWeight="SemiBold" Margin="2,0,0,6"/>
                 <ui:CardControl Icon="{ui:SymbolIcon Folder24}" Margin="0,0,0,8">

@@ -15,6 +15,8 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _maxButtonWidth = 120;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _showAllMonitors;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _growToFill;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))]
+    private TaskButtonDisplayMode _displayMode = TaskButtonDisplayMode.Auto;
 
     // Windows 11-style accent bar drawn along the bottom of each button.
     [ObservableProperty] private int    _accentThickness = 3;
@@ -51,6 +53,7 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
             {
                 $"{Rows} row{(Rows == 1 ? "" : "s")}",
                 $"max {MaxButtonWidth}px",
+                DisplayMode.ToString(),
                 ShowAllMonitors ? "all monitors" : "this monitor",
             };
             if (GrowToFill) parts.Add("grow to fill");

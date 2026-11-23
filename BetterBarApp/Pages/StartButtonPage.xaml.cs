@@ -41,6 +41,7 @@ public partial class StartButtonPage : Page
             // A new start button has no folder yet; allocate it now so the box shows a real path.
             if (QuickLaunchFolders.Ensure(_item)) SettingsService.Save();
             MenuModeBox.SelectedIndex = (int)_item.MenuMode;
+            DockModeBox.SelectedIndex = (int)_item.DockMode;
             DirectoryBox.Text   = _item.SourceDirectory;
             MarginBox.Value = _item.Margin;
             IconSizeBox.Value = _item.IconSize;
@@ -105,6 +106,13 @@ public partial class StartButtonPage : Page
     {
         if (!_loaded || _item == null || MenuModeBox.SelectedIndex < 0) return;
         _item.MenuMode = (StartMenuMode)MenuModeBox.SelectedIndex;
+        RefreshPanels();
+    }
+
+    private void DockMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _item == null || DockModeBox.SelectedIndex < 0) return;
+        _item.DockMode = (StartButtonDock)DockModeBox.SelectedIndex;
         RefreshPanels();
     }
 

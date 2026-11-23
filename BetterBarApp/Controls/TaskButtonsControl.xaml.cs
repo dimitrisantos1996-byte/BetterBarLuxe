@@ -250,8 +250,16 @@ public partial class TaskButtonsControl : UserControl
         QueueLayout();
     }
 
+    private TaskButtonDisplayMode EffectiveDisplayMode =>
+        _item.DisplayMode == TaskButtonDisplayMode.Auto
+            ? (_verticalBar ? TaskButtonDisplayMode.IconsOnly : TaskButtonDisplayMode.IconAndText)
+            : _item.DisplayMode;
+
     private void AddButton(ApplicationWindow w)
     {
+        var mode = EffectiveDisplayMode;
+        bool iconVisible = mode != TaskButtonDisplayMode.TextOnly;
+        bool labelVisible = mode != TaskButtonDisplayMode.IconsOnly;
         var icon = new Image
         {
             Width = 16, Height = 16,
@@ -259,7 +267,8 @@ public partial class TaskButtonsControl : UserControl
             Stretch = Stretch.Uniform,
             SnapsToDevicePixels = true,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
+            Margin = new Thickness(0, 0, labelVisible ? 6 : 0, 0),
+            Visibility = iconVisible ? Visibility.Visible : Visibility.Collapsed,
         };
 
         var label = new TextBlock
@@ -267,12 +276,18 @@ public partial class TaskButtonsControl : UserControl
             Text = w.Title,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
+            Visibility = labelVisible ? Visibility.Visible : Visibility.Collapsed,
         };
         // Explicit (the global implicit TextBlock style forces a near-black Foreground); a resource
         // *reference* keeps it tracking live theme swaps.
         label.SetResourceReference(TextBlock.ForegroundProperty, "TaskBtnFg");
 
-        var content = new DockPanel { LastChildFill = true };
+        var content = new DockPanel
+        {
+            LastChildFill = true,
+            HorizontalAlignment = labelVisible ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         DockPanel.SetDock(icon, Dock.Left);
         content.Children.Add(icon);
         content.Children.Add(label);
@@ -281,7 +296,9 @@ public partial class TaskButtonsControl : UserControl
         {
             Style   = (Style)FindResource("TaskButton"),
             Content = content,
-            Padding = new Thickness(_item.TextMargin),   // empty space around the icon+label (all sides)
+            Padding = mode == TaskButtonDisplayMode.IconsOnly
+                ? new Thickness(2)
+                : new Thickness(_item.TextMargin),
             Visibility = Visibility.Collapsed,           // hidden until Layout gives it a slot + width
         };
         TaskButtonState.SetIsActive(btn, w.State == ApplicationWindow.WindowState.Active);

@@ -23,6 +23,7 @@ public partial class TaskButtonsPage : Page
         if (_item != null)
         {
             MonitorCombo.SelectedIndex = _item.ShowAllMonitors ? 1 : 0;
+            DisplayModeBox.SelectedIndex = (int)_item.DisplayMode;
             RowsBox.Value = _item.Rows;
             MaxWidthBox.Value = _item.MaxButtonWidth;
             GrowBox.IsChecked  = _item.GrowToFill;
@@ -40,6 +41,14 @@ public partial class TaskButtonsPage : Page
             PriorityBox.Text         = _item.PriorityOrder;
         }
         _loaded = true;
+    }
+
+    private void DisplayMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _item == null || DisplayModeBox.SelectedIndex < 0) return;
+        _item.DisplayMode = (TaskButtonDisplayMode)DisplayModeBox.SelectedIndex;
+        SettingsService.Save();
+        if (_def != null) PanelManager.RefreshDefinition(_def);
     }
 
     private void Changed(object sender, RoutedEventArgs e)
