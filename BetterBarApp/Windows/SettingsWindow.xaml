@@ -8,6 +8,7 @@
                  Width="980" Height="680"
                  MinWidth="720" MinHeight="480"
                  ExtendsContentIntoTitleBar="True"
+                 Background="{DynamicResource WindowBg}"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  WindowStartupLocation="CenterScreen"
@@ -25,6 +26,7 @@
         </ui:TitleBar>
 
         <ui:NavigationView x:Name="Nav" Grid.Row="1"
+                           Background="{DynamicResource WindowBg}"
                            PaneDisplayMode="Left"
                            OpenPaneLength="220"
                            IsBackButtonVisible="Collapsed"

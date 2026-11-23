@@ -89,10 +89,9 @@ public static class ThemeService
         var info = Find(name);
         if (info == null) return;
 
-        if (info.BuiltIn)
-            SwapDictionary(new ResourceDictionary { Source = info.Source });
-        else
-            SwapDictionary(BuildDictionary(info.Name, ReadValues(info)));
+        // Build both built-in and imported themes through one palette path so
+        // WPF-UI controls and BBL taskbar resources get matching brushes.
+        SwapDictionary(BuildDictionary(info.Name, ReadValues(info)));
 
         Current = info;
         AppPrefs.Theme = info.Name;
@@ -121,7 +120,31 @@ public static class ThemeService
             if (!values.TryGetValue(k.Key, out var v)) continue;
             rd[k.Key] = ToResource(k.Kind, v);
         }
+        foreach (var key in values.Keys)
+            UpdateUiAliases(rd, key, values[key]);
         return rd;
+    }
+
+    // The settings window uses WPF-UI resource names, not BBL's custom
+    // palette keys. Bridge the equivalent brush roles so editing "Dialog
+    // background", "Text primary", "Control border" etc. is not a no-op.
+    private static void UpdateUiAliases(ResourceDictionary dictionary, string key, object value)
+    {
+        if (value is not Color colour) return;
+        string[] aliases = key switch
+        {
+            "WindowBg" => ["ApplicationBackgroundBrush"],
+            "SurfaceBg" => ["CardBackground", "CardBackgroundFillColorDefaultBrush"],
+            "CtrlBorder" => ["ControlStrokeColorDefaultBrush"],
+            "TextPrimary" => ["TextFillColorPrimaryBrush"],
+            "TextSecondary" => ["TextFillColorSecondaryBrush"],
+            "ItemHover" => ["SubtleFillColorSecondaryBrush"],
+            "ItemSelected" => ["AccentFillColorSecondaryBrush"],
+            "Accent" => ["AccentFillColorDefaultBrush"],
+            _ => [],
+        };
+        foreach (string alias in aliases)
+            dictionary[alias] = Freeze(new SolidColorBrush(colour));
     }
 
     private static object ToResource(ThemeKeyKind kind, object value) => kind switch
@@ -136,7 +159,11 @@ public static class ThemeService
     public static void SetLiveValue(string key, ThemeKeyKind kind, object value)
     {
         var active = ActiveDictionary();
-        if (active != null) active[key] = ToResource(kind, value);
+        if (active != null)
+        {
+            active[key] = ToResource(kind, value);
+            UpdateUiAliases(active, key, value);
+        }
         if (key == "PanelBackground") PanelManager.RefreshBackdrops();
         PaletteChanged?.Invoke();
     }
