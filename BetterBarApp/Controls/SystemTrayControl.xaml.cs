@@ -28,7 +28,7 @@ public partial class SystemTrayControl : UserControl
 
     public bool IsOverflowOpen => OverflowPopup.IsOpen;
 
-    private void OverflowPopup_StateChanged(object sender, EventArgs e)
+    private void OverflowPopup_StateChanged(object? sender, EventArgs e)
     {
         if (Window.GetWindow(this) is BetterBarApp.Windows.PanelWindow panel)
             panel.RefreshAutoHideState();
