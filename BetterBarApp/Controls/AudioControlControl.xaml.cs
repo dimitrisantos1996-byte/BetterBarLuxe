@@ -109,7 +109,7 @@ public partial class AudioControlControl : UserControl
             }
 
             if (isSpeaker && _item.UseWindowsAudioFlyout)
-                NativeStartMenu.OpenWindowsQuickSettings();
+                NativeStartMenu.ToggleWindowsQuickSettings(iconButton);
             else
                 AudioFlyoutWindow.ShowFor(endpoint, isSpeaker, iconButton);
         };

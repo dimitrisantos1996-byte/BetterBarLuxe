@@ -18,6 +18,52 @@ public static class NativeStartMenu
     private const byte VkA = 0x41;
     private const uint KeyUp = 0x0002;
 
+    // Native Windows Quick Settings is OS-owned; Win+A only requests a toggle.
+    // When a click first dismisses the OS flyout via light-dismiss, sending
+    // Win+A AGAIN in Button.Click would instantly reopen it. Keep a logical
+    // button-specific toggle so every second click is a deliberate close,
+    // never a second OPEN command during the same gesture.
+    private static WeakReference<FrameworkElement>? _quickSettingsSource;
+    private static bool _quickSettingsOpenedFromBbl;
+
+    public static void ToggleWindowsQuickSettings(FrameworkElement source)
+    {
+        if (_quickSettingsOpenedFromBbl &&
+            _quickSettingsSource?.TryGetTarget(out var last) == true &&
+            ReferenceEquals(source, last))
+        {
+            _quickSettingsOpenedFromBbl = false;
+            // Clicking the taskbar already light-dismisses the native popup
+            // on normal Windows 11 configurations. Do NOT send Win+A here.
+            // If the shell window retained focus, Escape closes it safely.
+            Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    if (IsQuickSettingsForeground())
+                        Tap(VkEscape);
+                }));
+            return;
+        }
+
+        _quickSettingsSource = new WeakReference<FrameworkElement>(source);
+        _quickSettingsOpenedFromBbl = true;
+        OpenWindowsQuickSettings();
+    }
+
+    private static bool IsQuickSettingsForeground()
+    {
+        IntPtr hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return false;
+        var className = new System.Text.StringBuilder(256);
+        GetClassName(hwnd, className, className.Capacity);
+        string type = className.ToString();
+        return type is "ControlCenterWindow" or "Windows.UI.Core.CoreWindow";
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, System.Text.StringBuilder buffer, int capacity);
+
     public static void Open(StartMenuMode mode)
     {
         // Let the button click finish before sending the Start shortcut.

@@ -35,7 +35,7 @@
                             <TextBlock Text="Open the Windows audio flyout" FontWeight="SemiBold"/>
                             <TextBlock TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="Speaker click opens native Windows 11 Quick Settings (Win+A). Disable to use BBL's volume/device flyout. Native panel location is controlled by Windows."/>
+                                       Text="Speaker click toggles native Windows 11 Quick Settings (Win+A). Disable to use BBL's volume/device flyout. Native panel location remains controlled by Windows."/>
                         </StackPanel>
                     </ui:CardControl.Header>
                     <ui:ToggleSwitch x:Name="WindowsAudioBox" Click="Changed"/>
