@@ -20,7 +20,7 @@ public static class NativeStartMenu
     public static void Open(StartMenuMode mode)
     {
         // Let the button click finish before sending the Start shortcut.
-        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background,
             new Action(() =>
             {
                 if (mode == StartMenuMode.CtrlEscape)

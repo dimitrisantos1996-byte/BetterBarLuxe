@@ -16,7 +16,7 @@
             <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowLeft24}"
                        Content="Back" Click="Back_Click" HorizontalAlignment="Left"/>
             <ui:Button DockPanel.Dock="Right" HorizontalAlignment="Right"
-                       Icon="{ui:SymbolIcon Eye24}" Content="Preview menu" Click="Preview_Click"/>
+                       Icon="{ui:SymbolIcon Eye24}" Content="Preview BBL menu" Click="Preview_Click"/>
         </DockPanel>
         <TextBlock Grid.Row="1" Text="Start Button" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
 

@@ -8,7 +8,7 @@ The original licence and third-party notices remain in the repository.
 - [x] Configure the `bblbuild` Windows self-hosted CI workflow.
 - [x] Isolate BBL user settings, themes, quick-launch paths and startup entry.
 - [x] Allow Windows/Start11 to handle the Windows key (default).
-- [ ] Confirm build and tests on the actual Windows runner.
+- [x] Confirm build and tests on the actual Windows runner.
 - [ ] Confirm Start11 Start-menu invocation and native flyout behaviour on real monitors.
 
 ## Phase 1 — Start11 / Windows shell coexistence
@@ -38,3 +38,30 @@ app exit restores the native taskbar.
 - When a BBL bar is configured to replace a native taskbar, hide it manually from Advanced.
 - The built-in BBL Start button still opens its own menu when clicked; native Start-button delegation is planned separately.
 - Updates have been pointed at the BBL repository to prevent accidental adoption of upstream BetterBar releases.
+
+## Phase 1A — four edges and Start11 coexistence (development build)
+- [x] Position selector contains Bottom, Top, Left and Right, per monitor placement.
+- [x] Vertical AppBar reservation uses width rather than height.
+- [x] Vertical stacking for Start, Launcher, Task Buttons, Separator and System Tray.
+- [x] BBL flyouts and own Start menu can open alongside vertical bars.
+- [x] Start item picker offers **Windows / Start11 Button**.
+- [x] Each Start button has modes: Windows-key (default), Ctrl+Esc fallback, BBL built-in menu.
+- [x] Remove BBL's low-level Windows-key hook entirely. Windows / Start11 handle physical keys.
+- [ ] Verify side taskbars and Start11 on actual multi-monitor Windows 11 desktop.
+- [ ] Fine-tune other widgets (weather/graphs/audio) for narrow vertical bars.
+- [ ] Investigate Start11's behaviour if neither Windows-key nor Ctrl+Esc delegation triggers its menu.
+
+### Test this development build
+1. Close DisplayFusion and old BBL instances; leave Start11 running.
+2. BBL Settings → Bars → edit a bar → Placements → choose **Left** on one monitor.
+3. Check launcher, task and tray icons stack top-to-bottom. Switch to **Right**.
+4. Edit a Start Button → **Start menu** → **Windows / Start11 (Windows key)**.
+5. Click it repeatedly; try the **Ctrl + Esc fallback** if needed.
+6. Test the physical Windows key (and Win+E/Win+D) with BBL running and exited.
+7. Test audio/calendar/weather flyouts at each edge, mixed DPI, and maximized windows.
+8. Check native taskbar hiding is *off* in Advanced while diagnosing Start11.
+
+**Known limitation:** A Windows shortcut is a best-effort delegation to the currently
+configured Start implementation, not a direct Start11 API call. Start11 may still
+open its menu on a different screen or fail due to its own shell integration.
+Other complex widgets still need vertical-specific layouts.
