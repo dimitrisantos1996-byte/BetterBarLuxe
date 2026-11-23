@@ -26,6 +26,14 @@ public partial class SystemTrayControl : UserControl
     private readonly bool _verticalBar;
     private double _lastBuiltHeight = -1;
 
+    public bool IsOverflowOpen => OverflowPopup.IsOpen;
+
+    private void OverflowPopup_StateChanged(object sender, EventArgs e)
+    {
+        if (Window.GetWindow(this) is BetterBarApp.Windows.PanelWindow panel)
+            panel.RefreshAutoHideState();
+    }
+
     public SystemTrayControl(SystemTrayItem item, bool verticalBar = false)
     {
         _item = item;
@@ -33,6 +41,8 @@ public partial class SystemTrayControl : UserControl
         InitializeComponent();
         Loaded   += OnLoaded;
         Unloaded += OnUnloaded;
+        OverflowPopup.Opened += OverflowPopup_StateChanged;
+        OverflowPopup.Closed += OverflowPopup_StateChanged;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

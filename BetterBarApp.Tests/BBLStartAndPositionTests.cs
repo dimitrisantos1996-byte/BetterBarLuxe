@@ -50,4 +50,25 @@ public class BblStartAndPositionTests
         Assert.Equal(ItemTypes.StartButton, item.TypeKey);
         Assert.Equal(StartMenuMode.WindowsKey, item.MenuMode);
     }
+
+    [Fact]
+    public void Panel_autohide_is_opt_in()
+    {
+        var panel = new PanelConfig();
+        Assert.False(panel.AutoHide);
+        panel.AutoHide = true;
+        Assert.True(panel.AutoHide);
+    }
+
+    [Fact]
+    public void Speaker_uses_native_quick_settings_by_default()
+    {
+        var item = new AudioControlItem();
+        Assert.True(item.UseWindowsAudioFlyout);
+        var copy = Assert.IsType<AudioControlItem>(SettingsService.CloneItem(item));
+        Assert.True(copy.UseWindowsAudioFlyout);
+        copy.UseWindowsAudioFlyout = false;
+        var customCopy = Assert.IsType<AudioControlItem>(SettingsService.CloneItem(copy));
+        Assert.False(customCopy.UseWindowsAudioFlyout);
+    }
 }

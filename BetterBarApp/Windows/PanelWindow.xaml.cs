@@ -72,6 +72,22 @@ public partial class PanelWindow : AppBarWindow
         return AppBarScreen.FromPrimaryScreen();
     }
 
+    /// <summary>The overflow menu must keep the bar visible while a tray icon is
+    /// being selected. Re-evaluate when the popup opens or closes.</summary>
+    public void RefreshAutoHideState()
+    {
+        if (AppBarMode == AppBarMode.AutoHide)
+            OnPropertyChanged("AllowAutoHide");
+    }
+
+    protected override bool ShouldAllowAutoHide()
+    {
+        if (!base.ShouldAllowAutoHide()) return false;
+        // During the AppBarWindow base constructor ItemsHost is not initialized yet.
+        if (ItemsHost == null) return true;
+        return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);
+    }
+
     private static bool IsVertical(PanelPosition position) =>
         position is PanelPosition.Left or PanelPosition.Right;
 
