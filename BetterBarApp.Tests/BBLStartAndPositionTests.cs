@@ -105,4 +105,36 @@ public class BblStartAndPositionTests
         Assert.True(new TaskButtonsItem().ShowWindowPreviews);
     }
 
+    [Theory]
+    [InlineData(TaskButtonDisplayMode.Auto)]
+    [InlineData(TaskButtonDisplayMode.IconAndText)]
+    [InlineData(TaskButtonDisplayMode.IconsOnly)]
+    [InlineData(TaskButtonDisplayMode.TextOnly)]
+    public void Task_button_label_mode_survives_clone(TaskButtonDisplayMode mode)
+    {
+        var source = new TaskButtonsItem { DisplayMode = mode };
+        var clone = Assert.IsType<TaskButtonsItem>(SettingsService.CloneItem(source));
+        Assert.Equal(mode, clone.DisplayMode);
+    }
+
+    [Theory]
+    [InlineData(StartButtonDock.Flow)]
+    [InlineData(StartButtonDock.Near)]
+    [InlineData(StartButtonDock.Center)]
+    [InlineData(StartButtonDock.Far)]
+    public void Start_dock_preference_survives_clone(StartButtonDock dock)
+    {
+        var source = new StartButtonItem { DockMode = dock };
+        var clone = Assert.IsType<StartButtonItem>(SettingsService.CloneItem(source));
+        Assert.Equal(dock, clone.DockMode);
+    }
+
+    [Fact]
+    public void New_task_buttons_adapt_icons_for_vertical_bars()
+        => Assert.Equal(TaskButtonDisplayMode.Auto, new TaskButtonsItem().DisplayMode);
+
+    [Fact]
+    public void Existing_Start_buttons_keep_normal_flow_without_explicit_dock()
+        => Assert.Equal(StartButtonDock.Flow, new StartButtonItem().DockMode);
+
 }

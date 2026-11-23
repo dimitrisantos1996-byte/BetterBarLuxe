@@ -109,3 +109,20 @@ Other complex widgets still need vertical-specific layouts.
 
 **Windows native Quick Settings limitation:** Win+A is shell-controlled, not per-anchor.
 Use Audio Control → disable **Open the Windows audio flyout** to select the BBL-local, button-anchored flyout.
+
+## Visual layout and audio toggle improvements — 2026-11-23
+
+- Task Buttons -> **Task button labels** offers Auto, Icons and text, Icons only and Text only. Auto (the default) removes narrow vertical labels while keeping the task preview/tooltip for the full title. Existing task definitions without the new field deserialize to Auto.
+- Start Button -> **Lock Start button position** offers Normal, Left/Top, Centre/Middle, Right/Bottom. These are fixed positions based on the bar's full width/height. They do not depend on the current number of task buttons.
+- BarItemsPanel now reserves pinned Start-button areas and gives the other bar items flow zones around the lock(s). A centre lock preserves its viewport-centred position even when a grow-to-fill Task Buttons item changes size. Unlocked definitions retain their previous sequential layout.
+- Native Windows 11 Quick Settings uses BBL's own per-source toggle decision: a second press does not dispatch Win+A, avoiding the OS light-dismiss/reopen race. Esc is dispatched only when a recognized Quick Settings shell window is in the foreground.
+- BBL-local speaker/microphone flyout retains the separate pre-click WPF toggle path.
+- **Known native limitation:** Quick Settings is an operating-system-managed shell surface. If it was closed independently of the BBL button (e.g. Escape, Win+A or click outside), BBL's logical state might be stale, requiring an extra click. No undocumented shell window re-parenting is attempted.
+
+### Manual smoke test
+1. Vertical bar -> Task Buttons -> Auto / Icons only: no truncated text or ellipsis, title visible on preview.
+2. Toggle text-only and icons-and-text explicitly on a wide horizontal bar.
+3. Start Button -> lock to Top, Middle, Bottom; open/close multiple windows and ensure anchored Start does not move.
+4. Change task list grow-to-fill and spacers; ensure the Start button keeps its coordinate.
+5. Test native Windows audio flyout via speaker button: first click opens, second click closes without reopening. Also switch Audio Control to BBL popup and test the same.
+6. Close Quick Settings by clicking outside and reopening via the BBL button; report any stale logical-toggle case to refine shell state observation.
