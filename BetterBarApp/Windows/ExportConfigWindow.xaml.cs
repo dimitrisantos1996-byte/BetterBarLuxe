@@ -31,7 +31,7 @@ public partial class ExportConfigWindow : Wpf.Ui.Controls.FluentWindow
 
         if (themeNames.Count == 0 && defIds.Count == 0)
         {
-            MessageBox.Show(this, "Select at least one theme or bar definition to export.", "BetterBar",
+            MessageBox.Show(this, "Select at least one theme or bar definition to export.", "BBL",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -40,7 +40,7 @@ public partial class ExportConfigWindow : Wpf.Ui.Controls.FluentWindow
         {
             Filter = ConfigTransferService.FileFilter,
             DefaultExt = ConfigTransferService.Extension,
-            FileName = "BetterBar" + ConfigTransferService.Extension,
+            FileName = "BBL" + ConfigTransferService.Extension,
             Title = "Export configuration",
         };
         if (dlg.ShowDialog(this) != true) return;
@@ -53,7 +53,7 @@ public partial class ExportConfigWindow : Wpf.Ui.Controls.FluentWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Export failed: " + ex.Message, "BetterBar",
+            MessageBox.Show(this, "Export failed: " + ex.Message, "BBL",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

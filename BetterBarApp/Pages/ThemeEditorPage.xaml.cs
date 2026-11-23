@@ -186,7 +186,7 @@ public partial class ThemeEditorPage : Page
 
     private void Import_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "BetterBar theme (*.json)|*.json", Title = "Import theme" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "BBL theme (*.json)|*.json", Title = "Import theme" };
         if (dlg.ShowDialog() != true) return;
         var info = ThemeService.Import(dlg.FileName);
         RefreshThemeList();
@@ -198,7 +198,7 @@ public partial class ThemeEditorPage : Page
         if (_current == null) return;
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "BetterBar theme (*.json)|*.json",
+            Filter = "BBL theme (*.json)|*.json",
             Title = "Export theme",
             FileName = _current.Name + ".json",
         };
@@ -208,8 +208,7 @@ public partial class ThemeEditorPage : Page
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (_current is not { BuiltIn: false } info) return;
-        if (MessageBox.Show($"Delete the theme \"{info.Name}\"?", "BetterBar",
-                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        if (MessageBox.Show($"Delete the theme \"{info.Name}\"?", "BBL", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
         ThemeService.DeleteUserTheme(info);
         RefreshThemeList();
         SelectInfo(ThemeService.Current);

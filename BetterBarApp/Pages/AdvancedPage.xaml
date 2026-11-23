@@ -13,10 +13,10 @@
         <ui:CardControl Grid.Row="1" Icon="{ui:SymbolIcon Power24}" Margin="0,0,0,8">
             <ui:CardControl.Header>
                 <StackPanel>
-                    <TextBlock Text="Start BetterBar when I sign in" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Start BBL when I sign in" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Launch BetterBar automatically at Windows sign-in for the current user."/>
+                               Text="Launch BBL automatically at Windows sign-in for the current user."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="StartupToggle" Click="Startup_Toggled"/>
@@ -28,7 +28,7 @@
                     <TextBlock Text="Hide the Windows taskbar" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Hide the native Explorer taskbar(s) while BetterBar runs. Turning this off lets the Windows taskbar show alongside BetterBar. Either way, the taskbar is restored when BetterBar exits."/>
+                               Text="Hide the native Explorer taskbar(s) while BBL runs. Turning this off lets the Windows taskbar show alongside BBL. Either way, the taskbar is restored when BBL exits."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="HideTaskbarToggle" Click="HideTaskbar_Toggled"/>
@@ -68,7 +68,7 @@
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                     <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Check GitHub for a newer version of BetterBar."/>
+                               Text="Check GitHub for a newer version of BBL."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:Button x:Name="UpdateButton" Icon="{ui:SymbolIcon ArrowDownload24}"

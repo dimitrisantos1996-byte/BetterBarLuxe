@@ -70,17 +70,17 @@ internal static class BarItemMenu
     /// <summary>Adds BetterBar's own items (Settings, Restart, Exit) — placed at the TOP of every bar-item menu.</summary>
     public static void AddBetterBarCommands(FrameworkElement owner, ContextMenu menu)
     {
-        var settings = MakeItem(owner, "BetterBar Settings");
+        var settings = MakeItem(owner, "BBL Settings");
         settings.Icon = AppImages.NewIcon();
         settings.Click += (_, _) => owner.Dispatcher.BeginInvoke(SettingsWindow.ShowOrActivate);
         menu.Items.Add(settings);
 
-        var restart = MakeItem(owner, "Restart BetterBar");
+        var restart = MakeItem(owner, "Restart BBL");
         restart.Icon = SymbolGlyph(Wpf.Ui.Controls.SymbolRegular.ArrowClockwise24);
         restart.Click += (_, _) => owner.Dispatcher.BeginInvoke(RestartService.Restart);
         menu.Items.Add(restart);
 
-        var exit = MakeItem(owner, "Exit BetterBar");
+        var exit = MakeItem(owner, "Exit BBL");
         exit.Icon = SymbolGlyph(Wpf.Ui.Controls.SymbolRegular.Power24);
         exit.Click += (_, _) => Application.Current.Shutdown();
         menu.Items.Add(exit);
