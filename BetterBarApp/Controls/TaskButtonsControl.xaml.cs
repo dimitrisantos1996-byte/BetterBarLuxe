@@ -27,10 +27,27 @@ public partial class TaskButtonsControl : UserControl
         public required ApplicationWindow Window;
         public required Button    Button;
         public required Image     Icon;
+        // Store the last non-null source. ManagedShell sometimes reports null
+        // mid-window update; that is not a reason to blank a visible button.
+        public ImageSource? LastSourceIcon;
         public required TextBlock Label;
         public required Rectangle Accent;
         public ApplicationWindow.WindowState PressedState = ApplicationWindow.WindowState.Unknown;
         public double X, Y, W, H;   // current layout rect, so the accent can be re-placed cheaply
+    }
+
+    private static readonly ImageSource MissingAppIcon = CreateMissingAppIcon();
+
+    private static ImageSource CreateMissingAppIcon()
+    {
+        // Distinct neutral fallback; never substitute BBL's logo for another app.
+        var drawing = new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(90, 102, 118)),
+            new Pen(new SolidColorBrush(Color.FromRgb(185, 195, 207)), 1),
+            new RectangleGeometry(new Rect(1, 1, 14, 14), 2, 2));
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return image;
     }
 
     private readonly TaskButtonsItem _item;
@@ -131,6 +148,19 @@ public partial class TaskButtonsControl : UserControl
     {
         SyncMonitorHooks();
         QueueSync();
+        // Some shell apps update an icon without a reliable Icon notification,
+        // or briefly return null during HWND transitions. Reconcile cheaply
+        // using the existing 750ms watchdog, without rebuilding the buttons.
+        foreach (var (window, button) in _buttons)
+            UpdateButtonIconIfAvailable(button, window.Icon);
+    }
+
+    private static void UpdateButtonIconIfAvailable(WindowButton button, ImageSource? next)
+    {
+        if (next == null || ReferenceEquals(button.LastSourceIcon, next))
+            return;
+        button.LastSourceIcon = next;
+        IconTintService.SetOriginal(button.Icon, next);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -317,7 +347,8 @@ public partial class TaskButtonsControl : UserControl
             Visibility = iconVisible ? Visibility.Visible : Visibility.Collapsed,
         };
 
-        IconTintService.SetOriginal(icon, w.Icon);
+        var initialIcon = w.Icon;
+        IconTintService.SetOriginal(icon, initialIcon ?? MissingAppIcon);
 
         var label = new TextBlock
         {
@@ -362,7 +393,11 @@ public partial class TaskButtonsControl : UserControl
 
         var accent = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
 
-        var wb = new WindowButton { Window = w, Button = btn, Icon = icon, Label = label, Accent = accent };
+        var wb = new WindowButton
+        {
+            Window = w, Button = btn, Icon = icon, Label = label, Accent = accent,
+            LastSourceIcon = initialIcon,
+        };
 
         // RetroBar's activation logic exactly: capture the window's state on mouse-DOWN (before the
         // asynchronous shell-hook foreground update, so it's still accurate), then on Click minimize
@@ -589,7 +624,9 @@ public partial class TaskButtonsControl : UserControl
                 ApplyAccent(wb);
                 break;
             case nameof(ApplicationWindow.Icon):
-                IconTintService.SetOriginal(wb.Icon, w.Icon);
+                // Keep the last good image if the shell transiently supplies null.
+                // Never swap a visible task button's source for an empty bitmap.
+                UpdateButtonIconIfAvailable(wb, w.Icon);
                 break;
             case nameof(ApplicationWindow.Title):
                 wb.Label.Text = w.Title;   // the hover tip reads w.Title live, so no separate update needed
