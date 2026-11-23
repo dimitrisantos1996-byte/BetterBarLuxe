@@ -62,6 +62,7 @@ public partial class LauncherItemPage : Page
     private void CommitDirectory()
     {
         if (!_loaded || _item == null) return;
+        string previous = _item.SourceDirectory;
         string path = Environment.ExpandEnvironmentVariables(DirectoryBox.Text.Trim().Trim('"'));
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -78,7 +79,7 @@ public partial class LauncherItemPage : Page
             DirectoryBox.Text = _item.SourceDirectory;
             return;
         }
-        if (string.Equals(_item.SourceDirectory, path, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(previous, path, StringComparison.OrdinalIgnoreCase))
         {
             DirectoryBox.Text = _item.SourceDirectory;
             return;
