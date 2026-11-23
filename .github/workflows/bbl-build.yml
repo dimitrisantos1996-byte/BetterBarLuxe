@@ -23,3 +23,12 @@ jobs:
         run: dotnet build BetterBar.sln --configuration Release --no-restore
       - name: Test
         run: dotnet test BetterBarApp.Tests/BetterBarApp.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=bbl-test-results.trx"
+      - name: Publish portable development build
+        shell: pwsh
+        run: dotnet publish BetterBarApp/BetterBarApp.csproj --configuration Release --no-restore --output "$env:RUNNER_TEMP\BetterBarLuxe"
+      - name: Upload development build
+        uses: actions/upload-artifact@v4
+        with:
+          name: BBL-development-build
+          path: ${{ runner.temp }}\BetterBarLuxe\
+          retention-days: 7
