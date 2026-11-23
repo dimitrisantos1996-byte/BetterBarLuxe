@@ -152,7 +152,8 @@ public partial class TaskButtonsControl : UserControl
         // or briefly return null during HWND transitions. Reconcile cheaply
         // using the existing 750ms watchdog, without rebuilding the buttons.
         foreach (var (window, button) in _buttons)
-            UpdateButtonIconIfAvailable(button, window.Icon);
+            if (button.LastSourceIcon == null)
+                UpdateButtonIconIfAvailable(button, window.Icon);
     }
 
     private static void UpdateButtonIconIfAvailable(WindowButton button, ImageSource? next)
