@@ -100,6 +100,18 @@ public partial class BarEditorPage : Page
         }
     }
 
+    // Auto-hide is a per-placement property; recreate the AppBar to change registration
+    // between a work-area-reserving normal bar and a non-reserving auto-hide bar.
+    private void AutoHide_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        if ((sender as FrameworkElement)?.DataContext is PanelConfig panel)
+        {
+            PanelManager.RefreshPanel(panel);
+            Apply();
+        }
+    }
+
     // Monitor / position changed on an existing placement → re-place it live.
     private void Placement_Changed(object sender, SelectionChangedEventArgs e)
     {

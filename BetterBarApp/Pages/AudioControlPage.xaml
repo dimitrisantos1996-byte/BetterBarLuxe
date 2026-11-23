@@ -29,6 +29,17 @@
                     </ui:CardControl.Header>
                     <ui:ToggleSwitch x:Name="ShowSpeakerBox" Click="Changed"/>
                 </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Open the Windows audio flyout" FontWeight="SemiBold"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Speaker click opens native Windows 11 Quick Settings (Win+A). Disable to use BBL's volume/device flyout. Native panel location is controlled by Windows."/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch x:Name="WindowsAudioBox" Click="Changed"/>
+                </ui:CardControl>
                 <ui:CardControl Icon="{ui:SymbolIcon Mic24}" Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>

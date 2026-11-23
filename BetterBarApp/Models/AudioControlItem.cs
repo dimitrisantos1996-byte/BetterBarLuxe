@@ -19,6 +19,10 @@ public partial class AudioControlItem : BarItem
     [ObservableProperty] private bool _showSpeaker    = true;
     [ObservableProperty] private bool _showMicrophone = true;
 
+    /// <summary>Use the native Windows 11 Quick Settings flyout for the speaker button.
+    /// False retains the detailed BBL volume/device flyout.</summary>
+    [ObservableProperty] private bool _useWindowsAudioFlyout = true;
+
     [ObservableProperty] private int _iconSize         = 25;  // glyph size
     [ObservableProperty] private int _horizontalMargin = 6;   // space to neighbouring bar items
     [ObservableProperty] private int _iconSpacing      = 6;   // space between the two icon buttons
@@ -38,7 +42,7 @@ public partial class AudioControlItem : BarItem
         get
         {
             var parts = new List<string>();
-            if (ShowSpeaker)    parts.Add("speaker");
+            if (ShowSpeaker)    parts.Add(UseWindowsAudioFlyout ? "Windows Quick Settings" : "BBL speaker");
             if (ShowMicrophone) parts.Add("microphone");
             return parts.Count == 0 ? "(nothing shown)" : string.Join(" + ", parts);
         }

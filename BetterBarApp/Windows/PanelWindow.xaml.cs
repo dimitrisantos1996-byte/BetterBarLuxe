@@ -34,12 +34,22 @@ public partial class PanelWindow : AppBarWindow
                ShellService.FullScreenHelper,
                ResolveScreen(panel),
                ResolveEdge(panel.Position),
-               AppBarMode.Normal,
+               panel.AutoHide ? AppBarMode.AutoHide : AppBarMode.Normal,
                def.HeightPx)
     {
         _panel = panel;
         _def   = def;
         InitializeComponent();
+
+        // ManagedShell supplies edge-hover reveal/hide animations. Move only the bar's
+        // content, not its HWND, and keep the window transparent while in auto-hide mode.
+        AutoHideElement = OuterGrid;
+        if (panel.AutoHide)
+        {
+            Background = Brushes.Transparent;
+            OuterGrid.SetResourceReference(Panel.BackgroundProperty, "PanelBackground");
+        }
+
         ItemsHost.ItemOrientation = IsVertical(panel.Position)
             ? Orientation.Vertical : Orientation.Horizontal;
 
@@ -120,7 +130,7 @@ public partial class PanelWindow : AppBarWindow
     {
         var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
 
-        if (ProcessScreenChanges && !AllowClose
+        if (AppBarMode == AppBarMode.Normal && ProcessScreenChanges && !AllowClose
             && msg == (int)NativeMethods.WM.SETTINGCHANGE
             && wParam == (IntPtr)NativeMethods.SPI.SETWORKAREA)
         {
@@ -143,6 +153,7 @@ public partial class PanelWindow : AppBarWindow
 
     private void EnsureReserved()
     {
+        if (AppBarMode != AppBarMode.Normal) return; // auto-hide bars must not reserve work area
         _reserveTimer?.Stop();          // re-entrant safe (also called from Refresh after a layout change)
         _reserveTimer = null;
         _reserveAttempts = 0;

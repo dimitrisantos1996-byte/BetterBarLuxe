@@ -90,7 +90,13 @@ public partial class AudioControlControl : UserControl
         };
         if (TryFindResource("BarIconButton") is Style style) iconButton.Style = style;
         iconButton.SetResourceReference(ForegroundProperty, "TaskBtnFg");
-        iconButton.Click += (_, _) => AudioFlyoutWindow.ShowFor(endpoint, isSpeaker, iconButton);
+        iconButton.Click += (_, _) =>
+        {
+            if (isSpeaker && _item.UseWindowsAudioFlyout)
+                NativeStartMenu.OpenWindowsQuickSettings();
+            else
+                AudioFlyoutWindow.ShowFor(endpoint, isSpeaker, iconButton);
+        };
 
         var meter = new AudioMeter
         {

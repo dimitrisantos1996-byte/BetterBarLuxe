@@ -136,6 +136,7 @@ public static class SettingsService
         public int?          MonitorNumber { get; set; }      // synthetic screen number (0 = primary)
         public string?       MonitorDeviceName { get; set; }  // legacy; migrated to a number on load
         public bool          WasEnabled    { get; set; }
+        public bool          AutoHide      { get; set; }
 
         public static PanelRecord From(PanelConfig p) => new()
         {
@@ -144,6 +145,7 @@ public static class SettingsService
             Position      = p.Position,
             MonitorNumber = p.MonitorNumber,
             WasEnabled    = p.IsEnabled,
+            AutoHide      = p.AutoHide,
         };
 
         public PanelConfig ToPanel() => new()
@@ -151,6 +153,7 @@ public static class SettingsService
             Id            = Id,
             DefinitionId  = DefinitionId,
             Position      = Position,
+            AutoHide      = AutoHide,
             // New records carry MonitorNumber; older ones only a device name → map it.
             MonitorNumber = MonitorNumber ?? ScreenService.NumberForDevice(MonitorDeviceName),
         };

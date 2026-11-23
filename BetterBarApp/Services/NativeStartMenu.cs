@@ -15,6 +15,7 @@ public static class NativeStartMenu
     private const byte VkLWin = 0x5B;
     private const byte VkCtrl = 0x11;
     private const byte VkEscape = 0x1B;
+    private const byte VkA = 0x41;
     private const uint KeyUp = 0x0002;
 
     public static void Open(StartMenuMode mode)
@@ -29,6 +30,12 @@ public static class NativeStartMenu
                     Tap(VkLWin);
             }));
     }
+
+    /// <summary>Windows 11 native audio/network quick settings (Win+A).
+    /// This requests the OS flyout without assuming an undocumented tray-window HWND.</summary>
+    public static void OpenWindowsQuickSettings() =>
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background,
+            new Action(() => SendChord(VkLWin, VkA)));
 
     private static void Tap(byte key)
     {

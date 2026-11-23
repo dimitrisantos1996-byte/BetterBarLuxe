@@ -114,9 +114,15 @@ public static class PanelManager
     /// <summary>Applies a placement change (monitor/edge) to a live panel.</summary>
     public static void RefreshPanel(PanelConfig panel)
     {
+        // A placement switch (edge, monitor or auto-hide) changes AppBar registration
+        // rules. Recreate just this one window so no stale edge reservation survives.
         if (_activeWindows.TryGetValue(panel.Id, out var window))
-            window.Refresh();
-        else if (panel.IsEnabled)
+        {
+            window.AllowClose = true;
+            window.Close();
+            _activeWindows.Remove(panel.Id);
+        }
+        if (panel.IsEnabled)
             EnablePanel(panel);
     }
 

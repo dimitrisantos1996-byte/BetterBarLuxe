@@ -62,6 +62,10 @@
                         <DataTemplate>
                             <ui:Card Margin="0,0,0,6" Padding="14,10">
                                 <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="*"/>
@@ -85,6 +89,11 @@
                                     <ui:Button Grid.Column="3" Appearance="Transparent"
                                                Icon="{ui:SymbolIcon Delete24}"
                                                Click="RemovePanel_Click"/>
+                                    <CheckBox Grid.Row="1" Grid.ColumnSpan="4"
+                                              Margin="4,10,0,0" VerticalAlignment="Center"
+                                              Content="Automatically hide this taskbar (show at the screen edge)"
+                                              IsChecked="{Binding AutoHide, Mode=TwoWay}"
+                                              Click="AutoHide_Changed"/>
                                 </Grid>
                             </ui:Card>
                         </DataTemplate>

@@ -23,6 +23,7 @@ public partial class AudioControlPage : Page
         if (_item != null)
         {
             ShowSpeakerBox.IsChecked = _item.ShowSpeaker;
+            WindowsAudioBox.IsChecked = _item.UseWindowsAudioFlyout;
             ShowMicBox.IsChecked     = _item.ShowMicrophone;
             IconSizeBox.Value        = _item.IconSize;
             HMarginBox.Value         = _item.HorizontalMargin;
@@ -41,6 +42,7 @@ public partial class AudioControlPage : Page
     {
         if (!_loaded || _item == null) return;
         _item.ShowSpeaker     = ShowSpeakerBox.IsChecked == true;
+        _item.UseWindowsAudioFlyout = WindowsAudioBox.IsChecked == true;
         _item.ShowMicrophone  = ShowMicBox.IsChecked == true;
         _item.IconSize        = IconSizeBox.Value;
         _item.HorizontalMargin = HMarginBox.Value;
