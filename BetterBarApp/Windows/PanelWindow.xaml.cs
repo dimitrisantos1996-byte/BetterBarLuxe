@@ -47,7 +47,7 @@ public partial class PanelWindow : AppBarWindow
         if (panel.AutoHide)
         {
             Background = Brushes.Transparent;
-            OuterGrid.SetResourceReference(Panel.BackgroundProperty, "PanelBackground");
+            OuterGrid.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "PanelBackground");
         }
 
         ItemsHost.ItemOrientation = IsVertical(panel.Position)
