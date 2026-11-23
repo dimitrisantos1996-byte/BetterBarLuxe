@@ -84,3 +84,12 @@ Other complex widgets still need vertical-specific layouts.
 5. Open Appearance and select Light, then Dark. Open Theme Editor, edit a built-in swatch and confirm an editable copy is created.
 6. Close and reopen settings: the selected custom palette and new bar settings should persist.
 7. Verify Ctrl+mouse wheel, PageUp/PageDown, text box typing, ComboBox selection and colour popups still behave.
+
+## BBL native integrations: auto-hide, tray overflow, Windows audio
+- Per-placement auto-hide uses ManagedShell's AppBarMode.AutoHide and edge-triggered animation (experimental).
+- Each screen/edge placement stores its own AutoHide flag in settings.json.
+- Speaker Audio Control can request the native Windows 11 Quick Settings (Win+A) rather than BBL's own audio flyout; microphone still uses the BBL mixer.
+- BBL's ManagedShell tray hosts **real application notification icons**, forwarding their mouse events to owner applications.
+- Icons are divided into visible/pinned and overflow. The chevron opens the overflow, whose Pin/Hide buttons and drag handles update BBL's persisted tray-pins.json.
+- This does NOT transplant Explorer's native notification-area window into BBL; Windows does not expose a supported embedding API. Pinning applies to BBL, not Explorer's Settings.
+- Desktop acceptance test required: left/right/top/bottom auto-hide, appbar work-area handling, multimonitor Start11, tray owner clicks, overflow drag/drop, native Win+A, Explorer restart, and system native tray interactions.

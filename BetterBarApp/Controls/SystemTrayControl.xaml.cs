@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using BetterBarApp.Models;
 using BetterBarApp.Services;
@@ -92,9 +93,13 @@ public partial class SystemTrayControl : UserControl
         OuterBorder.Padding = new Thickness(margin);
 
         var icons = Icons().ToList();
+        var pinnedIcons = icons.Where(x => x.IsPinned).OrderBy(x => x.PinOrder).ToList();
+        var hiddenIcons = icons.Where(x => !x.IsPinned).OrderBy(x => x.Title).ToList();
         IconPanel.Children.Clear();
 
-        int n = icons.Count;
+        // Always provide the chevron: users need a way to manage pinned icons even
+        // when there are currently no hidden ones.
+        int n = pinnedIcons.Count + 1;
         if (n == 0)
         {
             if (_verticalBar) { Height = 2 * margin; Width = double.NaN; }
@@ -116,7 +121,9 @@ public partial class SystemTrayControl : UserControl
 
         for (int i = 0; i < n; i++)
         {
-            var btn = BuildIconButton(icons[i], cellSize, iconSize);
+            var btn = i == pinnedIcons.Count
+                ? BuildOverflowButton(cellSize, hiddenIcons.Count)
+                : BuildIconButton(pinnedIcons[i], cellSize, iconSize);
             int row = i / numCols;
             int col = i % numCols;
             Canvas.SetLeft(btn, col * cellSize);
@@ -124,7 +131,137 @@ public partial class SystemTrayControl : UserControl
             IconPanel.Children.Add(btn);
         }
 
+        BuildOverflowRows(pinnedIcons, hiddenIcons);
         InvalidatePanelMeasure();
+    }
+
+    private const string TrayDragFormat = "BetterBarLuxe.TrayIconIdentifier";
+
+    private Button BuildOverflowButton(double cellSize, int hiddenCount)
+    {
+        var btn = new Button
+        {
+            Width = cellSize, Height = cellSize,
+            ToolTip = hiddenCount == 0 ? "Manage notification icons" : $"Show {hiddenCount} hidden notification icons",
+            Content = new TextBlock { Text = "⌃", FontSize = 19, TextAlignment = TextAlignment.Center },
+        };
+        if (TryFindResource("BarIconButton") is Style style) btn.Style = style;
+        btn.Click += (_, _) =>
+        {
+            OverflowPopup.PlacementTarget = btn;
+            OverflowPopup.Placement = _verticalBar ? PlacementMode.Right : PlacementMode.Top;
+            OverflowPopup.IsOpen = !OverflowPopup.IsOpen;
+        };
+        btn.AllowDrop = true;
+        btn.DragOver += Overflow_DragOver;
+        btn.Drop += Overflow_Drop;
+        return btn;
+    }
+
+    private void BuildOverflowRows(
+        IReadOnlyList<TrayIconSnapshot> pinned,
+        IReadOnlyList<TrayIconSnapshot> hidden)
+    {
+        OverflowRows.Children.Clear();
+        AddGroupHeading("Hidden icons", hidden.Count);
+        foreach (var icon in hidden) AddIconRow(icon, pinned: false);
+        AddGroupHeading("Visible on BBL", pinned.Count);
+        foreach (var icon in pinned) AddIconRow(icon, pinned: true);
+    }
+
+    private void AddGroupHeading(string title, int count)
+    {
+        OverflowRows.Children.Add(new TextBlock
+        {
+            Text = $"{title} ({count})", FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 8, 0, 5),
+        });
+    }
+
+    private void AddIconRow(TrayIconSnapshot snap, bool pinned)
+    {
+        var line = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+
+        var action = new Button
+        {
+            Content = pinned ? "Hide" : "Pin",
+            Padding = new Thickness(7, 3, 7, 3),
+            MinWidth = 44,
+            ToolTip = pinned ? "Move to BBL overflow" : "Show on this BBL taskbar",
+        };
+        action.Click += (_, _) => TrayHostService.SetPinned(snap.Identifier, !pinned);
+        DockPanel.SetDock(action, Dock.Right);
+        line.Children.Add(action);
+
+        var dragHandle = new TextBlock
+        {
+            Text = "⋮⋮", FontSize = 18, Padding = new Thickness(6, 3, 6, 3),
+            Cursor = Cursors.SizeAll, VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Drag to move this notification icon",
+        };
+        AttachDragHandle(dragHandle, snap.Identifier);
+        DockPanel.SetDock(dragHandle, Dock.Left);
+        line.Children.Add(dragHandle);
+
+        var icon = BuildIconButton(snap, 28, 22);
+        DockPanel.SetDock(icon, Dock.Left);
+        line.Children.Add(icon);
+
+        line.Children.Add(new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(snap.Title) ? "Notification icon" : snap.Title,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(7, 0, 5, 0),
+            MaxWidth = 190,
+            ToolTip = snap.Title,
+        });
+        OverflowRows.Children.Add(line);
+    }
+
+    private static void AttachDragHandle(FrameworkElement handle, string identifier)
+    {
+        Point? start = null;
+        handle.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            start = e.GetPosition(null);
+            e.Handled = true;
+        };
+        handle.PreviewMouseMove += (_, e) =>
+        {
+            if (start == null || e.LeftButton != MouseButtonState.Pressed) return;
+            Point now = e.GetPosition(null);
+            if (Math.Abs(now.X - start.Value.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(now.Y - start.Value.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            start = null;
+            DragDrop.DoDragDrop(handle,
+                new DataObject(TrayDragFormat, identifier), DragDropEffects.Move);
+        };
+        handle.PreviewMouseLeftButtonUp += (_, _) => start = null;
+    }
+
+    private static void AcceptDrag(DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(TrayDragFormat)
+            ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Pinned_DragOver(object sender, DragEventArgs e) => AcceptDrag(e);
+    private void Overflow_DragOver(object sender, DragEventArgs e) => AcceptDrag(e);
+
+    private void Pinned_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(TrayDragFormat) is string id)
+            TrayHostService.SetPinned(id, true);
+        e.Handled = true;
+    }
+
+    private void Overflow_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(TrayDragFormat) is string id)
+            TrayHostService.SetPinned(id, false);
+        e.Handled = true;
     }
 
     // Our Width changed in place; make the owning panel re-discover it (see BarItemsPanel.InvalidateForChild).

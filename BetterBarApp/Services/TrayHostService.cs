@@ -1,5 +1,7 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.IO;
+using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ManagedShell.WindowsTray;
@@ -9,7 +11,9 @@ namespace BetterBarApp.Services;
 /// <summary>One immutable, render-safe view of a tray icon, produced on the tray thread and consumed
 /// on the UI thread. <see cref="Icon"/> is frozen so it can cross threads; <see cref="Source"/> is the
 /// live <see cref="NotifyIcon"/> — only ever touched again via <see cref="TrayHostService.Post"/>.</summary>
-public sealed record TrayIconSnapshot(NotifyIcon Source, ImageSource? Icon, string Title, string Guid);
+public sealed record TrayIconSnapshot(
+    NotifyIcon Source, ImageSource? Icon, string Title, string Guid,
+    string Identifier, bool IsPinned, int PinOrder);
 
 /// <summary>
 /// Owns the single process-wide notification area (system tray). BetterBar becomes the tray host —
@@ -33,6 +37,54 @@ public static class TrayHostService
     private static volatile bool _dirty;
     private static readonly HashSet<NotifyIcon> _hooked = [];
 
+    // These choices are BBL-only. We do not write Explorer's undocumented tray
+    // registry values, which would be fragile and could interfere with Start11.
+    private static readonly string PinsFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "BetterBarLuxe", "tray-pins.json");
+
+    private static string[] LoadPinnedIdentifiers()
+    {
+        try
+        {
+            if (File.Exists(PinsFile))
+                return JsonSerializer.Deserialize<string[]>(File.ReadAllText(PinsFile))
+                       ?? NotificationArea.DEFAULT_PINNED;
+        }
+        catch { /* corrupted or unavailable file: keep built-in defaults */ }
+        return NotificationArea.DEFAULT_PINNED;
+    }
+
+    private static void SavePinnedIdentifiers()
+    {
+        if (_area == null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PinsFile)!);
+            string temp = PinsFile + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(_area.PinnedNotifyIcons));
+            File.Move(temp, PinsFile, true);
+        }
+        catch { /* tray still functions if persistent storage is unavailable */ }
+    }
+
+    /// <summary>Move a live application notification icon between BBL's visible
+    /// tray and its overflow. All ManagedShell interactions run on the tray STA.</summary>
+    public static void SetPinned(string identifier, bool pinned)
+    {
+        if (string.IsNullOrWhiteSpace(identifier)) return;
+        Post(() =>
+        {
+            var icon = _area?.TrayIcons?.FirstOrDefault(n =>
+                string.Equals(n.Identifier, identifier, StringComparison.OrdinalIgnoreCase));
+            if (icon == null) return;
+            if (pinned && !icon.IsPinned) icon.Pin();
+            else if (!pinned && icon.IsPinned) icon.Unpin();
+            SavePinnedIdentifiers();
+            Publish();
+        });
+    }
+
     private static volatile IReadOnlyList<TrayIconSnapshot> _snapshot = [];
 
     /// <summary>Latest published icon snapshot. Safe to read from any thread.</summary>
@@ -52,7 +104,8 @@ public static class TrayHostService
             _dispatcher = Dispatcher.CurrentDispatcher;
             try
             {
-                _area = new NotificationArea(new TrayService(), new ExplorerTrayService());
+                _area = new NotificationArea(LoadPinnedIdentifiers(),
+                    new TrayService(), new ExplorerTrayService());
                 _area.Initialize();   // becomes the tray host; triggers the re-register burst
                 HookArea();
                 Publish();            // seed an initial (possibly empty) snapshot
@@ -128,7 +181,8 @@ public static class TrayHostService
                         if (icon.CanFreeze) { icon = (ImageSource)icon.Clone(); icon.Freeze(); }
                         else icon = null;
                     }
-                    list.Add(new TrayIconSnapshot(ni, icon, ni.Title ?? "", ni.GUID.ToString()));
+                    list.Add(new TrayIconSnapshot(ni, icon, ni.Title ?? "",
+                        ni.GUID.ToString(), ni.Identifier, ni.IsPinned, ni.PinOrder));
                 }
 
         _snapshot = list;
