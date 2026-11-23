@@ -91,7 +91,11 @@ public partial class WeatherControl : UserControl
         // space even before the Fluent glyph font is realized (otherwise it under-measures → clips).
         double sz = Math.Max(8, _item.IconSize);
         icon = new SymbolIcon { Symbol = SymbolRegular.WeatherPartlyCloudyDay24, FontSize = sz,
-                                MinWidth = sz, MinHeight = sz, Foreground = TextBrush };
+                                MinWidth = sz, MinHeight = sz };
+        // Weather's glyph is still an icon; tint it without recolouring the
+        // temperature, humidity, location or forecast text around it.
+        icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty,
+                                  "BBLIconForeground");
 
         temp = NewMeasure();
         hum  = NewMeasure();
