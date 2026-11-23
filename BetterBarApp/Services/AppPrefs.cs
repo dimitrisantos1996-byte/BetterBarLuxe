@@ -128,7 +128,11 @@ public static class AppPrefs
             Directory.CreateDirectory(Dir);
             // Legacy global search fields are intentionally not written back — search
             // config now lives on each StartButtonItem (persisted via SettingsService).
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(
+            // Write a complete replacement first, then atomically rename it.
+            // An interrupted write during rapid Appearance slider changes must
+            // not leave a truncated app.json that resets Blur/Opacity on restart.
+            string tempPath = FilePath + ".tmp";
+            string serialized = JsonSerializer.Serialize(
                 new Model
                 {
                     Theme             = Theme,
@@ -143,8 +147,14 @@ public static class AppPrefs
                     IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),
                     IconTintMode = IconTintMode,
                     SearchWeights     = SearchWeights,
-                }, Opts));
+                }, Opts);
+            File.WriteAllText(tempPath, serialized);
+            File.Move(tempPath, FilePath, overwrite: true);
         }
-        catch { }
+        catch
+        {
+            // Keep the last valid app.json if a write is interrupted or the
+            // settings directory is temporarily unavailable. Next save retries.
+        }
     }
 }
