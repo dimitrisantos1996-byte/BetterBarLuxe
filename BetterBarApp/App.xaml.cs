@@ -54,11 +54,6 @@ namespace BetterBarApp
             // start each button's private engine warming in the background (spec §10.1).
             MigrateAndWarmStartButtons();
 
-            bool hasStartButton = PanelManager.Definitions
-                .SelectMany(d => d.Items)
-                .OfType<StartButtonItem>()
-                .Any();
-
             // BBL deliberately does not install a global keyboard hook. This leaves
             // the physical Windows key and all Win+ shortcuts to Start11 / Explorer.
             // BBL Start buttons explicitly request the native Start menu on click.

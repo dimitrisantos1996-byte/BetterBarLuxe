@@ -22,11 +22,13 @@ namespace BetterBarApp.Controls;
 public partial class SystemTrayControl : UserControl
 {
     private readonly SystemTrayItem _item;
+    private readonly bool _verticalBar;
     private double _lastBuiltHeight = -1;
 
-    public SystemTrayControl(SystemTrayItem item)
+    public SystemTrayControl(SystemTrayItem item, bool verticalBar = false)
     {
         _item = item;
+        _verticalBar = verticalBar;
         InitializeComponent();
         Loaded   += OnLoaded;
         Unloaded += OnUnloaded;
@@ -51,8 +53,8 @@ public partial class SystemTrayControl : UserControl
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!e.HeightChanged) return;                            // we set Width ourselves
-        if (Math.Abs(ActualHeight - _lastBuiltHeight) < 1.0) return;
+        if (_verticalBar ? !e.WidthChanged : !e.HeightChanged) return;
+        if (Math.Abs((_verticalBar ? ActualWidth : ActualHeight) - _lastBuiltHeight) < 1.0) return;
         Rebuild();
     }
 
@@ -68,12 +70,13 @@ public partial class SystemTrayControl : UserControl
 
     private void Rebuild()
     {
-        if (ActualHeight <= 0) return;   // not laid out yet; OnSizeChanged fires when ready
-        _lastBuiltHeight = ActualHeight;
+        double span = _verticalBar ? ActualWidth : ActualHeight;
+        if (span <= 0) return;
+        _lastBuiltHeight = span;
 
-        int    rows    = Math.Max(1, _item.Rows);
+        int    rows    = _verticalBar ? 1 : Math.Max(1, _item.Rows);
         double spacing = _item.IconSpacing;
-        double panelH  = ActualHeight;
+        double panelH  = span;
         const double minIcon = 8.0;
 
         // Same clamping as the Launcher: a cell (icon + spacing) is the highlightable container;
@@ -94,18 +97,20 @@ public partial class SystemTrayControl : UserControl
         int n = icons.Count;
         if (n == 0)
         {
-            Width = 2 * margin;
+            if (_verticalBar) { Height = 2 * margin; Width = double.NaN; }
+            else Width = 2 * margin;
             IconPanel.Width = 0;
             IconPanel.Height = 0;
             InvalidatePanelMeasure();
             return;
         }
 
-        int numCols   = (int)Math.Ceiling((double)n / rows);   // row-major fill
+        int numCols   = _verticalBar ? 1 : (int)Math.Ceiling((double)n / rows);
         double innerW = numCols * cellSize;
-        double innerH = rows    * cellSize;
+        double innerH = (_verticalBar ? n : rows) * cellSize;
 
-        Width            = 2 * margin + innerW;
+        if (_verticalBar) { Height = 2 * margin + innerH; Width = double.NaN; }
+        else Width = 2 * margin + innerW;
         IconPanel.Width  = innerW;
         IconPanel.Height = innerH;
 

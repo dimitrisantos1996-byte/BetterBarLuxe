@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using BetterBarApp.Models;
 
 namespace BetterBarApp.Windows;
 
@@ -56,6 +57,23 @@ internal static class FlyoutPlacement
         if (TryMonitor((int)centerX, (panelTop + panelBottom) / 2, out var mon, out _))
         {
             monLeft = mon.Left; monTop = mon.Top; monRight = mon.Right; monBottom = mon.Bottom;
+        }
+
+        // Side bars open flyouts BESIDE the bar, never underneath it.
+        if (host is PanelWindow sideBar &&
+            sideBar.Panel.Position is PanelPosition.Left or PanelPosition.Right)
+        {
+            var barHandle = new WindowInteropHelper(host).Handle;
+            if (barHandle != IntPtr.Zero && GetWindowRect(barHandle, out RECT bar))
+            {
+                bool onLeft = sideBar.Panel.Position == PanelPosition.Left;
+                int sideX = onLeft ? bar.Right + gap : bar.Left - winW - gap;
+                sideX = Math.Max(monLeft, Math.Min(sideX, monRight - winW));
+                int anchorY = (int)Math.Round((topLeft.Y + bottomRight.Y) / 2.0 - winH / 2.0);
+                anchorY = Math.Max(monTop, Math.Min(anchorY, monBottom - winH));
+                SetWindowPos(hwnd, IntPtr.Zero, sideX, anchorY, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                return !onLeft;
+            }
         }
 
         // Horizontal: centre on the item, clamped to the monitor.

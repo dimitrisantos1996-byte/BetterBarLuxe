@@ -92,6 +92,28 @@ public partial class StartButtonControl : UserControl
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (dpi <= 0) dpi = 1.0;
 
+        if (_verticalBar && host is PanelWindow sideBar)
+        {
+            var bar = host.PointToScreen(new Point(0, 0));
+            double barLeft = bar.X / dpi;
+            double barRight = barLeft + host.ActualWidth;
+            var monitor = System.Windows.Forms.Screen.FromPoint(
+                new System.Drawing.Point((int)bar.X, (int)bar.Y));
+            double workLeftSide = monitor.WorkingArea.Left / dpi;
+            double workRightSide = monitor.WorkingArea.Right / dpi;
+            double workTopSide = monitor.WorkingArea.Top / dpi;
+            double workBottomSide = monitor.WorkingArea.Bottom / dpi;
+            double itemTop = PointToScreen(new Point(0, 0)).Y / dpi;
+            menu.Height = Math.Min(menu.Height, Math.Max(240, workBottomSide - workTopSide));
+            menu.Left = sideBar.Panel.Position == PanelPosition.Left
+                ? Math.Min(barRight, workRightSide - menu.Width)
+                : Math.Max(workLeftSide, barLeft - menu.Width);
+            menu.Top = Math.Max(workTopSide, Math.Min(itemTop, workBottomSide - menu.Height));
+            menu.Show();
+            menu.Activate();
+            return;
+        }
+
         // Horizontal anchor: the LEFT of the whole start-button item (this control, margin included),
         // not the inset icon — so a start button that's first in the bar puts the menu against the
         // monitor's left edge.

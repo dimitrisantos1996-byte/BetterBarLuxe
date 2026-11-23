@@ -13,6 +13,7 @@ namespace BetterBarApp.Controls;
 public partial class LauncherControl : UserControl
 {
     private readonly LauncherItem _item;
+    private readonly bool _verticalBar;
     private readonly List<string> _orderedPaths = [];
     private readonly Dictionary<string, Button> _buttons = [];
 
@@ -28,9 +29,10 @@ public partial class LauncherControl : UserControl
     // RegisterAppBar resizes it). SizeChanged catches the settled height.
     private double _lastBuiltHeight = -1;
 
-    public LauncherControl(LauncherItem item)
+    public LauncherControl(LauncherItem item, bool verticalBar = false)
     {
         _item = item;
+        _verticalBar = verticalBar;
         InitializeComponent();
         Loaded += OnLoaded;
     }
@@ -43,23 +45,24 @@ public partial class LauncherControl : UserControl
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!e.HeightChanged) return;                       // we set Width ourselves
-        if (Math.Abs(ActualHeight - _lastBuiltHeight) < 1.0) return;
+        if (_verticalBar ? !e.WidthChanged : !e.HeightChanged) return;
+        if (Math.Abs((_verticalBar ? ActualWidth : ActualHeight) - _lastBuiltHeight) < 1.0) return;
         Rebuild();
     }
 
     public void Rebuild()
     {
-        if (ActualHeight <= 0) return; // not laid out yet; OnSizeChanged fires when ready
-
-        _lastBuiltHeight = ActualHeight;
+        double span = _verticalBar ? ActualWidth : ActualHeight;
+        if (span <= 0) return;
+        _lastBuiltHeight = span;
 
         // A launcher always has a folder to show; one is allocated in app data the first time.
         if (QuickLaunchFolders.Ensure(_item)) SettingsService.Save();
 
-        _rows           = Math.Max(1, _item.Rows);
+        // Side taskbars stack launcher icons vertically; horizontal bars keep user-defined rows.
+        _rows           = _verticalBar ? 1 : Math.Max(1, _item.Rows);
         double spacing  = _item.IconSpacing;
-        double panelH   = ActualHeight;
+        double panelH   = span;
         const double minIcon = 8.0;
 
         // Cell = icon + spacing (the full highlightable container, tiled edge-to-edge).
@@ -105,7 +108,8 @@ public partial class LauncherControl : UserControl
             Canvas.SetLeft(add, 0);
             Canvas.SetTop(add, (innerH0 - _cellSize) / 2);   // centred when the launcher has several rows
 
-            Width            = 2 * margin + _cellSize;
+            if (_verticalBar) { Height = 2 * margin + _cellSize; Width = double.NaN; }
+            else Width = 2 * margin + _cellSize;
             IconPanel.Width  = _cellSize;
             IconPanel.Height = innerH0;
             BarItemsPanel.InvalidateForChild(this);
@@ -113,12 +117,13 @@ public partial class LauncherControl : UserControl
         }
 
         // Row-major: fill row 0 left→right, then row 1, etc.
-        _numCols = (int)Math.Ceiling((double)numFiles / _rows);
+        _numCols = _verticalBar ? 1 : (int)Math.Ceiling((double)numFiles / _rows);
 
         double innerW = _numCols * _cellSize;
-        double innerH = _rows    * _cellSize;
+        double innerH = (_verticalBar ? numFiles : _rows) * _cellSize;
 
-        Width            = 2 * margin + innerW;
+        if (_verticalBar) { Height = 2 * margin + innerH; Width = double.NaN; }
+        else Width = 2 * margin + innerW;
         IconPanel.Width  = innerW;
         IconPanel.Height = innerH;
 
