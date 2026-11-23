@@ -65,7 +65,8 @@ public partial class AudioControlControl : UserControl
 
     private void Build()
     {
-        Outer.Margin = new Thickness(_item.HorizontalMargin, 0, _item.HorizontalMargin, 0);
+        Outer.Margin = new Thickness(_item.HorizontalMargin, _item.VerticalMargin,
+                                     _item.HorizontalMargin, _item.VerticalMargin);
         Host.Children.Clear();
         _channels.Clear();
 

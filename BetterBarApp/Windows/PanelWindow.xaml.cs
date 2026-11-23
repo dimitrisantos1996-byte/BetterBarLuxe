@@ -41,6 +41,12 @@ public partial class PanelWindow : AppBarWindow
         _def   = def;
         InitializeComponent();
 
+        // The original auto-hide setup translated the content while retaining a
+        // non-layered opaque WPF top-level HWND. Its now-empty surface appeared as
+        // a BLACK always-on-top rectangle. Only auto-hide windows need per-pixel
+        // transparency; keep normal taskbars hardware accelerated.
+        AllowsTransparency = panel.AutoHide;
+
         // ManagedShell supplies edge-hover reveal/hide animations. Move only the bar's
         // content, not its HWND, and keep the window transparent while in auto-hide mode.
         AutoHideElement = OuterGrid;
@@ -48,6 +54,7 @@ public partial class PanelWindow : AppBarWindow
         {
             Background = Brushes.Transparent;
             OuterGrid.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "PanelBackground");
+            AutoHideShowMargin = 2; // intentional 2px edge-reveal strip, not a black window
         }
 
         ItemsHost.ItemOrientation = IsVertical(panel.Position)

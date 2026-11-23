@@ -15,6 +15,8 @@ namespace BetterBarApp.Windows;
 public partial class AudioFlyoutWindow : Window
 {
     private static AudioFlyoutWindow? _open;
+    private static FrameworkElement? _recentlyDismissedAnchor;
+    private static long _recentlyDismissedTick;
 
     private readonly AudioEndpoint    _endpoint;
     private readonly bool             _isSpeaker;
@@ -24,6 +26,18 @@ public partial class AudioFlyoutWindow : Window
 
     public static void ShowFor(AudioEndpoint endpoint, bool isSpeaker, FrameworkElement anchor)
     {
+        // The first click opens, second click on the SAME button closes. The
+        // window's Deactivated event normally fires before that second Button.Click,
+        // so guard against an immediate accidental re-open.
+        if (_open is { } existing && ReferenceEquals(existing._anchor, anchor))
+        {
+            existing.Close();
+            return;
+        }
+        if (ReferenceEquals(_recentlyDismissedAnchor, anchor) &&
+            Environment.TickCount64 - _recentlyDismissedTick < 400)
+            return;
+
         _open?.Close();
         var w = new AudioFlyoutWindow(endpoint, isSpeaker, anchor);
         _open = w;
@@ -42,8 +56,18 @@ public partial class AudioFlyoutWindow : Window
         HeaderText.Text = isSpeaker ? "Output device" : "Input device";
 
         Loaded      += OnLoaded;
-        Deactivated += (_, _) => Close();
-        Closed      += (_, _) => { if (_open == this) _open = null; };
+        Deactivated += (_, _) =>
+        {
+            // Close-on-focus-loss is expected. Remember the originating button so
+            // a click which merely dismissed this flyout isn't treated as Open again.
+            _recentlyDismissedAnchor = _anchor;
+            _recentlyDismissedTick = Environment.TickCount64;
+            Close();
+        };
+        Closed += (_, _) =>
+        {
+            if (_open == this) _open = null;
+        };
         KeyDown     += (_, e) => { if (e.Key == Key.Escape) Close(); };
         // A short tone confirms a speaker level change once the slider is released (Windows-style).
         LevelSlider.PreviewMouseLeftButtonUp += (_, _) => { if (_isSpeaker) AudioService.PlayTone(); };
@@ -77,6 +101,20 @@ public partial class AudioFlyoutWindow : Window
         _positioned = true;
         FlyoutPlacement.Place(this, _anchor, gap: 8);
         Opacity = 1;
+        // Keep BBL's own flyout anchored if the source bar moves/resizes, even
+        // when a monitor is reconfigured while the menu remains open.
+        _anchor.LayoutUpdated += OnAnchorLayoutUpdated;
+        Closed += (_, _) => _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
+    }
+
+    private long _lastPlacementTick;
+    private void OnAnchorLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (!_positioned || !IsVisible) return;
+        long now = Environment.TickCount64;
+        if (now - _lastPlacementTick < 90) return;
+        _lastPlacementTick = now;
+        FlyoutPlacement.Place(this, _anchor, gap: 8);
     }
 
     private void DeviceList_SelectionChanged(object sender, SelectionChangedEventArgs e)

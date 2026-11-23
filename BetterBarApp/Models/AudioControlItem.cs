@@ -24,7 +24,8 @@ public partial class AudioControlItem : BarItem
     [ObservableProperty] private bool _useWindowsAudioFlyout = true;
 
     [ObservableProperty] private int _iconSize         = 25;  // glyph size
-    [ObservableProperty] private int _horizontalMargin = 6;   // space to neighbouring bar items
+    [ObservableProperty] private int _horizontalMargin = 6;   // left/right margin
+    [ObservableProperty] private int _verticalMargin = 0;     // top/bottom margin
     [ObservableProperty] private int _iconSpacing      = 6;   // space between the two icon buttons
 
     [ObservableProperty] private int    _meterThickness = 3;  // level-meter bar thickness

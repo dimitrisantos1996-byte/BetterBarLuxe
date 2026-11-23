@@ -41,7 +41,7 @@ public partial class TaskButtonsControl : UserControl
     private Brush _unselectedAccentBrush = Brushes.DodgerBlue;   // running (unfocused) accent bar
 
     private double HGap => Math.Max(0, _item.HorizontalSpacing);   // configurable gap between columns
-    private const double VGap = 3;                                 // fixed gap between rows
+    private double VGap => Math.Max(0, _item.VerticalSpacing);      // independent vertical gap
     private const double Pad = 2;
 
     private double _lastWidth  = -1;

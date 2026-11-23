@@ -52,11 +52,15 @@ internal static class FlyoutPlacement
             if (ph != IntPtr.Zero && GetWindowRect(ph, out RECT pr)) { panelTop = pr.Top; panelBottom = pr.Bottom; }
         }
 
-        // The anchor's monitor, so the flyout never spills onto another screen.
-        int monLeft = 0, monTop = panelTop, monRight = panelBottom, monBottom = panelBottom;
-        if (TryMonitor((int)centerX, (panelTop + panelBottom) / 2, out var mon, out _))
+        // Use the clicked BUTTON's monitor and its usable work area.
+        // Previously this selected using the whole panel's vertical midpoint,
+        // which can choose the wrong screen for uneven/mixed-DPI layouts.
+        int monLeft = (int)topLeft.X, monTop = panelTop,
+            monRight = (int)bottomRight.X + winW, monBottom = panelBottom + winH;
+        if (TryMonitor((int)centerX, (int)((topLeft.Y + bottomRight.Y) / 2), out _, out var work))
         {
-            monLeft = mon.Left; monTop = mon.Top; monRight = mon.Right; monBottom = mon.Bottom;
+            monLeft = work.Left; monTop = work.Top;
+            monRight = work.Right; monBottom = work.Bottom;
         }
 
         // Side bars open flyouts BESIDE the bar, never underneath it.
@@ -71,7 +75,9 @@ internal static class FlyoutPlacement
                 sideX = Math.Max(monLeft, Math.Min(sideX, monRight - winW));
                 int anchorY = (int)Math.Round((topLeft.Y + bottomRight.Y) / 2.0 - winH / 2.0);
                 anchorY = Math.Max(monTop, Math.Min(anchorY, monBottom - winH));
-                SetWindowPos(hwnd, IntPtr.Zero, sideX, anchorY, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                if (Math.Abs(win.Left - sideX) > 1 || Math.Abs(win.Top - anchorY) > 1)
+                    SetWindowPos(hwnd, IntPtr.Zero, sideX, anchorY, 0, 0,
+                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 return !onLeft;
             }
         }
@@ -86,7 +92,8 @@ internal static class FlyoutPlacement
         int y = placedAbove ? above : panelBottom + gap;
         y = Math.Max(monTop, Math.Min(y, monBottom - winH));
 
-        SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        if (Math.Abs(win.Left - x) > 1 || Math.Abs(win.Top - y) > 1)
+            SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         return placedAbove;
     }
 
@@ -126,5 +133,6 @@ internal static class FlyoutPlacement
 
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
     private const uint MONITOR_DEFAULTTONEAREST = 0x2;
 }

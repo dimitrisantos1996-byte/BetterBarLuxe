@@ -32,6 +32,7 @@ public partial class TaskButtonsPage : Page
             UnselectedPillBox.Value  = _item.UnselectedPillPercent;
             TextMarginBox.Value      = _item.TextMargin;
             HorizontalSpacingBox.Value = _item.HorizontalSpacing;
+            VerticalSpacingBox.Value = _item.VerticalSpacing;
             TooltipsBox.IsChecked      = _item.ShowTooltips;
             TooltipDelayBox.Value      = _item.TooltipDelayMs;
             UnselectedAccentColorPicker.Value = _item.UnselectedAccentColor;
@@ -53,6 +54,7 @@ public partial class TaskButtonsPage : Page
         _item.UnselectedPillPercent = UnselectedPillBox.Value;
         _item.TextMargin            = TextMarginBox.Value;
         _item.HorizontalSpacing     = HorizontalSpacingBox.Value;
+        _item.VerticalSpacing = VerticalSpacingBox.Value;
         _item.ShowTooltips          = TooltipsBox.IsChecked == true;
         _item.TooltipDelayMs        = TooltipDelayBox.Value;
         _item.UnselectedAccentColor = UnselectedAccentColorPicker.Value;

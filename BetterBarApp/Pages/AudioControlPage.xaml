@@ -72,6 +72,18 @@
                     </ui:CardControl.Header>
                     <controls:NumericBox x:Name="HMarginBox" Minimum="0" Maximum="60" Step="1" MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>
+                <ui:CardControl Icon="{ui:SymbolIcon ResizeLarge24}" Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Outer vertical margin (px)" VerticalAlignment="Center"/>
+                            <TextBlock Text="Space above and below the audio icons, independently of horizontal margin."
+                                       FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <controls:NumericBox x:Name="VMarginBox" Minimum="0" Maximum="60" Step="1"
+                                         MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
                 <ui:CardControl Icon="{ui:SymbolIcon AutoFitWidth24}" Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>

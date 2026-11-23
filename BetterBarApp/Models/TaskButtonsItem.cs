@@ -26,8 +26,9 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     // Empty space kept around each button's text label.
     [ObservableProperty] private int _textMargin = 4;
 
-    // Horizontal gap (px) between adjacent button columns. Vertical (row) spacing is fixed.
+    // Independent gaps for horizontal columns and vertical rows / side taskbars.
     [ObservableProperty] private int _horizontalSpacing = 3;
+    [ObservableProperty] private int _verticalSpacing = 3;
 
     // Hover tooltip (window title) on each button.
     [ObservableProperty] private bool _showTooltips   = true;

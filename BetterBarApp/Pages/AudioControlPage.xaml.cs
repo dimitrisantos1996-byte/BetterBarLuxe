@@ -27,6 +27,7 @@ public partial class AudioControlPage : Page
             ShowMicBox.IsChecked     = _item.ShowMicrophone;
             IconSizeBox.Value        = _item.IconSize;
             HMarginBox.Value         = _item.HorizontalMargin;
+            VMarginBox.Value         = _item.VerticalMargin;
             IconSpacingBox.Value     = _item.IconSpacing;
             GapBox.Value             = _item.IconMeterGap;
             MeterThicknessBox.Value  = _item.MeterThickness;
@@ -46,6 +47,7 @@ public partial class AudioControlPage : Page
         _item.ShowMicrophone  = ShowMicBox.IsChecked == true;
         _item.IconSize        = IconSizeBox.Value;
         _item.HorizontalMargin = HMarginBox.Value;
+        _item.VerticalMargin = VMarginBox.Value;
         _item.IconSpacing     = IconSpacingBox.Value;
         _item.IconMeterGap    = GapBox.Value;
         _item.MeterThickness  = MeterThicknessBox.Value;
