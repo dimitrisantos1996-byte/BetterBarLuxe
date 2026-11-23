@@ -106,7 +106,7 @@ public partial class PanelWindow : AppBarWindow
         // If Windows refuses native blur, fall back to *working transparency*.
         // Do not make an unsupported backdrop turn into a black or solid bar.
         if (wantsBlur && _layeredForBackdrop)
-            tint = Color.FromArgb((byte)Math.Min(tint.A, 160),
+            tint = Color.FromArgb((byte)Math.Min((int)tint.A, 160),
                 tint.R, tint.G, tint.B);
 
         var surface = new SolidColorBrush(tint);
