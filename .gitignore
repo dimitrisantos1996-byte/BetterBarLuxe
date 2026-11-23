@@ -1,0 +1,51 @@
+# ── Build output ──
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+publish/
+*.dll
+*.exe
+*.pdb
+
+# ── Test / coverage output ──
+[Tt]est[Rr]esults/
+*.coverage
+*.trx
+
+# ── Visual Studio / VS Code / Rider ──
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.csproj.user
+
+# ── Velopack / packaging output ──
+[Rr]eleases/
+*.nupkg
+*.snupkg
+
+# ── Secrets / signing (never commit these) ──
+# Code-signing certs/keys, and any local env files.
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+.env
+*.env
+.env.*
+
+# ── OS / misc ──
+Thumbs.db
+desktop.ini
+.DS_Store
+*~
+*.log
