@@ -30,6 +30,8 @@ public partial class TaskButtonsControl : UserControl
         // Store the last non-null source. ManagedShell sometimes reports null
         // mid-window update; that is not a reason to blank a visible button.
         public ImageSource? LastSourceIcon;
+        public ImageSource? HiResSource;
+        public int RequestedIconPixels;
         public required TextBlock Label;
         public required Rectangle Accent;
         public ApplicationWindow.WindowState PressedState = ApplicationWindow.WindowState.Unknown;
@@ -161,6 +163,11 @@ public partial class TaskButtonsControl : UserControl
         if (next == null || ReferenceEquals(button.LastSourceIcon, next))
             return;
         button.LastSourceIcon = next;
+        // A transient 16/32px ManagedShell refresh must not replace a
+        // sharper 64–128px Shell icon that was already loaded for this HWND.
+        if (button.HiResSource != null &&
+            TaskIconService.NeedsUpgrade(next, button.RequestedIconPixels))
+            return;
         IconTintService.SetOriginal(button.Icon, next);
     }
 
@@ -348,6 +355,11 @@ public partial class TaskButtonsControl : UserControl
             Visibility = iconVisible ? Visibility.Visible : Visibility.Collapsed,
         };
 
+        // ManagedShell supplies an immediate task-switcher bitmap, but it may
+        // be just 16/32px. LauncherControl obtains 64px+ icons from Shell.
+        // Use HighQuality interpolation for both, and asynchronously replace
+        // the low-resolution one with the exe's real shell icon when possible.
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         var initialIcon = w.Icon;
         IconTintService.SetOriginal(icon, initialIcon ?? MissingAppIcon);
 
@@ -398,6 +410,8 @@ public partial class TaskButtonsControl : UserControl
         {
             Window = w, Button = btn, Icon = icon, Label = label, Accent = accent,
             LastSourceIcon = initialIcon,
+            RequestedIconPixels = TaskIconService.PreferredPixels(
+                ConfiguredIconSize, VisualTreeHelper.GetDpi(this).DpiScaleX),
         };
 
         // RetroBar's activation logic exactly: capture the window's state on mouse-DOWN (before the
@@ -423,6 +437,37 @@ public partial class TaskButtonsControl : UserControl
         ButtonCanvas.Children.Add(btn);
         ButtonCanvas.Children.Add(accent);
         _buttons[w] = wb;
+        QueueHighResolutionIcon(wb);
+    }
+
+    private void QueueHighResolutionIcon(WindowButton button)
+    {
+        // Never block UI/appbar initialization for Shell COM; the shared
+        // launcher STA icon worker handles retries and returns frozen bitmaps.
+        // System/UWP/browser hosts retain their own per-window icons instead
+        // of incorrectly displaying a generic process-host or browser logo.
+        if (!TaskIconService.NeedsUpgrade(
+                button.LastSourceIcon, button.RequestedIconPixels))
+            return;
+        string? path = TaskIconService.TryResolveExecutablePath(button.Window.Handle);
+        if (path == null) return;
+
+        var originalWindow = button.Window;
+        int pixels = button.RequestedIconPixels;
+        IconLoader.Queue(path, pixels, Dispatcher, highRes =>
+        {
+            // The window may have closed, moved monitors, or been replaced
+            // before the asynchronous Shell request finished.
+            if (!_buttons.TryGetValue(originalWindow, out var active) ||
+                !ReferenceEquals(active, button) || !IsLoaded)
+                return;
+
+            if (!TaskIconService.NeedsUpgrade(active.LastSourceIcon, pixels))
+                return;
+
+            active.HiResSource = highRes;
+            IconTintService.SetOriginal(active.Icon, highRes);
+        });
     }
 
     private void RemoveButton(ApplicationWindow w)
