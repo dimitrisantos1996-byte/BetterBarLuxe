@@ -1,5 +1,5 @@
 using BetterBarApp.Services;
-using System.Windows.Media;
+using Color = System.Windows.Media.Color;
 using Xunit;
 
 namespace BetterBarApp.Tests;
@@ -13,11 +13,11 @@ public class PanelBlurModelTests
     [InlineData(50, 119)]
     [InlineData(75, 69)]
     [InlineData(100, 20)]
-    public void Blur_visibility_slider_changes_only_tint_alpha(int visibility, byte alpha)
+    public void Blur_visibility_slider_changes_only_tint_alpha(int visibility, int alpha)
     {
         var theme = Color.FromArgb(255, 0x30, 0x70, 0xA0);
         var overlay = PanelBackdropService.BlurOverlay(theme, visibility);
-        Assert.Equal(alpha, overlay.A);
+        Assert.Equal((byte)alpha, overlay.A);
         Assert.Equal(theme.R, overlay.R);
         Assert.Equal(theme.G, overlay.G);
         Assert.Equal(theme.B, overlay.B);
