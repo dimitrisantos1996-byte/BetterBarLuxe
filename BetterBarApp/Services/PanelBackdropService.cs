@@ -40,7 +40,7 @@ public static class PanelBackdropService
     {
         double fraction = Math.Clamp(tintPercent, 0, 100) / 100.0
                         * Math.Clamp(panelOpacity, 0, 100) / 100.0;
-        int alpha = (int)Math.Round(accent.A * fraction);
+        int alpha = (int)Math.Round(accent.A * fraction, MidpointRounding.AwayFromZero);
         return Color.FromArgb((byte)Math.Clamp(alpha, 0, 255),
             accent.R, accent.G, accent.B);
     }
