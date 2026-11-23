@@ -190,7 +190,7 @@ public static class IconTintService
 
     /// <summary>1 for white/near-white neutral pixels, 0 for coloured or dark
     /// pixels. A soft shoulder preserves light greys without harsh outlines.</summary>
-    public static double WhiteRetention(byte red, byte green, byte blue)
+    public static double WhiteRetention(int red, int green, int blue)
     {
         int minimum = Math.Min(red, Math.Min(green, blue));
         int maximum = Math.Max(red, Math.Max(green, blue));
