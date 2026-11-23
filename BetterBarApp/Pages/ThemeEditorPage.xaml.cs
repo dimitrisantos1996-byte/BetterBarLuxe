@@ -132,6 +132,12 @@ public partial class ThemeEditorPage : Page
         _values[key.Key] = color;
         ThemeService.SetLiveValue(key.Key, ThemeKeyKind.Color, color);
         ThemeService.Save(_current, _values);
+        // Switching from the built-in theme to the new copy refreshes all picker
+        // controls. Restore the value that the user just selected so the swatch
+        // and popup never appear to discard the first edit.
+        _loading = true;
+        try { p.Value = HexOf(color); }
+        finally { _loading = false; }
     }
 
     private void CornerChanged(object sender, RoutedEventArgs e)
@@ -142,6 +148,9 @@ public partial class ThemeEditorPage : Page
         _values[key.Key] = radius;
         ThemeService.SetLiveValue(key.Key, ThemeKeyKind.CornerRadius, radius);
         ThemeService.Save(_current, _values);
+        _loading = true;
+        try { box.Value = radius; }
+        finally { _loading = false; }
     }
 
     // ── Name ────────────────────────────────────────────────────────────────────────

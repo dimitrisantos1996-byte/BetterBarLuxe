@@ -43,6 +43,10 @@ internal static class PageScrolling
             {
                 // The page was removed from NavigationView while a resize was pending.
             }
+            catch (ArgumentException)
+            {
+                // An ancestor has changed during page navigation.
+            }
         }
 
         viewer.Loaded += (_, _) =>

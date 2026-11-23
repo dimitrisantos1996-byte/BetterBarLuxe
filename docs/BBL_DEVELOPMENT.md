@@ -65,3 +65,22 @@ app exit restores the native taskbar.
 configured Start implementation, not a direct Start11 API call. Start11 may still
 open its menu on a different screen or fail due to its own shell integration.
 Other complex widgets still need vertical-specific layouts.
+
+## Settings usability pass — 2026-11-23
+- Settings pages now constrain the actual inner scroll viewer to the visible client-area height.
+- Scroll wheel is explicitly forwarded to the visible page scroller; no more unbounded `Grid *` row.
+- Scroll viewer no longer steals keyboard focus from inputs immediately after navigation.
+- Advanced and Appearance pages have genuine scrollable containers.
+- Theme toolbar wraps on smaller settings windows; editor hint no longer overlaps the theme name field.
+- Editing Dark/Light automatically creates a saved editable copy; original built-ins stay intact.
+- First changed colour/corner radius remains shown after auto-copy and updates the current palette.
+- Bar item drag starts only from the dedicated drag handle, so Edit/Clone/Move/Delete buttons are not accidentally interrupted.
+
+### Desktop acceptance checklist (not covered by unit tests)
+1. Resize the Settings window to minimum height, open Bar Editor and scroll from top to last widget.
+2. Edit bar name and thickness; switch an existing placement to Left/Right and confirm it sticks.
+3. Click every item action (Edit, Clone, Move Up/Down, Delete); use drag handle to reorder.
+4. Open the Start, Tray, Launcher, Clock, Weather and Task Buttons pages; scroll to last field and edit it.
+5. Open Appearance and select Light, then Dark. Open Theme Editor, edit a built-in swatch and confirm an editable copy is created.
+6. Close and reopen settings: the selected custom palette and new bar settings should persist.
+7. Verify Ctrl+mouse wheel, PageUp/PageDown, text box typing, ComboBox selection and colour popups still behave.
