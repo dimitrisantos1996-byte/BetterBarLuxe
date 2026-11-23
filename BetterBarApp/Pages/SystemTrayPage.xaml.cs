@@ -25,6 +25,7 @@ public partial class SystemTrayPage : Page
             RowsBox.Value          = _item.Rows;
             SpacingBox.Value       = _item.IconSpacing;
             MarginBox.Value        = _item.IconMargin;
+            IconSizeBox.Value = _item.IconSize;
             ExcludeSoundBox.IsChecked = _item.ExcludeSound;
             ExcludeMicBox.IsChecked   = _item.ExcludeMicrophone;
         }
@@ -37,6 +38,7 @@ public partial class SystemTrayPage : Page
         _item.Rows         = RowsBox.Value;
         _item.IconSpacing  = SpacingBox.Value;
         _item.IconMargin   = MarginBox.Value;
+        _item.IconSize = IconSizeBox.Value;
         _item.ExcludeSound = ExcludeSoundBox.IsChecked == true;
         _item.ExcludeMicrophone = ExcludeMicBox.IsChecked == true;
         SettingsService.Save();

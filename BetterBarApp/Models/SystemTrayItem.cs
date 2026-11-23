@@ -20,12 +20,14 @@ public partial class SystemTrayItem : BarItem
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _rows         = 1;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _iconSpacing  = 4;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _iconMargin   = 4;
+    // Max drawing size of native tray icons on the taskbar (does not alter owner icons).
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int _iconSize = 16;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _excludeSound      = true;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _excludeMicrophone = true;
 
     [JsonIgnore]
     public override string Description =>
-        $"{Rows} row{(Rows == 1 ? "" : "s")}  ·  {IconSpacing}px spacing  ·  {IconMargin}px margin"
+        $"{Rows} row{(Rows == 1 ? "" : "s")}  ·  {IconSize}px icons  ·  {IconSpacing}px spacing  ·  {IconMargin}px margin"
         + (ExcludeSound ? "  ·  no sound icon" : "")
         + (ExcludeMicrophone ? "  ·  no mic icon" : "");
 }
