@@ -69,4 +69,17 @@ public class PanelBlurModelTests
         Assert.True(PanelBackdropCapture.LooksLikeFailedBlackCapture([], 10, 10, 40));
         Assert.True(PanelBackdropCapture.LooksLikeFailedBlackCapture([10], 0, 10, 40));
     }
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Real_blur_is_independent_of_auto_hide(bool enabled, bool autoHide)
+    {
+        // Old implementation blocked auto-hide completely, which left the
+        // user's vertically docked first-monitor bar unblurred.
+        Assert.Equal(enabled,
+            PanelBackdropService.ShouldUseBlur(enabled, autoHide));
+    }
+
 }
