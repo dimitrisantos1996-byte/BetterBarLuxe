@@ -29,6 +29,21 @@ public sealed class BarItemsPanel : Panel
     public static void SetShrinkable(UIElement e, bool v) => e.SetValue(ShrinkableProperty, v);
     public static bool GetShrinkable(UIElement e) => (bool)e.GetValue(ShrinkableProperty);
 
+    /// <summary>Fixed separator position, measured in WPF DIPs from the
+    /// near/top edge. NaN means normal flow. Locked separators never act as
+    /// grow-to-fill spacers, and their coordinate survives task-count changes.</summary>
+    public static readonly DependencyProperty LockedPositionProperty =
+        DependencyProperty.RegisterAttached("LockedPosition", typeof(double),
+            typeof(BarItemsPanel), new FrameworkPropertyMetadata(double.NaN,
+                FrameworkPropertyMetadataOptions.AffectsParentMeasure |
+                FrameworkPropertyMetadataOptions.AffectsParentArrange));
+
+    public static void SetLockedPosition(UIElement element, double offset) =>
+        element.SetValue(LockedPositionProperty, offset);
+
+    public static double GetLockedPosition(UIElement element) =>
+        (double)element.GetValue(LockedPositionProperty);
+
     private double[] _naturals = [];
 
     /// <summary>
@@ -127,6 +142,18 @@ public sealed class BarItemsPanel : Panel
 
     private static LayoutPlan Solve(UIElementCollection children, double[] naturals, double main)
     {
+        // A normal bar takes the exact existing layout route, with zero
+        // behavioural change for items that have no position locks.
+        if (!double.IsInfinity(main) && !double.IsNaN(main) && main > 0 &&
+            children.Cast<UIElement>().Any(x =>
+                double.IsFinite(GetLockedPosition(x)) && GetLockedPosition(x) >= 0))
+            return SolveWithLockedSeparators(children, naturals, main);
+
+        return SolveNormal(children, naturals, main);
+    }
+
+    private static LayoutPlan SolveNormal(UIElementCollection children, double[] naturals, double main)
+    {
         int n = children.Count;
         var lengths = new double[n];
         var offsets = new double[n];
@@ -215,6 +242,56 @@ public sealed class BarItemsPanel : Panel
         }
 
         return new LayoutPlan(lengths, offsets, usable);
+    }
+
+
+    private static LayoutPlan SolveWithLockedSeparators(
+        UIElementCollection children, double[] naturals, double main)
+    {
+        int count = children.Count;
+        var basePlan = SolveNormal(children, naturals, main);
+        var lengths = (double[])basePlan.Lengths.Clone();
+        var offsets = new double[count];
+
+        // Treat previously docked Start buttons as fixed anchors too.
+        // Their positions come from the original solver. This preserves
+        // Start dock preferences wherever anchors do not physically conflict.
+        var anchors = new List<(int Index, double Position)>();
+        for (int i = 0; i < count; i++)
+        {
+            double locked = GetLockedPosition(children[i]);
+            if (double.IsFinite(locked) && locked >= 0)
+                anchors.Add((i, locked));
+            else if (GetDock(children[i]) != StartButtonDock.Flow)
+                anchors.Add((i, basePlan.Offsets[i]));
+        }
+
+        double cursor = 0;
+        int previous = -1;
+        foreach (var (index, requested) in anchors)
+        {
+            double size = Math.Max(0, naturals[index]);
+            double pos = Math.Clamp(requested,
+                Math.Min(cursor, main),
+                Math.Max(Math.Min(cursor, main), main - size));
+
+            var flow = Enumerable.Range(previous + 1, index - previous - 1)
+                .Where(i => GetDock(children[i]) == StartButtonDock.Flow).ToList();
+            PlaceFlow(children, naturals, flow, cursor,
+                Math.Max(0, pos - cursor), lengths, offsets);
+
+            offsets[index] = pos;
+            lengths[index] = Math.Min(size, Math.Max(0, main - pos));
+            cursor = pos + lengths[index];
+            previous = index;
+        }
+
+        var tail = Enumerable.Range(previous + 1, count - previous - 1)
+            .Where(i => GetDock(children[i]) == StartButtonDock.Flow).ToList();
+        PlaceFlow(children, naturals, tail, cursor,
+            Math.Max(0, main - cursor), lengths, offsets);
+
+        return new LayoutPlan(lengths, offsets, main);
     }
 
     private static void PlaceFlow(

@@ -53,6 +53,25 @@
         <!-- Items render left-to-right. BarItemsPanel sizes them: content-width for fixed
              items, proportional shrink for shrinkable items on overflow, then the grow-to-fill
              item consumes any remaining space. Grow/Shrinkable flags are set in code. -->
+        <!-- Captured desktop, blurred inside WPF itself. This layer is never
+             hit-testable and never owns the taskbar HWND or any tray icons. -->
+        <!-- Canvas fills the bar viewport on BOTH axes without participating
+             in BarItemsPanel's row/column measure. In particular, a tall blur
+             bitmap with negative edge offsets must not resize a narrow
+             LEFT/RIGHT AppBar or get its image clipped by Grid alignment. -->
+        <Canvas x:Name="BlurBackdropLayer" IsHitTestVisible="False"
+                ClipToBounds="True"
+                HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <Image x:Name="BlurBackdropImage"
+                   Visibility="Collapsed" IsHitTestVisible="False"
+                   Stretch="Fill" SnapsToDevicePixels="True"
+                   RenderOptions.BitmapScalingMode="LowQuality"/>
+        </Canvas>
+        <!-- This must be ABOVE the screenshot but BELOW clickable taskbar
+             controls. Grid.Background alone is BELOW the screenshot and
+             therefore cannot tint the displayed blurred pixels. -->
+        <Border x:Name="BlurColourOverlay" Background="Transparent"
+                Visibility="Collapsed" IsHitTestVisible="False"/>
         <controls:BarItemsPanel x:Name="ItemsHost"
               AllowDrop="True"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>

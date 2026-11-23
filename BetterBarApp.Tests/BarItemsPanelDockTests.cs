@@ -78,6 +78,103 @@ public class BarItemsPanelDockTests
         });
     }
 
+    [Fact]
+    public void Separator_stays_at_captured_position_when_a_preceding_task_grows()
+    {
+        RunSta(() =>
+        {
+            var panel = new BarItemsPanel();
+            var tasks = new Border { Width = 90, Height = 40 };
+            var separator = new Border { Width = 13, Height = 40 };
+            var after = new Border { Width = 45, Height = 40 };
+            panel.Children.Add(tasks);
+            panel.Children.Add(separator);
+            panel.Children.Add(after);
+            BarItemsPanel.SetLockedPosition(separator, 215);
+
+            MeasureAndArrange(panel, 600, 48);
+            Assert.Equal(215, VisualTreeHelper.GetOffset(separator).X, 2);
+
+            tasks.Width = 180;
+            MeasureAndArrange(panel, 600, 48);
+            Assert.Equal(215, VisualTreeHelper.GetOffset(separator).X, 2);
+
+            tasks.Width = 300;
+            MeasureAndArrange(panel, 600, 48);
+            Assert.Equal(215, VisualTreeHelper.GetOffset(separator).X, 2);
+        });
+    }
+
+    [Fact]
+    public void Locked_separator_works_in_vertical_taskbar()
+    {
+        RunSta(() =>
+        {
+            var panel = new BarItemsPanel { ItemOrientation = System.Windows.Controls.Orientation.Vertical };
+            var before = new Border { Height = 80, Width = 40 };
+            var separator = new Border { Height = 15, Width = 40 };
+            var after = new Border { Height = 45, Width = 40 };
+            panel.Children.Add(before);
+            panel.Children.Add(separator);
+            panel.Children.Add(after);
+            BarItemsPanel.SetLockedPosition(separator, 225);
+
+            MeasureAndArrange(panel, 48, 650);
+            Assert.Equal(225, VisualTreeHelper.GetOffset(separator).Y, 2);
+            before.Height = 150;
+            MeasureAndArrange(panel, 48, 650);
+            Assert.Equal(225, VisualTreeHelper.GetOffset(separator).Y, 2);
+        });
+    }
+
+    [Fact]
+    public void Two_locked_separators_hold_independent_positions()
+    {
+        RunSta(() =>
+        {
+            var panel = new BarItemsPanel();
+            var before = new Border { Width = 40, Height = 40 };
+            var one = new Border { Width = 10, Height = 40 };
+            var between = new Border { Width = 80, Height = 40 };
+            var two = new Border { Width = 10, Height = 40 };
+            panel.Children.Add(before);
+            panel.Children.Add(one);
+            panel.Children.Add(between);
+            panel.Children.Add(two);
+            BarItemsPanel.SetLockedPosition(one, 180);
+            BarItemsPanel.SetLockedPosition(two, 410);
+
+            MeasureAndArrange(panel, 700, 48);
+            Assert.Equal(180, VisualTreeHelper.GetOffset(one).X, 2);
+            Assert.Equal(410, VisualTreeHelper.GetOffset(two).X, 2);
+            between.Width = 180;
+            MeasureAndArrange(panel, 700, 48);
+            Assert.Equal(180, VisualTreeHelper.GetOffset(one).X, 2);
+            Assert.Equal(410, VisualTreeHelper.GetOffset(two).X, 2);
+        });
+    }
+
+    [Fact]
+    public void Separator_lock_does_not_displace_center_docked_Start()
+    {
+        RunSta(() =>
+        {
+            var panel = new BarItemsPanel();
+            var before = new Border { Width = 80, Height = 40 };
+            var start = new Border { Width = 40, Height = 40 };
+            var separator = new Border { Width = 10, Height = 40 };
+            panel.Children.Add(before);
+            panel.Children.Add(start);
+            panel.Children.Add(separator);
+            BarItemsPanel.SetDock(start, StartButtonDock.Center);
+            BarItemsPanel.SetLockedPosition(separator, 440);
+
+            MeasureAndArrange(panel, 600, 48);
+            Assert.Equal(280, VisualTreeHelper.GetOffset(start).X, 2);
+            Assert.Equal(440, VisualTreeHelper.GetOffset(separator).X, 2);
+        });
+    }
+
     private static void MeasureAndArrange(BarItemsPanel panel, double width, double height)
     {
         panel.Measure(new System.Windows.Size(width, height));

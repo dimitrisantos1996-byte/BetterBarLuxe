@@ -19,7 +19,12 @@ public partial class AppearancePage : Page
         TaskbarOpacityBox.Value = AppPrefs.TaskbarOpacity;
         TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
         BlurVisibilitySlider.Value = AppPrefs.TaskbarBlurVisibility;
-        BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}%";
+        BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}% ({PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility):0.#}px)";
+        BlurTintSlider.Value = AppPrefs.TaskbarBlurTint;
+        BlurTintLabel.Text = $"{AppPrefs.TaskbarBlurTint}%";
+        BlurStatusText.Text = PanelBackdropCapture.Status;
+        Loaded += (_, _) => PanelBackdropCapture.StatusChanged += OnBlurStatusChanged;
+        Unloaded += (_, _) => PanelBackdropCapture.StatusChanged -= OnBlurStatusChanged;
         IconTintEnabledBox.IsChecked = AppPrefs.IconTintEnabled;
         IconTintColourPicker.Value = AppPrefs.IconTintColour;
         IconTintModeBox.SelectedIndex = (int)AppPrefs.IconTintMode;
@@ -34,6 +39,9 @@ public partial class AppearancePage : Page
         if (ThemeSelector.SelectedItem is string name && name != ThemeService.Current.Name)
             ThemeService.Apply(name);
     }
+
+    private void OnBlurStatusChanged() =>
+        BlurStatusText.Text = PanelBackdropCapture.Status;
 
     private void Backdrop_Changed(object sender, RoutedEventArgs e)
     {
@@ -53,9 +61,21 @@ public partial class AppearancePage : Page
     {
         if (!_loaded) return;
         int visibility = (int)Math.Round(BlurVisibilitySlider.Value);
-        BlurVisibilityLabel.Text = $"{visibility}%";
+        BlurVisibilityLabel.Text = $"{visibility}% ({PanelBackdropService.BlurRadius(visibility):0.#}px)";
         if (visibility == AppPrefs.TaskbarBlurVisibility) return;
         AppPrefs.TaskbarBlurVisibility = visibility;
+        AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
+    }
+
+    private void BlurTint_Changed(object sender,
+                                   RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_loaded) return;
+        int value = (int)Math.Round(BlurTintSlider.Value);
+        BlurTintLabel.Text = $"{value}%";
+        if (value == AppPrefs.TaskbarBlurTint) return;
+        AppPrefs.TaskbarBlurTint = value;
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
     }

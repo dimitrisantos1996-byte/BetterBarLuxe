@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using System.Windows.Media;
 using BetterBarApp.Controls;
 using BetterBarApp.Models;
@@ -21,8 +23,15 @@ public partial class PanelWindow : AppBarWindow
     private readonly PanelConfig   _panel;   // placement: monitor + edge
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
-    private PanelBlurUnderlay? _nativeBlur;
+    private DispatcherTimer? _blurCaptureTimer;
+    private bool _blurSessionRunning;
+    private bool _captureExcluded;
+    private readonly BlurCaptureRecoveryPolicy _blurRecovery = new();
+    private bool _staticCaptureInProgress;
+    private long _nextStaticRetryAtMs;
     private bool _blurSyncQueued;
+    private int _liveAffinityChecks;
+    private int _blurGeneration;
     private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
@@ -54,11 +63,7 @@ public partial class PanelWindow : AppBarWindow
         AutoHideElement = OuterGrid;
         if (panel.AutoHide) AutoHideShowMargin = 2;
 
-        Closed += (_, _) =>
-        {
-            _nativeBlur?.Dispose();
-            _nativeBlur = null;
-        };
+        Closed += (_, _) => StopCaptureBackdrop();
         LocationChanged += (_, _) => QueueBackdropSync();
         SizeChanged += (_, _) => QueueBackdropSync();
         IsVisibleChanged += (_, _) => QueueBackdropSync();
@@ -82,57 +87,256 @@ public partial class PanelWindow : AppBarWindow
     public void ApplyBackdrop()
     {
         var tint = PanelBackdropService.EffectiveColour();
-        bool wantsBlur = PanelBackdropService.WantsBlur(_panel.AutoHide);
-        if (wantsBlur && _layeredForBackdrop && _hwnd != IntPtr.Zero)
+        if (PanelBackdropService.WantsBlur(_panel.AutoHide) &&
+            _layeredForBackdrop && _hwnd != IntPtr.Zero)
         {
-            _nativeBlur ??= PanelBlurUnderlay.TryCreate(_hwnd);
-            if (_nativeBlur != null)
+            // This is real bitmap blur, not a transparent tint above a native
+            // black DWM surface. Failure to capture leaves WORKING transparency.
+            Background = Brushes.Transparent;
+            OuterGrid.Background = Brushes.Transparent;
+            BlurColourOverlay.Background = new SolidColorBrush(
+                PanelBackdropService.BlurTint(
+                    PanelBackdropService.AccentColour(),
+                    AppPrefs.TaskbarBlurTint,
+                    AppPrefs.TaskbarOpacity));
+            BlurColourOverlay.Visibility = Visibility.Visible;
+            BlurBackdropImage.Effect = new BlurEffect
             {
-                // WPF is always layered with working per-pixel transparency.
-                // A separate click-through Win32 window behind it provides
-                // the blur, so the WPF client cannot paint black over the DWM.
-                Background = Brushes.Transparent;
-                OuterGrid.Background = new SolidColorBrush(
-                    PanelBackdropService.BlurOverlay(tint,
-                        AppPrefs.TaskbarBlurVisibility));
-                QueueBackdropSync();
-                return;
-            }
+                Radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility),
+                RenderingBias = RenderingBias.Performance,
+            };
+            StartCaptureBackdrop();
+            return;
         }
 
-        _nativeBlur?.Dispose();
-        _nativeBlur = null;
-
-        // If Windows refuses native blur, fall back to *working transparency*.
-        // Do not make an unsupported backdrop turn into a black or solid bar.
-        if (wantsBlur && _layeredForBackdrop)
-            tint = Color.FromArgb((byte)Math.Min((int)tint.A, 160),
-                tint.R, tint.G, tint.B);
-
+        StopCaptureBackdrop();
+        BlurColourOverlay.Visibility = Visibility.Collapsed;
         var surface = new SolidColorBrush(tint);
         surface.Freeze();
         Background = _layeredForBackdrop ? Brushes.Transparent : surface;
         OuterGrid.Background = surface;
     }
 
+    private void StartCaptureBackdrop()
+    {
+        if (_blurSessionRunning)
+        {
+            // Crucial: changing tint/radius/theme must NOT clear a successful
+            // screenshot or recreate the composition session. It can, however,
+            // prompt a stalled session to retry when the user changes settings.
+            if (_blurCaptureTimer?.IsEnabled != true) _blurCaptureTimer?.Start();
+            QueueBackdropSync();
+            return;
+        }
+
+        _blurSessionRunning = true;
+        _captureExcluded = false;
+        _blurRecovery.Reset();
+        _nextStaticRetryAtMs = 0;
+        _liveAffinityChecks = 0;
+        int generation = ++_blurGeneration;
+
+        // This timer stays alive whether Windows allows exclusion or not.
+        // The previous implementation stopped it after four bad frames and
+        // NEVER retried; blur could vanish until BBL was restarted.
+        _blurCaptureTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(350),
+        };
+        _blurCaptureTimer.Tick += (_, _) => MaintainCaptureBackdrop(generation);
+        _blurCaptureTimer.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background,
+            new Action(() => MaintainCaptureBackdrop(generation)));
+        PanelBackdropCapture.SetStatus("Preparing persistent desktop blur…");
+    }
+
+    private void StopCaptureBackdrop()
+    {
+        _blurGeneration++;
+        _blurSessionRunning = false;
+        _blurCaptureTimer?.Stop();
+        _blurCaptureTimer = null;
+        _blurSyncQueued = false;
+        if (_captureExcluded)
+            PanelBackdropCapture.RestoreWindow(_hwnd);
+        _captureExcluded = false;
+        _blurRecovery.Reset();
+        _nextStaticRetryAtMs = 0;
+        _liveAffinityChecks = 0;
+        BlurBackdropImage.Source = null;
+        BlurBackdropImage.Visibility = Visibility.Collapsed;
+        PanelBackdropCapture.SetStatus("Blur is off");
+    }
+
+    private void MaintainCaptureBackdrop(int generation)
+    {
+        if (generation != _blurGeneration || !_blurSessionRunning ||
+            !IsLoaded || !IsVisible || _hwnd == IntPtr.Zero)
+            return;
+
+        long now = Environment.TickCount64;
+
+        // Windows may silently drop WDA_EXCLUDEFROMCAPTURE on sleep/wake,
+        // monitor hot-plug or DWM reset while the same WPF HWND remains.
+        // Without this check, screen sampling can capture its OWN previous
+        // blur repeatedly, gradually replacing blur with a solid backdrop.
+        if (_captureExcluded && ++_liveAffinityChecks >= 10)
+        {
+            _liveAffinityChecks = 0;
+            if (!PanelBackdropCapture.IsExclusionActive(_hwnd))
+            {
+                _captureExcluded = false;
+                _blurRecovery.OnExclusionFailed(now);
+                PanelBackdropCapture.SetStatus(
+                    "Display capture changed; restoring persistent blur…");
+            }
+        }
+
+        if (!_captureExcluded && _blurRecovery.CanRetry(now))
+        {
+            // Reapply on every recovery attempt. Display affinity can stop
+            // working after an appbar move, a graphics reset or screen changes.
+            _captureExcluded = PanelBackdropCapture.TryExcludeWindow(_hwnd);
+            if (_captureExcluded)
+            {
+                _liveAffinityChecks = 0;
+                _blurRecovery.OnExclusionSucceeded();
+            }
+            else
+                _blurRecovery.OnExclusionFailed(now);
+        }
+
+        if (_captureExcluded)
+        {
+            CaptureLiveBackdrop(generation, now);
+            return;
+        }
+
+        // Not all WPF-layered windows can use WDA_EXCLUDEFROMCAPTURE.
+        // Take a one-time, unobstructed snapshot when we have no image, while
+        // periodically attempting to enter live mode. A good static picture
+        // remains displayed in the meantime, even across Appearance changes.
+        if (BlurBackdropImage.Source != null)
+        {
+            PanelBackdropCapture.SetStatus(
+                "Static desktop blur retained; retrying live capture…");
+        }
+        else if (!_staticCaptureInProgress && now >= _nextStaticRetryAtMs)
+        {
+            CaptureStaticBackdrop(generation);
+        }
+    }
+
+    private void CaptureLiveBackdrop(int generation, long nowMs)
+    {
+        if (generation != _blurGeneration || !_captureExcluded)
+            return;
+
+        var frame = PanelBackdropCapture.Capture(_hwnd);
+        if (frame != null)
+        {
+            // Never clear an earlier good bitmap before its replacement is
+            // ready. This avoids flicker during short compositor interruptions.
+            DrawCapturedBackdrop(frame);
+            _blurRecovery.OnLiveFrameSucceeded();
+            PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
+            return;
+        }
+
+        if (_blurRecovery.OnLiveFrameFailed(nowMs))
+        {
+            // Temporarily revert exclusion and keep the last valid captured
+            // bitmap. The always-on timer will retry live capture with
+            // exponential backoff rather than staying in a dead snapshot mode.
+            PanelBackdropCapture.RestoreWindow(_hwnd);
+            _captureExcluded = false;
+            if (BlurBackdropImage.Source == null &&
+                !_staticCaptureInProgress && nowMs >= _nextStaticRetryAtMs)
+                CaptureStaticBackdrop(generation);
+            else
+                PanelBackdropCapture.SetStatus(
+                    "Live capture interrupted; keeping last blur while retrying…");
+        }
+        else if (BlurBackdropImage.Source == null)
+            PanelBackdropCapture.SetStatus("Waiting for desktop capture…");
+    }
+
+    private async void CaptureStaticBackdrop(int generation)
+    {
+        if (_staticCaptureInProgress || generation != _blurGeneration) return;
+        _staticCaptureInProgress = true;
+        // Fallback requires one brief transparent frame. Throttle failures
+        // to at most one attempt each 30s to avoid repeated bar flashing.
+        _nextStaticRetryAtMs = Environment.TickCount64 + 30_000;
+        PanelBackdropCapture.SetStatus("Capturing fallback blur snapshot…");
+        double previousOpacity = Opacity;
+        try
+        {
+            // Keep work-area reservation and window handle intact. Only
+            // momentarily hide the visual surface for the screenshot.
+            Opacity = 0;
+            await Dispatcher.Yield(DispatcherPriority.Render);
+            await Task.Delay(30);
+            try { PanelBackdropCapture.DwmFlush(); } catch { }
+            if (generation != _blurGeneration || !_blurSessionRunning) return;
+            var frame = PanelBackdropCapture.Capture(_hwnd);
+            if (frame != null)
+            {
+                DrawCapturedBackdrop(frame);
+                PanelBackdropCapture.SetStatus(
+                    "Static desktop blur; retrying live capture automatically");
+            }
+            else if (BlurBackdropImage.Source == null)
+                PanelBackdropCapture.SetStatus(
+                    "Desktop capture unavailable; automatic recovery scheduled");
+        }
+        catch
+        {
+            if (BlurBackdropImage.Source == null)
+                PanelBackdropCapture.SetStatus(
+                    "Desktop capture unavailable; automatic recovery scheduled");
+        }
+        finally
+        {
+            Opacity = previousOpacity;
+            _staticCaptureInProgress = false;
+        }
+    }
+
+    private void DrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
+    {
+        // Captures use physical screen pixels; WPF layouts use DIPs. Correct
+        // both offset and dimensions for each monitor's actual DPI.
+        var source = PresentationSource.FromVisual(this);
+        var fromDevice = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+        Point topLeft = PointToScreen(new Point(0, 0));
+        BlurBackdropImage.Width = frame.Width * fromDevice.M11;
+        BlurBackdropImage.Height = frame.Height * fromDevice.M22;
+        // Canvas positions the padded bitmap relative to the physical bar
+        // origin. Grid negative margins could alter measure or clip the image,
+        // especially on tall thin LEFT/RIGHT placements.
+        Canvas.SetLeft(BlurBackdropImage,
+            (frame.Left - topLeft.X) * fromDevice.M11);
+        Canvas.SetTop(BlurBackdropImage,
+            (frame.Top - topLeft.Y) * fromDevice.M22);
+        BlurBackdropImage.Source = frame.Image;
+        BlurBackdropImage.Visibility = Visibility.Visible;
+    }
+
     private void QueueBackdropSync()
     {
-        if (_blurSyncQueued || _nativeBlur == null) return;
+        if (!_blurSessionRunning || _blurSyncQueued) return;
         _blurSyncQueued = true;
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
-            new Action(() =>
-            {
-                _blurSyncQueued = false;
-                _nativeBlur?.SyncPosition();
-            }));
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _blurSyncQueued = false;
+            MaintainCaptureBackdrop(_blurGeneration);
+        }));
     }
 
     private IntPtr BackdropWindowProc(IntPtr hwnd, int message,
                                       IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // ManagedShell repositions its AppBar in physical pixels; the native
-        // background must track those moves even when WPF's logical geometry
-        // does not appear to change (DPI, hot-plug, taskbar reservations).
         if (message is 0x0047 or 0x0005 or 0x0018 or 0x02E0)
             QueueBackdropSync();
         return IntPtr.Zero;
@@ -489,7 +693,8 @@ public partial class PanelWindow : AppBarWindow
         };
         if (ctrl == null) return;
 
-        bool isGrow = item is IGrowToFillItem { GrowToFill: true } && !_growUsed;
+        bool isGrow = item is IGrowToFillItem { GrowToFill: true } &&
+            item is not SeparatorItem { LockPosition: true } && !_growUsed;
         if (isGrow) _growUsed = true;
 
         // The panel fills each item's allotted rect; controls stretch into it.
@@ -498,10 +703,43 @@ public partial class PanelWindow : AppBarWindow
 
         BarItemsPanel.SetGrow(ctrl, isGrow);
         BarItemsPanel.SetShrinkable(ctrl, item.Shrinkable);
+        if (item is SeparatorItem separator && separator.LockPosition &&
+            double.IsFinite(separator.LockedPositionPx) &&
+            separator.LockedPositionPx >= 0)
+            BarItemsPanel.SetLockedPosition(ctrl, separator.LockedPositionPx);
         BarItemsPanel.SetDock(ctrl, item is StartButtonItem dockedStart
             ? dockedStart.DockMode : StartButtonDock.Flow);
         SetItem(ctrl, item);   // so a right-click in this area can offer "Configure <type>"
         ItemsHost.Children.Add(ctrl);
+    }
+
+    /// <summary>Read a separator's currently arranged slot in local
+    /// coordinates, to anchor it before editing rebuilds the controls.</summary>
+    public bool TryGetSeparatorPosition(SeparatorItem item, out double offset)
+    {
+        offset = 0;
+        ItemsHost.UpdateLayout();
+        foreach (UIElement child in ItemsHost.Children)
+        {
+            if (!ReferenceEquals(GetItem(child), item) ||
+                child is not SeparatorControl control || !control.IsLoaded)
+                continue;
+            var local = VisualTreeHelper.GetOffset(control);
+            bool vertical = ItemsHost.ItemOrientation == Orientation.Vertical;
+            offset = vertical ? local.Y : local.X;
+            // Grow-to-fill separators draw their line in the middle of their
+            // slot. Capture the actual visible line when changing to a fixed
+            // separator rather than snapping it back to the slot's near edge.
+            if (item.GrowToFill)
+            {
+                double existing = vertical ? control.ActualHeight : control.ActualWidth;
+                double fixedSize = 2 * item.Margin + (item.Visible ? 1 : 0);
+                offset += Math.Max(0, (existing - fixedSize) / 2);
+            }
+            offset = Math.Max(0, offset);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

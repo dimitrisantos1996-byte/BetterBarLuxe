@@ -39,6 +39,9 @@ public static class AppPrefs
     /// <summary>How visible the Windows blur appears through its theme-colour
     /// overlay. Does not change Windows' fixed blur kernel radius.</summary>
     public static int TaskbarBlurVisibility { get; set; } = 75;
+    /// <summary>How much of the selected theme's Accent colour covers the
+    /// captured backdrop, independently of the Gaussian blur radius.</summary>
+    public static int TaskbarBlurTint { get; set; } = 60;
 
     /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
     /// Default off; existing users retain every application's original icon.</summary>
@@ -70,6 +73,7 @@ public static class AppPrefs
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
+        public int TaskbarBlurTint { get; set; } = 60;
         public bool IconTintEnabled { get; set; } = false;
         public string IconTintColour { get; set; } = "#A78BFA";
         public int IconTintStrength { get; set; } = 85;
@@ -97,6 +101,7 @@ public static class AppPrefs
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
+                TaskbarBlurTint = Math.Clamp(model.TaskbarBlurTint, 0, 100);
                 IconTintEnabled = model.IconTintEnabled;
                 IconTintColour = model.IconTintColour ?? "#A78BFA";
                 IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
@@ -123,7 +128,11 @@ public static class AppPrefs
             Directory.CreateDirectory(Dir);
             // Legacy global search fields are intentionally not written back — search
             // config now lives on each StartButtonItem (persisted via SettingsService).
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(
+            // Write a complete replacement first, then atomically rename it.
+            // An interrupted write during rapid Appearance slider changes must
+            // not leave a truncated app.json that resets Blur/Opacity on restart.
+            string tempPath = FilePath + ".tmp";
+            string serialized = JsonSerializer.Serialize(
                 new Model
                 {
                     Theme             = Theme,
@@ -132,13 +141,20 @@ public static class AppPrefs
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
+                    TaskbarBlurTint = Math.Clamp(TaskbarBlurTint, 0, 100),
                     IconTintEnabled = IconTintEnabled,
                     IconTintColour = IconTintColour,
                     IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),
                     IconTintMode = IconTintMode,
                     SearchWeights     = SearchWeights,
-                }, Opts));
+                }, Opts);
+            File.WriteAllText(tempPath, serialized);
+            File.Move(tempPath, FilePath, overwrite: true);
         }
-        catch { }
+        catch
+        {
+            // Keep the last valid app.json if a write is interrupted or the
+            // settings directory is temporarily unavailable. Next save retries.
+        }
     }
 }

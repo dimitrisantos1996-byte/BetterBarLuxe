@@ -21,7 +21,10 @@ public static class TaskbarService
     /// this. Created on first access; window tracking only starts in
     /// <see cref="EnsureInitialized"/>.
     /// </summary>
-    public static TasksService TasksService => _tasksService ??= new TasksService(IconSize.Small);
+    // Request native LARGE icons (typically 32px), not the 16px SMALL task-
+    // switcher bitmaps. TaskButtonsControl upgrades Win32 exe icons further
+    // via ShellIconService while preserving any window-specific artwork.
+    public static TasksService TasksService => _tasksService ??= new TasksService(IconSize.Large);
 
     /// <summary>
     /// Live, change-notifying view of running windows (ApplicationWindow items).

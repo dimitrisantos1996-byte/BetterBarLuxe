@@ -4,9 +4,9 @@ using System.Windows.Media;
 namespace BetterBarApp.Services;
 
 /// <summary>
-/// Taskbar alpha and the theme's colour remain normal WPF properties. Actual
-/// background blur is rendered by a separate native PanelBlurUnderlay, avoiding
-/// the opaque-black client area caused by mixing a DWM glass frame into WPF.
+/// Background tint and real Gaussian blur strength. BBL now captures the
+/// unobstructed desktop surface and draws it through WPF's BlurEffect, instead
+/// of relying on a native DWM accent that rendered solid/black on Windows 11.
 /// </summary>
 public static class PanelBackdropService
 {
@@ -27,22 +27,38 @@ public static class PanelBackdropService
             colour.R, colour.G, colour.B);
     }
 
-    // The real blur has a fixed Windows-controlled radius. The user slider
-    // controls how strongly the tint covers or reveals that background blur.
-    public static Color BlurOverlay(Color background, int visibility)
+    /// <summary>Blur strength 0–100 maps to an actual WPF Gaussian
+    /// radius (0–30 DIP), not to transparency over a native black window.</summary>
+    public static double BlurRadius(int strength) =>
+        Math.Clamp(strength, 0, 100) * 0.30;
+
+    /// <summary>Blend the user's theme Accent *over* the blurred screenshot.
+    /// The tint slider controls the overlay opacity independently from the
+    /// Gaussian blur-radius slider; taskbar opacity remains its master alpha.
+    /// In particular, a 100% tint does not alter the blur kernel radius.</summary>
+    public static Color BlurTint(Color accent, int tintPercent, int panelOpacity)
     {
-        double strength = Math.Clamp(visibility, 0, 100) / 100.0;
-        double fraction = 0.85 - 0.77 * strength; // 85% tint down to 8%
-        byte opacity = (byte)Math.Clamp(
-            (int)Math.Round(background.A * fraction), 0, 255);
-        return Color.FromArgb(opacity, background.R, background.G, background.B);
+        double fraction = Math.Clamp(tintPercent, 0, 100) / 100.0
+                        * Math.Clamp(panelOpacity, 0, 100) / 100.0;
+        int alpha = (int)Math.Round(accent.A * fraction, MidpointRounding.AwayFromZero);
+        return Color.FromArgb((byte)Math.Clamp(alpha, 0, 255),
+            accent.R, accent.G, accent.B);
     }
 
-    public static bool WantsBlur(bool autoHide) =>
-        !autoHide && AppPrefs.TaskbarBlur;
+    public static Color AccentColour()
+    {
+        var brush = Application.Current?.TryFindResource("Accent") as SolidColorBrush;
+        return brush?.Color ?? ThemeColour();
+    }
 
-    // The WPF layer is always transparent when a separate native blur HWND is
-    // underneath it. Otherwise use a layered surface only if alpha is needed.
+    // The background is rendered *inside the existing layered WPF bar*, so
+    // unlike DWM Acrylic it works in auto-hide mode too. Horizontal/vertical
+    // and normal/auto-hidden panels all use exactly the same capture pipeline.
+    public static bool ShouldUseBlur(bool enabled, bool autoHide) => enabled;
+
+    public static bool WantsBlur(bool autoHide) =>
+        ShouldUseBlur(AppPrefs.TaskbarBlur, autoHide);
+
     public static bool NeedsLayered(bool autoHide) =>
         autoHide || WantsBlur(autoHide) || EffectiveColour().A < 255;
 }
