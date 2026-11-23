@@ -49,6 +49,11 @@ public static class ThemeService
 
     public static ThemeInfo Current { get; private set; } = _themes[0];
 
+    /// <summary>Raised on the UI thread after a palette swap or live picker change.
+    /// Dynamic brushes update themselves; custom-drawn audio meters and accent
+    /// underlines must re-evaluate their cached brushes explicitly.</summary>
+    public static event Action? PaletteChanged;
+
     private static ThemeInfo DefaultTheme => _themes[0];   // Dark — the canonical full key set
 
     // ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -92,6 +97,8 @@ public static class ThemeService
         Current = info;
         AppPrefs.Theme = info.Name;
         AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
+        PaletteChanged?.Invoke();
     }
 
     // The active theme dictionary is the one carrying the ThemeName marker.
@@ -130,6 +137,8 @@ public static class ThemeService
     {
         var active = ActiveDictionary();
         if (active != null) active[key] = ToResource(kind, value);
+        if (key == "PanelBackground") PanelManager.RefreshBackdrops();
+        PaletteChanged?.Invoke();
     }
 
     // ── Reading values ──────────────────────────────────────────────────────────

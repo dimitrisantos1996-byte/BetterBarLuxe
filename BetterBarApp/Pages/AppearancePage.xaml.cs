@@ -16,6 +16,8 @@ public partial class AppearancePage : Page
         PageScrolling.Attach(PageScroll, GetType().Name);
         ThemeSelector.ItemsSource  = ThemeService.Available.Select(t => t.Name).ToList();
         ThemeSelector.SelectedItem = ThemeService.Current.Name;
+        TaskbarOpacityBox.Value = AppPrefs.TaskbarOpacity;
+        TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
         _loaded = true;
     }
 
@@ -24,6 +26,19 @@ public partial class AppearancePage : Page
         if (!_loaded) return;
         if (ThemeSelector.SelectedItem is string name && name != ThemeService.Current.Name)
             ThemeService.Apply(name);
+    }
+
+    private void Backdrop_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        int opacity = TaskbarOpacityBox.Value;
+        bool blur = TaskbarBlurBox.IsChecked == true;
+        if (AppPrefs.TaskbarOpacity == opacity && AppPrefs.TaskbarBlur == blur)
+            return;
+        AppPrefs.TaskbarOpacity = opacity;
+        AppPrefs.TaskbarBlur = blur;
+        AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
     }
 
     private void OpenEditor_Click(object sender, RoutedEventArgs e) =>

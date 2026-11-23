@@ -28,6 +28,14 @@ public static class AppPrefs
     /// Off by default so Windows and Start11 retain keyboard handling.</summary>
     public static bool CaptureWindowsKey { get; set; } = false;
 
+    /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
+    /// colours so a theme can be recoloured without losing the user's translucency.</summary>
+    public static int TaskbarOpacity { get; set; } = 100;
+
+    /// <summary>Ask DWM for the Windows 11 acrylic backdrop on normal bars.
+    /// Auto-hide bars use layered transparency instead of native acrylic.</summary>
+    public static bool TaskbarBlur { get; set; } = false;
+
     // ── Legacy global search config (pre per-button search) ──────────────────────
     // Search config now lives on each StartButtonItem. These fields are still loaded
     // from app.json so the one-time migration in App startup can copy old global
@@ -48,6 +56,8 @@ public static class AppPrefs
         public string Theme { get; set; } = "Dark";
         public bool HideNativeTaskbar { get; set; } = false;
         public bool CaptureWindowsKey { get; set; } = false;
+        public int TaskbarOpacity { get; set; } = 100;
+        public bool TaskbarBlur { get; set; } = false;
         // Legacy global search fields — read for migration, written as null going forward.
         public List<SearchLocation>? SearchLocations { get; set; }
         public bool FrecencyApps        { get; set; }
@@ -68,6 +78,8 @@ public static class AppPrefs
                 Theme = model.Theme;
                 HideNativeTaskbar = model.HideNativeTaskbar;
                 CaptureWindowsKey = model.CaptureWindowsKey;
+                TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
+                TaskbarBlur = model.TaskbarBlur;
                 LegacySearchLocations    = model.SearchLocations ?? new();
                 LegacyFrecencyApps        = model.FrecencyApps;
                 LegacyFrecencySettings    = model.FrecencySettings;
@@ -95,6 +107,8 @@ public static class AppPrefs
                     Theme             = Theme,
                     HideNativeTaskbar = HideNativeTaskbar,
                     CaptureWindowsKey = CaptureWindowsKey,
+                    TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
+                    TaskbarBlur = TaskbarBlur,
                     SearchWeights     = SearchWeights,
                 }, Opts));
         }
