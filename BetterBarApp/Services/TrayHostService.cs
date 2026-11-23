@@ -37,6 +37,13 @@ public static class TrayHostService
     private static volatile bool _dirty;
     private static readonly HashSet<NotifyIcon> _hooked = [];
 
+    // A non-frozen ManagedShell icon must be cloned before crossing STA
+    // threads. Keep the frozen copy stable across unrelated mouse/title
+    // notifications, or every Publish() would allocate a new ImageSource and
+    // force all taskbar buttons to repaint on hover.
+    private sealed record FrozenIcon(ImageSource? Original, ImageSource? Snapshot);
+    private static readonly Dictionary<NotifyIcon, FrozenIcon> _frozenIcons = [];
+
     // These choices are BBL-only. We do not write Explorer's undocumented tray
     // registry values, which would be fragile and could interfere with Start11.
     private static readonly string PinsFile = Path.Combine(
@@ -155,6 +162,7 @@ public static class TrayHostService
         {
             ni.PropertyChanged -= OnIconPropertyChanged;
             _hooked.Remove(ni);
+            _frozenIcons.Remove(ni);
         }
         foreach (var ni in current)
             if (_hooked.Add(ni)) ni.PropertyChanged += OnIconPropertyChanged;
@@ -162,9 +170,36 @@ public static class TrayHostService
 
     private static void OnIconPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(NotifyIcon.Icon) && sender is NotifyIcon icon)
+            _frozenIcons.Remove(icon); // allow a same-reference mutable icon update
         if (e.PropertyName is nameof(NotifyIcon.Icon) or nameof(NotifyIcon.Title)
             or nameof(NotifyIcon.IsHidden) or nameof(NotifyIcon.IsPinned))
             _dirty = true;
+    }
+
+    private static ImageSource? FrozenFor(NotifyIcon icon)
+    {
+        ImageSource? original = icon.Icon;
+        if (_frozenIcons.TryGetValue(icon, out var cached)
+            && ReferenceEquals(cached.Original, original))
+            return cached.Snapshot;
+
+        ImageSource? frozen = original;
+        try
+        {
+            if (frozen != null && !frozen.IsFrozen)
+            {
+                if (frozen.CanFreeze)
+                {
+                    frozen = (ImageSource)frozen.Clone();
+                    frozen.Freeze();
+                }
+                else frozen = null;
+            }
+        }
+        catch { frozen = null; }
+        _frozenIcons[icon] = new FrozenIcon(original, frozen);
+        return frozen;
     }
 
     // Build a render-safe snapshot of the currently-visible icons and publish it.
@@ -175,12 +210,7 @@ public static class TrayHostService
             foreach (var o in _area.TrayIcons)
                 if (o is NotifyIcon ni && !ni.IsHidden)
                 {
-                    ImageSource? icon = ni.Icon;
-                    if (icon != null && !icon.IsFrozen)         // freeze a copy so the UI thread can draw it
-                    {
-                        if (icon.CanFreeze) { icon = (ImageSource)icon.Clone(); icon.Freeze(); }
-                        else icon = null;
-                    }
+                    ImageSource? icon = FrozenFor(ni);
                     list.Add(new TrayIconSnapshot(ni, icon, ni.Title ?? "",
                         ni.GUID.ToString(), ni.Identifier, ni.IsPinned, ni.PinOrder));
                 }
@@ -223,5 +253,7 @@ public static class TrayHostService
         _thread = null;
         _dispatcher = null;
         _area = null;
+        _frozenIcons.Clear();
+        _hooked.Clear();
     }
 }
