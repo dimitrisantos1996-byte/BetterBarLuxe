@@ -30,6 +30,7 @@ public partial class PanelWindow : AppBarWindow
     private bool _staticCaptureInProgress;
     private long _nextStaticRetryAtMs;
     private bool _blurSyncQueued;
+    private int _liveAffinityChecks;
     private int _blurGeneration;
     private readonly bool _layeredForBackdrop;
 
@@ -132,6 +133,7 @@ public partial class PanelWindow : AppBarWindow
         _captureExcluded = false;
         _blurRecovery.Reset();
         _nextStaticRetryAtMs = 0;
+        _liveAffinityChecks = 0;
         int generation = ++_blurGeneration;
 
         // This timer stays alive whether Windows allows exclusion or not.
@@ -160,6 +162,7 @@ public partial class PanelWindow : AppBarWindow
         _captureExcluded = false;
         _blurRecovery.Reset();
         _nextStaticRetryAtMs = 0;
+        _liveAffinityChecks = 0;
         BlurBackdropImage.Source = null;
         BlurBackdropImage.Visibility = Visibility.Collapsed;
         PanelBackdropCapture.SetStatus("Blur is off");
@@ -173,13 +176,32 @@ public partial class PanelWindow : AppBarWindow
 
         long now = Environment.TickCount64;
 
+        // Windows may silently drop WDA_EXCLUDEFROMCAPTURE on sleep/wake,
+        // monitor hot-plug or DWM reset while the same WPF HWND remains.
+        // Without this check, screen sampling can capture its OWN previous
+        // blur repeatedly, gradually replacing blur with a solid backdrop.
+        if (_captureExcluded && ++_liveAffinityChecks >= 10)
+        {
+            _liveAffinityChecks = 0;
+            if (!PanelBackdropCapture.IsExclusionActive(_hwnd))
+            {
+                _captureExcluded = false;
+                _blurRecovery.OnExclusionFailed(now);
+                PanelBackdropCapture.SetStatus(
+                    "Display capture changed; restoring persistent blur…");
+            }
+        }
+
         if (!_captureExcluded && _blurRecovery.CanRetry(now))
         {
             // Reapply on every recovery attempt. Display affinity can stop
             // working after an appbar move, a graphics reset or screen changes.
             _captureExcluded = PanelBackdropCapture.TryExcludeWindow(_hwnd);
             if (_captureExcluded)
+            {
+                _liveAffinityChecks = 0;
                 _blurRecovery.OnExclusionSucceeded();
+            }
             else
                 _blurRecovery.OnExclusionFailed(now);
         }

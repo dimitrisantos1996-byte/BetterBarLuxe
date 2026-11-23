@@ -45,6 +45,21 @@ public static class PanelBackdropCapture
         catch (DllNotFoundException) { return false; }
     }
 
+    /// <summary>Display affinity can be reset by a graphics-compositor or
+    /// display-mode transition while the HWND itself survives. Check it
+    /// periodically so a live bar never captures its own previous frame.</summary>
+    public static bool IsExclusionActive(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        try
+        {
+            return GetWindowDisplayAffinity(hwnd, out uint affinity) &&
+                affinity == 0x00000011;
+        }
+        catch (EntryPointNotFoundException) { return false; }
+        catch (DllNotFoundException) { return false; }
+    }
+
     public static void RestoreWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return;
