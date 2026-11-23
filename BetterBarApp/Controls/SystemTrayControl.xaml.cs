@@ -154,7 +154,7 @@ public partial class SystemTrayControl : UserControl
         {
             var btn = i == pinned.Count
                 ? BuildOverflowButton(cellSize, hidden.Count)
-                : BuildIconButton(pinned[i], cellSize, iconSize, draggable: true);
+                : BuildIconButton(pinned[i], cellSize, iconSize, draggable: true, onBar: true);
             int row = i / numCols;
             int col = i % numCols;
             Canvas.SetLeft(btn, col * cellSize);
@@ -186,7 +186,8 @@ public partial class SystemTrayControl : UserControl
             return;
         }
         foreach (var snap in icons)
-            grid.Children.Add(BuildIconButton(snap, OverflowCell, OverflowIcon, draggable: true));
+            grid.Children.Add(BuildIconButton(snap, OverflowCell, OverflowIcon,
+                draggable: true, onBar: false));
     }
 
     private Button BuildOverflowButton(double cellSize, int hiddenCount)
@@ -268,7 +269,7 @@ public partial class SystemTrayControl : UserControl
     }
 
     private Button BuildIconButton(TrayIconSnapshot snapshot, double cellSize,
-                                   double iconSize, bool draggable)
+                                   double iconSize, bool draggable, bool onBar)
     {
         var iconImage = new Image
         {
@@ -289,7 +290,7 @@ public partial class SystemTrayControl : UserControl
         if (TryFindResource("BarIconButton") is Style style) button.Style = style;
 
         var owner = snapshot.Source;
-        bool isBarIcon = ReferenceEquals(IconPanel, null) == false && cellSize != OverflowCell;
+        // Explicit source identity: taskbar cells may happen to be 32px too.
         int doubleClickMs = System.Windows.Forms.SystemInformation.DoubleClickTime;
 
         button.MouseEnter += (_, _) =>
@@ -343,7 +344,7 @@ public partial class SystemTrayControl : UserControl
                     SystemParameters.MinimumVerticalDragDistance)
                 return;
             e.Handled = true;
-            StartIconDrag(button, snapshot.Identifier, isBarIcon);
+            StartIconDrag(button, snapshot.Identifier, onBar);
         };
 
         button.PreviewMouseUp += (_, e) =>
