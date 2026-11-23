@@ -23,6 +23,23 @@
         <ScrollViewer x:Name="PageScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel>
 
+                <!-- ── Start menu provider (per button, independently configurable) ── -->
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Start menu" FontWeight="SemiBold"/>
+                            <TextBlock Text="Open Start11/Windows with this button, or use BBL's built-in menu."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ComboBox x:Name="MenuModeBox" SelectionChanged="MenuMode_Changed" MinWidth="280">
+                        <ComboBoxItem Content="Windows / Start11 (Windows key)"/>
+                        <ComboBoxItem Content="Windows / Start11 (Ctrl + Esc fallback)"/>
+                        <ComboBoxItem Content="BBL built-in Start menu"/>
+                    </ComboBox>
+                </ui:CardControl>
+
                 <!-- ── General ── -->
                 <TextBlock Text="General" FontWeight="SemiBold" Margin="2,0,0,6"/>
                 <ui:CardControl Icon="{ui:SymbolIcon Folder24}" Margin="0,0,0,8">

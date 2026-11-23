@@ -59,10 +59,9 @@ namespace BetterBarApp
                 .OfType<StartButtonItem>()
                 .Any();
 
-            // Take over the Windows key to open our Start Button (leftmost on the highest-priority
-            // monitor — see PanelManager.FindPrimaryStartButton) when one exists.
-            if (hasStartButton && AppPrefs.CaptureWindowsKey)
-                WinKeyHook.Install(() => PanelManager.FindPrimaryStartButton()?.ToggleMenu());
+            // BBL deliberately does not install a global keyboard hook. This leaves
+            // the physical Windows key and all Win+ shortcuts to Start11 / Explorer.
+            // BBL Start buttons explicitly request the native Start menu on click.
 
             // The config screen no longer opens on startup. With nothing else configured there'd be
             // no way in, so show it only on a truly empty (first-run) profile.

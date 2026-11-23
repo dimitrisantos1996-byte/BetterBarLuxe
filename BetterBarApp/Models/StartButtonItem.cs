@@ -11,6 +11,11 @@ public partial class StartButtonItem : BarItem
         DisplayName = "Start Button";
     }
 
+    /// <summary>Whether this button opens Start11/Windows or the built-in BBL menu.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Description))]
+    private StartMenuMode _menuMode = StartMenuMode.WindowsKey;
+
     // Stable identity for this start button, used to key its private search index /
     // recency store. Survives edits; a definition shared across monitors reuses it.
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -112,7 +117,7 @@ public partial class StartButtonItem : BarItem
         get
         {
             var src = string.IsNullOrWhiteSpace(SourceDirectory) ? "(no folder)" : SourceDirectory;
-            return $"{src}  ·  {Margin}px button  ·  {IconSize}px icons";
+            return $"{MenuMode}  ·  {src}  ·  {Margin}px button";
         }
     }
 }

@@ -40,6 +40,7 @@ public partial class StartButtonPage : Page
 
             // A new start button has no folder yet; allocate it now so the box shows a real path.
             if (QuickLaunchFolders.Ensure(_item)) SettingsService.Save();
+            MenuModeBox.SelectedIndex = (int)_item.MenuMode;
             DirectoryBox.Text   = _item.SourceDirectory;
             MarginBox.Value = _item.Margin;
             IconSizeBox.Value = _item.IconSize;
@@ -98,6 +99,13 @@ public partial class StartButtonPage : Page
         if (_def != null) PanelManager.RefreshDefinition(_def);
         // Keep an open preview in sync with config edits (icon size, margins, min height, folder…).
         if (_previewMenu is { IsLoaded: true }) _previewMenu.Refresh();
+    }
+
+    private void MenuMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _item == null || MenuModeBox.SelectedIndex < 0) return;
+        _item.MenuMode = (StartMenuMode)MenuModeBox.SelectedIndex;
+        RefreshPanels();
     }
 
     // ── Basics + search max/fade (no engine impact) ──

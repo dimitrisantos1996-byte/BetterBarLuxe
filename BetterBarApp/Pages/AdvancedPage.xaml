@@ -43,13 +43,12 @@
         <ui:CardControl Grid.Row="3" Margin="0,0,0,8">
             <ui:CardControl.Header>
                 <StackPanel>
-                    <TextBlock Text="Capture Windows key for BBL Start" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Windows key controlled by Windows / Start11" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Off by default: allow Windows or Start11 to handle the Windows key. Turn on to open BBL's own Start menu instead."/>
+                               Text="BBL no longer intercepts keyboard shortcuts. Configure each Start button to open Windows/Start11 or the BBL built-in menu in its item settings."/>
                 </StackPanel>
             </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="CaptureWindowsKeyToggle" Click="CaptureWindowsKey_Toggled"/>
         </ui:CardControl>
 
         <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSwap24}">
