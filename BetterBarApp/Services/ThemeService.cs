@@ -27,7 +27,7 @@ public static class ThemeService
     }
 
     private static readonly string ThemesDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBar", "Themes");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBarLuxe", "Themes");
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 

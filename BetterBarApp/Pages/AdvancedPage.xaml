@@ -10,6 +10,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="Advanced"
@@ -39,7 +40,19 @@
             <ui:ToggleSwitch x:Name="HideTaskbarToggle" Click="HideTaskbar_Toggled"/>
         </ui:CardControl>
 
-        <ui:CardControl Grid.Row="3" Icon="{ui:SymbolIcon ArrowSwap24}">
+        <ui:CardControl Grid.Row="3" Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Capture Windows key for BBL Start" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
+                               Text="Off by default: allow Windows or Start11 to handle the Windows key. Turn on to open BBL's own Start menu instead."/>
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="CaptureWindowsKeyToggle" Click="CaptureWindowsKey_Toggled"/>
+        </ui:CardControl>
+
+        <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSwap24}">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Import / export configuration" FontWeight="SemiBold" FontSize="14"/>
@@ -54,7 +67,7 @@
             </StackPanel>
         </ui:CardControl>
 
-        <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSync24}" Margin="0,8,0,0">
+        <ui:CardControl Grid.Row="5" Icon="{ui:SymbolIcon ArrowSync24}" Margin="0,8,0,0">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Updates" FontWeight="SemiBold" FontSize="14"/>

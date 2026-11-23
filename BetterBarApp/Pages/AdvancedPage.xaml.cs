@@ -12,6 +12,7 @@ public partial class AdvancedPage : Page
         InitializeComponent();
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
+        CaptureWindowsKeyToggle.IsChecked = AppPrefs.CaptureWindowsKey;
         InitUpdateCard();
     }
 
@@ -83,6 +84,17 @@ public partial class AdvancedPage : Page
         // Apply immediately.
         if (hide) TaskbarHider.HideAll();
         else      TaskbarHider.ShowAll();
+    }
+
+    private void CaptureWindowsKey_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.CaptureWindowsKey = CaptureWindowsKeyToggle.IsChecked == true;
+        AppPrefs.Save();
+
+        // Reconfigure immediately; never swallow the Windows key without an active BBL Start button.
+        WinKeyHook.Uninstall();
+        if (AppPrefs.CaptureWindowsKey && PanelManager.FindPrimaryStartButton() != null)
+            WinKeyHook.Install(() => PanelManager.FindPrimaryStartButton()?.ToggleMenu());
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

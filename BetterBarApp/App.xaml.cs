@@ -61,7 +61,7 @@ namespace BetterBarApp
 
             // Take over the Windows key to open our Start Button (leftmost on the highest-priority
             // monitor — see PanelManager.FindPrimaryStartButton) when one exists.
-            if (hasStartButton)
+            if (hasStartButton && AppPrefs.CaptureWindowsKey)
                 WinKeyHook.Install(() => PanelManager.FindPrimaryStartButton()?.ToggleMenu());
 
             // The config screen no longer opens on startup. With nothing else configured there'd be

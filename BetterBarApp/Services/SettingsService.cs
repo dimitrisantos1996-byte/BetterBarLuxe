@@ -8,7 +8,7 @@ namespace BetterBarApp.Services;
 public static class SettingsService
 {
     private static readonly string Dir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBar");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBarLuxe");
 
     private static readonly string FilePath = Path.Combine(Dir, "settings.json");
 

@@ -1,0 +1,27 @@
+name: BBL Windows build and tests
+on:
+  push:
+    branches:
+      - main
+      - 'bbl/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: [self-hosted, Windows, bblbuild]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install .NET 8 SDK if missing
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore
+        run: dotnet restore BetterBar.sln
+      - name: Build (Release)
+        run: dotnet build BetterBar.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test BetterBarApp.Tests/BetterBarApp.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=bbl-test-results.trx"

@@ -12,7 +12,7 @@ namespace BetterBarApp.Services;
 public static class AppPrefs
 {
     private static readonly string Dir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBar");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BetterBarLuxe");
 
     private static readonly string FilePath = Path.Combine(Dir, "app.json");
 
@@ -21,8 +21,12 @@ public static class AppPrefs
     /// <summary>Name of the active theme; matches a <see cref="ThemeService.ThemeInfo.Name"/>.</summary>
     public static string Theme { get; set; } = "Dark";
 
-    /// <summary>Hide the Explorer taskbar(s) while BetterBar runs (restored on exit). Default true.</summary>
-    public static bool HideNativeTaskbar { get; set; } = true;
+    /// <summary>Hide native Explorer taskbars. Opt-in by default for safer Start11 coexistence.</summary>
+    public static bool HideNativeTaskbar { get; set; } = false;
+
+    /// <summary>Intercept a solo Windows-key press for the built-in Start menu.
+    /// Off by default so Windows and Start11 retain keyboard handling.</summary>
+    public static bool CaptureWindowsKey { get; set; } = false;
 
     // ── Legacy global search config (pre per-button search) ──────────────────────
     // Search config now lives on each StartButtonItem. These fields are still loaded
@@ -42,7 +46,8 @@ public static class AppPrefs
     private class Model
     {
         public string Theme { get; set; } = "Dark";
-        public bool HideNativeTaskbar { get; set; } = true;
+        public bool HideNativeTaskbar { get; set; } = false;
+        public bool CaptureWindowsKey { get; set; } = false;
         // Legacy global search fields — read for migration, written as null going forward.
         public List<SearchLocation>? SearchLocations { get; set; }
         public bool FrecencyApps        { get; set; }
@@ -62,6 +67,7 @@ public static class AppPrefs
             {
                 Theme = model.Theme;
                 HideNativeTaskbar = model.HideNativeTaskbar;
+                CaptureWindowsKey = model.CaptureWindowsKey;
                 LegacySearchLocations    = model.SearchLocations ?? new();
                 LegacyFrecencyApps        = model.FrecencyApps;
                 LegacyFrecencySettings    = model.FrecencySettings;
@@ -88,6 +94,7 @@ public static class AppPrefs
                 {
                     Theme             = Theme,
                     HideNativeTaskbar = HideNativeTaskbar,
+                    CaptureWindowsKey = CaptureWindowsKey,
                     SearchWeights     = SearchWeights,
                 }, Opts));
         }
