@@ -57,6 +57,7 @@ public partial class SystemTrayControl : UserControl
         TrayHostService.Ensure();
         TrayHostService.SnapshotChanged += OnSnapshotChanged;
         ThemeService.PaletteChanged += OnPaletteChanged;
+        IconTintService.SettingsChanged += OnIconTintChanged;
         Rebuild();
     }
 
@@ -65,11 +66,24 @@ public partial class SystemTrayControl : UserControl
         SizeChanged -= OnSizeChanged;
         TrayHostService.SnapshotChanged -= OnSnapshotChanged;
         ThemeService.PaletteChanged -= OnPaletteChanged;
+        IconTintService.SettingsChanged -= OnIconTintChanged;
         OverflowPopup.IsOpen = false;
         OverflowPopup.StaysOpen = false;
         _dragInProgress = false;
         _dragOrigin = null;
         _dragStart = null;
+    }
+
+    private void OnIconTintChanged()
+    {
+        // Refresh the ORIGINAL sources rather than recolouring already-tinted
+        // images. Both overflow grids and pinned bar buttons update immediately.
+        foreach (var button in IconPanel.Children.OfType<Button>())
+            if (button.Content is Image image) IconTintService.Refresh(image);
+        foreach (var button in PinnedGrid.Children.OfType<Button>())
+            if (button.Content is Image image) IconTintService.Refresh(image);
+        foreach (var button in HiddenGrid.Children.OfType<Button>())
+            if (button.Content is Image image) IconTintService.Refresh(image);
     }
 
     private void OnPaletteChanged()
@@ -277,11 +291,11 @@ public partial class SystemTrayControl : UserControl
         var iconImage = new Image
         {
             Width = iconSize, Height = iconSize,
-            Source = snapshot.Icon,
             Stretch = Stretch.Uniform,
             SnapsToDevicePixels = true,
             IsHitTestVisible = false,
         };
+        IconTintService.SetOriginal(iconImage, snapshot.Icon);
         var button = new Button
         {
             Width = cellSize, Height = cellSize,

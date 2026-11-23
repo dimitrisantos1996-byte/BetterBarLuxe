@@ -101,10 +101,17 @@ public partial class TaskButtonsControl : UserControl
             incc.CollectionChanged += OnWindowsChanged;
         SizeChanged += OnSizeChanged;
         ThemeService.PaletteChanged += OnPaletteChanged;
+        IconTintService.SettingsChanged += OnIconTintChanged;
         SyncMonitorHooks();
         Sync();
         _monitorRecheck.Tick += OnMonitorRecheck;
         _monitorRecheck.Start();
+    }
+
+    private void OnIconTintChanged()
+    {
+        foreach (var windowButton in _buttons.Values)
+            IconTintService.Refresh(windowButton.Icon);
     }
 
     private void OnPaletteChanged()
@@ -136,6 +143,7 @@ public partial class TaskButtonsControl : UserControl
             incc.CollectionChanged -= OnWindowsChanged;
         SizeChanged -= OnSizeChanged;
         ThemeService.PaletteChanged -= OnPaletteChanged;
+        IconTintService.SettingsChanged -= OnIconTintChanged;
         foreach (var w in _monitorHooked) w.PropertyChanged -= OnWindowMonitorChanged;
         _monitorHooked.Clear();
         foreach (var w in _buttons.Keys) w.PropertyChanged -= OnWindowPropertyChanged;
@@ -302,13 +310,14 @@ public partial class TaskButtonsControl : UserControl
         var icon = new Image
         {
             Width = ConfiguredIconSize, Height = ConfiguredIconSize,
-            Source = w.Icon,
             Stretch = Stretch.Uniform,
             SnapsToDevicePixels = true,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, iconVisible && labelVisible ? 6 : 0, 0),
             Visibility = iconVisible ? Visibility.Visible : Visibility.Collapsed,
         };
+
+        IconTintService.SetOriginal(icon, w.Icon);
 
         var label = new TextBlock
         {
@@ -580,7 +589,7 @@ public partial class TaskButtonsControl : UserControl
                 ApplyAccent(wb);
                 break;
             case nameof(ApplicationWindow.Icon):
-                wb.Icon.Source = w.Icon;
+                IconTintService.SetOriginal(wb.Icon, w.Icon);
                 break;
             case nameof(ApplicationWindow.Title):
                 wb.Label.Text = w.Title;   // the hover tip reads w.Title live, so no separate update needed

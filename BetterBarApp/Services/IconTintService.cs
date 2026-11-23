@@ -76,8 +76,10 @@ public static class IconTintService
             {
                 // DrawingImage/SVG-backed WPF images are rasterized at a bounded
                 // icon size before tinting. Never rasterize a large UI element.
-                int width = (int)Math.Clamp(Math.Ceiling(original.Width), 1, 128);
-                int height = (int)Math.Clamp(Math.Ceiling(original.Height), 1, 128);
+                int width = double.IsFinite(original.Width) && original.Width > 0
+                    ? (int)Math.Clamp(Math.Ceiling(original.Width), 1, 128) : 64;
+                int height = double.IsFinite(original.Height) && original.Height > 0
+                    ? (int)Math.Clamp(Math.Ceiling(original.Height), 1, 128) : 64;
                 var visual = new DrawingVisual();
                 using (var dc = visual.RenderOpen())
                     dc.DrawImage(original, new Rect(0, 0, width, height));

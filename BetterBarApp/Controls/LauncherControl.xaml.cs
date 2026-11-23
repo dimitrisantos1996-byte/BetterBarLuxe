@@ -35,12 +35,27 @@ public partial class LauncherControl : UserControl
         _verticalBar = verticalBar;
         InitializeComponent();
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         SizeChanged += OnSizeChanged;
+        IconTintService.SettingsChanged += OnIconTintChanged;
         Rebuild();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        SizeChanged -= OnSizeChanged;
+        IconTintService.SettingsChanged -= OnIconTintChanged;
+    }
+
+    private void OnIconTintChanged()
+    {
+        foreach (var button in _buttons.Values)
+            if (button.Content is Image image)
+                IconTintService.Refresh(image);
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
@@ -211,7 +226,7 @@ public partial class LauncherControl : UserControl
             VerticalAlignment   = VerticalAlignment.Center,
             Opacity             = 0.65,   // reads as a placeholder, not a real launcher icon
         };
-        glyph.SetResourceReference(Control.ForegroundProperty, "TaskBtnFg");
+        glyph.SetResourceReference(Control.ForegroundProperty, "BBLIconForeground");
 
         var btn = new Button { Width = cellSize, Height = cellSize, Content = glyph };
         if (TryFindResource("BarIconButton") is Style style) btn.Style = style;
@@ -345,7 +360,7 @@ public partial class LauncherControl : UserControl
     {
         IconLoader.Queue(path, sizePixels, Dispatcher, icon =>
         {
-            if (btn.Content is Image img) img.Source = icon;
+            if (btn.Content is Image img) IconTintService.SetOriginal(img, icon);
         });
     }
 
