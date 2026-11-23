@@ -67,6 +67,11 @@
                    Stretch="Fill" SnapsToDevicePixels="True"
                    RenderOptions.BitmapScalingMode="LowQuality"/>
         </Canvas>
+        <!-- This must be ABOVE the screenshot but BELOW clickable taskbar
+             controls. Grid.Background alone is BELOW the screenshot and
+             therefore cannot tint the displayed blurred pixels. -->
+        <Border x:Name="BlurColourOverlay" Background="Transparent"
+                Visibility="Collapsed" IsHitTestVisible="False"/>
         <controls:BarItemsPanel x:Name="ItemsHost"
               AllowDrop="True"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>

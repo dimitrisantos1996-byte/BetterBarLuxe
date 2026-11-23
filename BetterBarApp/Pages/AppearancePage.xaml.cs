@@ -20,6 +20,8 @@ public partial class AppearancePage : Page
         TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
         BlurVisibilitySlider.Value = AppPrefs.TaskbarBlurVisibility;
         BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}%";
+        BlurTintSlider.Value = AppPrefs.TaskbarBlurTint;
+        BlurTintLabel.Text = $"{AppPrefs.TaskbarBlurTint}%";
         BlurStatusText.Text = PanelBackdropCapture.Status;
         Loaded += (_, _) => PanelBackdropCapture.StatusChanged += OnBlurStatusChanged;
         Unloaded += (_, _) => PanelBackdropCapture.StatusChanged -= OnBlurStatusChanged;
@@ -62,6 +64,18 @@ public partial class AppearancePage : Page
         BlurVisibilityLabel.Text = $"{visibility}%";
         if (visibility == AppPrefs.TaskbarBlurVisibility) return;
         AppPrefs.TaskbarBlurVisibility = visibility;
+        AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
+    }
+
+    private void BlurTint_Changed(object sender,
+                                   RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_loaded) return;
+        int value = (int)Math.Round(BlurTintSlider.Value);
+        BlurTintLabel.Text = $"{value}%";
+        if (value == AppPrefs.TaskbarBlurTint) return;
+        AppPrefs.TaskbarBlurTint = value;
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
     }

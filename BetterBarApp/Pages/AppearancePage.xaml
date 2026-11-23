@@ -4,12 +4,21 @@
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:controls="clr-namespace:BetterBarApp.Controls"
       Title="Appearance">
-    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-
+    <!-- Match BarsPage: a bounded star-row ScrollViewer rather than a full
+         content-sized page viewer, which disappeared beneath NavigationView
+         when the settings window was not maximized. -->
+    <Grid Margin="28,12,28,18"
+          TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
         <TextBlock Grid.Row="0" Text="Appearance"
-                   FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16"/>
+                   FontSize="28" FontWeight="SemiBold" Margin="0,0,0,14"/>
+        <ScrollViewer x:Name="PageScroll" Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,8,12">
 
         <ui:CardControl Grid.Row="1" Icon="{ui:SymbolIcon Color24}" Margin="0,0,0,8">
             <ui:CardControl.Header>
@@ -48,7 +57,7 @@
             <StackPanel>
                 <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="Backdrop_Changed" Margin="0,0,0,10"/>
                 <DockPanel Margin="0,0,0,4">
-                    <TextBlock Text="Blur strength" FontSize="12"/>
+                    <TextBlock Text="Blur amount" FontSize="12"/>
                     <TextBlock x:Name="BlurVisibilityLabel" DockPanel.Dock="Right"
                                TextAlignment="Right" FontSize="12"/>
                 </DockPanel>
@@ -56,7 +65,18 @@
                         Minimum="0" Maximum="100" ValueChanged="BlurVisibility_Changed"
                         SmallChange="5" LargeChange="10" TickFrequency="5"
                         IsSnapToTickEnabled="True"/>
-                <TextBlock Text="Controls the real Gaussian blur radius (0–30 px), not the opacity of a native background. Screen pixels are processed in memory, never saved."
+                <TextBlock Text="0% = sharp, 100% = strongest blur. This changes the actual blur radius."
+                           TextWrapping="Wrap" FontSize="11"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <DockPanel Margin="0,12,0,4">
+                    <TextBlock Text="Accent colour tint" FontSize="12"/>
+                    <TextBlock x:Name="BlurTintLabel" Text="60%" DockPanel.Dock="Right"
+                               TextAlignment="Right" FontSize="12"/>
+                </DockPanel>
+                <Slider x:Name="BlurTintSlider" Minimum="0" Maximum="100"
+                        SmallChange="5" LargeChange="10" TickFrequency="5"
+                        IsSnapToTickEnabled="True" ValueChanged="BlurTint_Changed"/>
+                <TextBlock Text="0% = clear blurred background. 100% = full theme accent colour. The background opacity setting also affects tint transparency."
                            TextWrapping="Wrap" FontSize="11"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <TextBlock x:Name="BlurStatusText" Text="Blur is off"
@@ -110,5 +130,6 @@
             <ui:Button Content="Open editor" Icon="{ui:SymbolIcon Color24}" Click="OpenEditor_Click"/>
         </ui:CardControl>
         </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </Grid>
 </Page>

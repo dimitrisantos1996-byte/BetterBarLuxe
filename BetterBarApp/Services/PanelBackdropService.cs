@@ -32,14 +32,23 @@ public static class PanelBackdropService
     public static double BlurRadius(int strength) =>
         Math.Clamp(strength, 0, 100) * 0.30;
 
-    /// <summary>Allow the captured backdrop to show even when the user's
-    /// normal panel background opacity is 100. Taskbar opacity still controls
-    /// how pronounced the chosen theme colour is on top of the blurred view.</summary>
-    public static Color BlurTint(Color effectiveColour)
+    /// <summary>Blend the user's theme Accent *over* the blurred screenshot.
+    /// The tint slider controls the overlay opacity independently from the
+    /// Gaussian blur-radius slider; taskbar opacity remains its master alpha.
+    /// In particular, a 100% tint does not alter the blur kernel radius.</summary>
+    public static Color BlurTint(Color accent, int tintPercent, int panelOpacity)
     {
-        int alpha = (int)Math.Round(effectiveColour.A * 0.45);
+        double fraction = Math.Clamp(tintPercent, 0, 100) / 100.0
+                        * Math.Clamp(panelOpacity, 0, 100) / 100.0;
+        int alpha = (int)Math.Round(accent.A * fraction);
         return Color.FromArgb((byte)Math.Clamp(alpha, 0, 255),
-            effectiveColour.R, effectiveColour.G, effectiveColour.B);
+            accent.R, accent.G, accent.B);
+    }
+
+    public static Color AccentColour()
+    {
+        var brush = Application.Current?.TryFindResource("Accent") as SolidColorBrush;
+        return brush?.Color ?? ThemeColour();
     }
 
     // The background is rendered *inside the existing layered WPF bar*, so

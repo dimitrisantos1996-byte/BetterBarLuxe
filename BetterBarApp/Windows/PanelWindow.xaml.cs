@@ -90,8 +90,13 @@ public partial class PanelWindow : AppBarWindow
             // This is real bitmap blur, not a transparent tint above a native
             // black DWM surface. Failure to capture leaves WORKING transparency.
             Background = Brushes.Transparent;
-            OuterGrid.Background = new SolidColorBrush(
-                PanelBackdropService.BlurTint(tint));
+            OuterGrid.Background = Brushes.Transparent;
+            BlurColourOverlay.Background = new SolidColorBrush(
+                PanelBackdropService.BlurTint(
+                    PanelBackdropService.AccentColour(),
+                    AppPrefs.TaskbarBlurTint,
+                    AppPrefs.TaskbarOpacity));
+            BlurColourOverlay.Visibility = Visibility.Visible;
             BlurBackdropImage.Effect = new BlurEffect
             {
                 Radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility),
@@ -102,6 +107,7 @@ public partial class PanelWindow : AppBarWindow
         }
 
         StopCaptureBackdrop();
+        BlurColourOverlay.Visibility = Visibility.Collapsed;
         var surface = new SolidColorBrush(tint);
         surface.Freeze();
         Background = _layeredForBackdrop ? Brushes.Transparent : surface;
