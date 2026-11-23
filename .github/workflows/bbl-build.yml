@@ -26,6 +26,15 @@ jobs:
       - name: Publish portable development build
         shell: pwsh
         run: dotnet publish BetterBarApp/BetterBarApp.csproj --configuration Release --no-restore --output "$env:RUNNER_TEMP\BetterBarLuxe"
+      - name: Save build on local Windows runner
+        shell: pwsh
+        run: |
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $source = Join-Path $env:RUNNER_TEMP 'BetterBarLuxe'
+          $target = Join-Path $env:LOCALAPPDATA "BetterBarLuxe\\Builds\\$sha"
+          New-Item -Path $target -ItemType Directory -Force | Out-Null
+          Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+          Write-Host "BBL test build saved to $target"
       # GitHub artifact upload is temporarily disabled: this account currently
       # has no free GitHub Actions artifact storage quota. The portable output
       # is still published to RUNNER_TEMP\\BetterBarLuxe on bblbuild.
