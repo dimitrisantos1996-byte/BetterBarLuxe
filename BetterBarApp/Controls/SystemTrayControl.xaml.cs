@@ -33,8 +33,10 @@ public partial class SystemTrayControl : UserControl
     private FrameworkElement? _dragOrigin;
     private Point? _dragStart;
 
-    private static readonly Brush DropRest = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
-    private static readonly Brush DropHover = new SolidColorBrush(Color.FromArgb(80, 85, 160, 245));
+    private Brush DropRest => TryFindResource("TaskBtnHoverBg") as Brush
+                              ?? Brushes.Transparent;
+    private Brush DropHover => TryFindResource("Accent") as Brush
+                               ?? Brushes.DodgerBlue;
 
     public bool IsOverflowOpen => OverflowPopup.IsOpen;
 
@@ -54,6 +56,7 @@ public partial class SystemTrayControl : UserControl
         SizeChanged += OnSizeChanged;
         TrayHostService.Ensure();
         TrayHostService.SnapshotChanged += OnSnapshotChanged;
+        ThemeService.PaletteChanged += OnPaletteChanged;
         Rebuild();
     }
 
@@ -61,11 +64,18 @@ public partial class SystemTrayControl : UserControl
     {
         SizeChanged -= OnSizeChanged;
         TrayHostService.SnapshotChanged -= OnSnapshotChanged;
+        ThemeService.PaletteChanged -= OnPaletteChanged;
         OverflowPopup.IsOpen = false;
         OverflowPopup.StaysOpen = false;
         _dragInProgress = false;
         _dragOrigin = null;
         _dragStart = null;
+    }
+
+    private void OnPaletteChanged()
+    {
+        if (!_dragInProgress)
+            ResetDropHighlight();
     }
 
     private void OnPopupChanged(object? sender, EventArgs e)
@@ -188,6 +198,8 @@ public partial class SystemTrayControl : UserControl
             Width = cellSize, Height = cellSize,
             ToolTip = hiddenCount == 0 ? "Manage notification icons" :
                 $"Show {hiddenCount} hidden notification icons",
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
             Content = new TextBlock
             {
                 Text = "⌃", FontSize = Math.Min(16, cellSize * .7),
@@ -276,6 +288,8 @@ public partial class SystemTrayControl : UserControl
             Content = iconImage,
             ToolTip = snapshot.Title,
             MinHeight = 0, MinWidth = 0, Padding = new Thickness(0),
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand,
         };
         if (TryFindResource("BarIconButton") is Style style) button.Style = style;

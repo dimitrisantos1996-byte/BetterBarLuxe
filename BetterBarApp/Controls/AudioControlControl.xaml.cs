@@ -47,6 +47,7 @@ public partial class AudioControlControl : UserControl
         // Each visible meter opens its endpoint's metering (the mic capture stream only runs while a
         // mic meter is actually shown). Balanced in OnUnloaded.
         foreach (var ch in _channels) ch.Endpoint.AcquireMeter();
+        ThemeService.PaletteChanged += OnPaletteChanged;
         _timer.Tick += OnTick;
         _timer.Start();
     }
@@ -55,6 +56,7 @@ public partial class AudioControlControl : UserControl
     {
         _timer.Stop();
         _timer.Tick -= OnTick;
+        ThemeService.PaletteChanged -= OnPaletteChanged;
         foreach (var ch in _channels)
         {
             ch.Endpoint.ReleaseMeter();
@@ -140,6 +142,25 @@ public partial class AudioControlControl : UserControl
         _channels.Add(ch);
 
         UpdateGlyph(ch);
+    }
+
+    private void OnPaletteChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(OnPaletteChanged);
+            return;
+        }
+        // A widget-specific meter colour remains an intentional override.
+        // With Default selected, changing the theme Accent updates every meter
+        // immediately rather than keeping the first colour cached by Build().
+        var colour = ParseColor(_item.MeterColor)
+                    ?? (TryFindResource("Accent") as SolidColorBrush)?.Color
+                    ?? Colors.DodgerBlue;
+        foreach (var channel in _channels)
+            channel.Meter.Configure(colour, _item.MeterThickness,
+                _item.MeterSmoothing / 100.0, _item.MeterAutoScale,
+                _item.MeterScaleSpeed / 100.0);
     }
 
     private void OnTick(object? sender, EventArgs e)

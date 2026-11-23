@@ -21,6 +21,7 @@ public partial class PanelWindow : AppBarWindow
     private readonly PanelConfig   _panel;   // placement: monitor + edge
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
+    private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
     // layout change (edge/monitor/height) from an item-only change.
@@ -41,21 +42,15 @@ public partial class PanelWindow : AppBarWindow
         _def   = def;
         InitializeComponent();
 
-        // The original auto-hide setup translated the content while retaining a
-        // non-layered opaque WPF top-level HWND. Its now-empty surface appeared as
-        // a BLACK always-on-top rectangle. Only auto-hide windows need per-pixel
-        // transparency; keep normal taskbars hardware accelerated.
-        AllowsTransparency = panel.AutoHide;
+        // Fully-opaque bars keep their fast non-layered HWND. Partial transparency
+        // (including auto-hide) needs per-pixel alpha; native DWM acrylic instead
+        // requires a non-layered HWND. Changes across modes recreate only this bar.
+        _layeredForBackdrop = PanelBackdropService.NeedsLayered(panel.AutoHide);
+        AllowsTransparency = _layeredForBackdrop;
+        if (_layeredForBackdrop) Background = Brushes.Transparent;
 
-        // ManagedShell supplies edge-hover reveal/hide animations. Move only the bar's
-        // content, not its HWND, and keep the window transparent while in auto-hide mode.
         AutoHideElement = OuterGrid;
-        if (panel.AutoHide)
-        {
-            Background = Brushes.Transparent;
-            OuterGrid.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "PanelBackground");
-            AutoHideShowMargin = 2; // intentional 2px edge-reveal strip, not a black window
-        }
+        if (panel.AutoHide) AutoHideShowMargin = 2;
 
         ItemsHost.ItemOrientation = IsVertical(panel.Position)
             ? Orientation.Vertical : Orientation.Horizontal;
@@ -66,6 +61,38 @@ public partial class PanelWindow : AppBarWindow
         _registeredPosition = panel.Position;
         _registeredHeight   = def.HeightPx;
         _registeredMonitor  = panel.MonitorNumber;
+    }
+
+    /// <summary>WPF's AllowsTransparency flag is fixed when the HWND is created.
+    /// Recreate only if a new opacity/blur choice crosses that boundary.</summary>
+    public bool NeedsBackdropRecreation =>
+        _layeredForBackdrop != PanelBackdropService.NeedsLayered(_panel.AutoHide);
+
+    public void ApplyBackdrop()
+    {
+        var tint = PanelBackdropService.EffectiveColour();
+        bool wantsBlur = PanelBackdropService.WantsBlur(_panel.AutoHide);
+        if (wantsBlur && !_layeredForBackdrop)
+        {
+            bool supported = PanelBackdropService.EnableBlur(_hwnd, tint);
+            if (supported)
+            {
+                Background = Brushes.Transparent;
+                // A low-alpha overlay tints native Desktop Acrylic without
+                // hiding the frosted desktop behind an opaque WPF rectangle.
+                byte overlayAlpha = (byte)Math.Min(110,
+                    (int)Math.Round(tint.A * 0.40));
+                OuterGrid.Background = new SolidColorBrush(Color.FromArgb(
+                    overlayAlpha, tint.R, tint.G, tint.B));
+                return;
+            }
+        }
+
+        PanelBackdropService.DisableBlur(_hwnd);
+        var surface = new SolidColorBrush(tint);
+        surface.Freeze();
+        Background = _layeredForBackdrop ? Brushes.Transparent : surface;
+        OuterGrid.Background = surface;
     }
 
     private static AppBarScreen ResolveScreen(PanelConfig panel)
@@ -115,6 +142,7 @@ public partial class PanelWindow : AppBarWindow
         // the OS never shrinks the work area. So we confirm/retry the reservation while the bar is still
         // empty and the pump is free, THEN fill the bar.
         EnsureReserved();
+        ApplyBackdrop();
 
         // Build items STAGGERED — one per Background-priority dispatcher pass — so heavy item creation
         // never competes with the reservation handshake or the other bars coming up. This is the

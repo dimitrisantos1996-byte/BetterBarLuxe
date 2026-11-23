@@ -100,10 +100,24 @@ public partial class TaskButtonsControl : UserControl
         if (TaskbarService.Windows is INotifyCollectionChanged incc)
             incc.CollectionChanged += OnWindowsChanged;
         SizeChanged += OnSizeChanged;
+        ThemeService.PaletteChanged += OnPaletteChanged;
         SyncMonitorHooks();
         Sync();
         _monitorRecheck.Tick += OnMonitorRecheck;
         _monitorRecheck.Start();
+    }
+
+    private void OnPaletteChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(OnPaletteChanged);
+            return;
+        }
+        _accentBrush = AccentBrush();
+        _unselectedAccentBrush = UnselectedAccentBrush();
+        foreach (var button in _buttons.Values)
+            ApplyAccent(button);
     }
 
     private void OnMonitorRecheck(object? sender, EventArgs e)
@@ -121,6 +135,7 @@ public partial class TaskButtonsControl : UserControl
         if (TaskbarService.Windows is INotifyCollectionChanged incc)
             incc.CollectionChanged -= OnWindowsChanged;
         SizeChanged -= OnSizeChanged;
+        ThemeService.PaletteChanged -= OnPaletteChanged;
         foreach (var w in _monitorHooked) w.PropertyChanged -= OnWindowMonitorChanged;
         _monitorHooked.Clear();
         foreach (var w in _buttons.Keys) w.PropertyChanged -= OnWindowPropertyChanged;
