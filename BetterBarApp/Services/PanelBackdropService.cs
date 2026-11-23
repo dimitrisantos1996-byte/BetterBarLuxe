@@ -4,9 +4,9 @@ using System.Windows.Media;
 namespace BetterBarApp.Services;
 
 /// <summary>
-/// Taskbar alpha and the theme's colour remain normal WPF properties. Actual
-/// background blur is rendered by a separate native PanelBlurUnderlay, avoiding
-/// the opaque-black client area caused by mixing a DWM glass frame into WPF.
+/// Background tint and real Gaussian blur strength. BBL now captures the
+/// unobstructed desktop surface and draws it through WPF's BlurEffect, instead
+/// of relying on a native DWM accent that rendered solid/black on Windows 11.
 /// </summary>
 public static class PanelBackdropService
 {
@@ -27,22 +27,24 @@ public static class PanelBackdropService
             colour.R, colour.G, colour.B);
     }
 
-    // The real blur has a fixed Windows-controlled radius. The user slider
-    // controls how strongly the tint covers or reveals that background blur.
-    public static Color BlurOverlay(Color background, int visibility)
+    /// <summary>Blur strength 0–100 maps to an actual WPF Gaussian
+    /// radius (0–30 DIP), not to transparency over a native black window.</summary>
+    public static double BlurRadius(int strength) =>
+        Math.Clamp(strength, 0, 100) * 0.30;
+
+    /// <summary>Allow the captured backdrop to show even when the user's
+    /// normal panel background opacity is 100. Taskbar opacity still controls
+    /// how pronounced the chosen theme colour is on top of the blurred view.</summary>
+    public static Color BlurTint(Color effectiveColour)
     {
-        double strength = Math.Clamp(visibility, 0, 100) / 100.0;
-        double fraction = 0.85 - 0.77 * strength; // 85% tint down to 8%
-        byte opacity = (byte)Math.Clamp(
-            (int)Math.Round(background.A * fraction), 0, 255);
-        return Color.FromArgb(opacity, background.R, background.G, background.B);
+        int alpha = (int)Math.Round(effectiveColour.A * 0.45);
+        return Color.FromArgb((byte)Math.Clamp(alpha, 0, 255),
+            effectiveColour.R, effectiveColour.G, effectiveColour.B);
     }
 
     public static bool WantsBlur(bool autoHide) =>
         !autoHide && AppPrefs.TaskbarBlur;
 
-    // The WPF layer is always transparent when a separate native blur HWND is
-    // underneath it. Otherwise use a layered surface only if alpha is needed.
     public static bool NeedsLayered(bool autoHide) =>
         autoHide || WantsBlur(autoHide) || EffectiveColour().A < 255;
 }

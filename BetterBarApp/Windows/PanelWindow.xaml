@@ -53,6 +53,13 @@
         <!-- Items render left-to-right. BarItemsPanel sizes them: content-width for fixed
              items, proportional shrink for shrinkable items on overflow, then the grow-to-fill
              item consumes any remaining space. Grow/Shrinkable flags are set in code. -->
+        <!-- Captured desktop, blurred inside WPF itself. This layer is never
+             hit-testable and never owns the taskbar HWND or any tray icons. -->
+        <Image x:Name="BlurBackdropImage"
+               Visibility="Collapsed" IsHitTestVisible="False"
+               HorizontalAlignment="Left" VerticalAlignment="Top"
+               Stretch="Fill" SnapsToDevicePixels="True"
+               RenderOptions.BitmapScalingMode="LowQuality"/>
         <controls:BarItemsPanel x:Name="ItemsHost"
               AllowDrop="True"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>

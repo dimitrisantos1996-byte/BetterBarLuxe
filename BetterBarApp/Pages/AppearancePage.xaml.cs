@@ -20,6 +20,9 @@ public partial class AppearancePage : Page
         TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
         BlurVisibilitySlider.Value = AppPrefs.TaskbarBlurVisibility;
         BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}%";
+        BlurStatusText.Text = PanelBackdropCapture.Status;
+        Loaded += (_, _) => PanelBackdropCapture.StatusChanged += OnBlurStatusChanged;
+        Unloaded += (_, _) => PanelBackdropCapture.StatusChanged -= OnBlurStatusChanged;
         IconTintEnabledBox.IsChecked = AppPrefs.IconTintEnabled;
         IconTintColourPicker.Value = AppPrefs.IconTintColour;
         IconTintModeBox.SelectedIndex = (int)AppPrefs.IconTintMode;
@@ -34,6 +37,9 @@ public partial class AppearancePage : Page
         if (ThemeSelector.SelectedItem is string name && name != ThemeService.Current.Name)
             ThemeService.Apply(name);
     }
+
+    private void OnBlurStatusChanged() =>
+        BlurStatusText.Text = PanelBackdropCapture.Status;
 
     private void Backdrop_Changed(object sender, RoutedEventArgs e)
     {

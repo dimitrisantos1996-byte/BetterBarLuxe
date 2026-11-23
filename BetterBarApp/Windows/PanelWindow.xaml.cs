@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using System.Windows.Media;
 using BetterBarApp.Controls;
 using BetterBarApp.Models;
@@ -21,8 +23,11 @@ public partial class PanelWindow : AppBarWindow
     private readonly PanelConfig   _panel;   // placement: monitor + edge
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
-    private PanelBlurUnderlay? _nativeBlur;
-    private bool _blurSyncQueued;
+    private DispatcherTimer? _blurCaptureTimer;
+    private bool _blurSessionRunning;
+    private bool _captureExcluded;
+    private bool _staticCaptureAttempted;
+    private int _blurGeneration;
     private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
@@ -54,11 +59,7 @@ public partial class PanelWindow : AppBarWindow
         AutoHideElement = OuterGrid;
         if (panel.AutoHide) AutoHideShowMargin = 2;
 
-        Closed += (_, _) =>
-        {
-            _nativeBlur?.Dispose();
-            _nativeBlur = null;
-        };
+        Closed += (_, _) => StopCaptureBackdrop();
         LocationChanged += (_, _) => QueueBackdropSync();
         SizeChanged += (_, _) => QueueBackdropSync();
         IsVisibleChanged += (_, _) => QueueBackdropSync();
@@ -82,57 +83,158 @@ public partial class PanelWindow : AppBarWindow
     public void ApplyBackdrop()
     {
         var tint = PanelBackdropService.EffectiveColour();
-        bool wantsBlur = PanelBackdropService.WantsBlur(_panel.AutoHide);
-        if (wantsBlur && _layeredForBackdrop && _hwnd != IntPtr.Zero)
+        if (PanelBackdropService.WantsBlur(_panel.AutoHide) &&
+            _layeredForBackdrop && _hwnd != IntPtr.Zero)
         {
-            _nativeBlur ??= PanelBlurUnderlay.TryCreate(_hwnd);
-            if (_nativeBlur != null)
+            // This is real bitmap blur, not a transparent tint above a native
+            // black DWM surface. Failure to capture leaves WORKING transparency.
+            Background = Brushes.Transparent;
+            OuterGrid.Background = new SolidColorBrush(
+                PanelBackdropService.BlurTint(tint));
+            BlurBackdropImage.Effect = new BlurEffect
             {
-                // WPF is always layered with working per-pixel transparency.
-                // A separate click-through Win32 window behind it provides
-                // the blur, so the WPF client cannot paint black over the DWM.
-                Background = Brushes.Transparent;
-                OuterGrid.Background = new SolidColorBrush(
-                    PanelBackdropService.BlurOverlay(tint,
-                        AppPrefs.TaskbarBlurVisibility));
-                QueueBackdropSync();
-                return;
-            }
+                Radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility),
+                RenderingBias = RenderingBias.Performance,
+            };
+            StartCaptureBackdrop();
+            return;
         }
 
-        _nativeBlur?.Dispose();
-        _nativeBlur = null;
-
-        // If Windows refuses native blur, fall back to *working transparency*.
-        // Do not make an unsupported backdrop turn into a black or solid bar.
-        if (wantsBlur && _layeredForBackdrop)
-            tint = Color.FromArgb((byte)Math.Min((int)tint.A, 160),
-                tint.R, tint.G, tint.B);
-
+        StopCaptureBackdrop();
         var surface = new SolidColorBrush(tint);
         surface.Freeze();
         Background = _layeredForBackdrop ? Brushes.Transparent : surface;
         OuterGrid.Background = surface;
     }
 
+    private void StartCaptureBackdrop()
+    {
+        if (_blurSessionRunning) return;
+        _blurSessionRunning = true;
+        _staticCaptureAttempted = false;
+        int generation = ++_blurGeneration;
+
+        _captureExcluded = PanelBackdropCapture.TryExcludeWindow(_hwnd);
+        if (_captureExcluded)
+        {
+            // WDA_EXCLUDEFROMCAPTURE makes the bar invisible only TO CAPTURE,
+            // not on screen, so the image can be updated live without a flicker
+            // or recursive self-capture. We retain originals and never write disk.
+            _blurCaptureTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(320),
+            };
+            _blurCaptureTimer.Tick += (_, _) => CaptureLiveBackdrop(generation);
+            _blurCaptureTimer.Start();
+            Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(() => CaptureLiveBackdrop(generation)));
+            PanelBackdropCapture.SetStatus("Starting live desktop blur…");
+        }
+        else
+        {
+            // Older WPF layered windows can reject WDA; take one real snapshot
+            // while the appbar is visually transparent, rather than repeatedly
+            // capturing BBL itself into an opaque black or recursive texture.
+            CaptureStaticBackdrop(generation);
+        }
+    }
+
+    private void StopCaptureBackdrop()
+    {
+        _blurGeneration++;
+        _blurSessionRunning = false;
+        _blurCaptureTimer?.Stop();
+        _blurCaptureTimer = null;
+        if (_captureExcluded)
+            PanelBackdropCapture.RestoreWindow(_hwnd);
+        _captureExcluded = false;
+        _staticCaptureAttempted = false;
+        BlurBackdropImage.Source = null;
+        BlurBackdropImage.Visibility = Visibility.Collapsed;
+        PanelBackdropCapture.SetStatus("Blur is off");
+    }
+
+    private void CaptureLiveBackdrop(int generation)
+    {
+        if (generation != _blurGeneration || !_blurSessionRunning ||
+            !IsLoaded || !IsVisible) return;
+        var frame = PanelBackdropCapture.Capture(_hwnd);
+        if (frame == null)
+        {
+            // Never display a failed/black frame: if a previous one is valid,
+            // keep it; otherwise ordinary transparency remains visible.
+            if (BlurBackdropImage.Source == null)
+                PanelBackdropCapture.SetStatus(
+                    "Desktop capture unavailable; transparency fallback");
+            return;
+        }
+        DrawCapturedBackdrop(frame);
+        PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
+    }
+
+    private async void CaptureStaticBackdrop(int generation)
+    {
+        if (_staticCaptureAttempted) return;
+        _staticCaptureAttempted = true;
+        PanelBackdropCapture.SetStatus("Creating one-time blur snapshot…");
+        double previousOpacity = Opacity;
+        try
+        {
+            // Does NOT close/move the AppBar or change work-area reservations.
+            // Only one frame may be hidden on older Windows; avoid a timer
+            // that would cause a flashing taskbar every 320ms.
+            Opacity = 0;
+            await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Render);
+            await Task.Delay(30);
+            try { PanelBackdropCapture.DwmFlush(); } catch { }
+            if (generation != _blurGeneration || !_blurSessionRunning) return;
+            var frame = PanelBackdropCapture.Capture(_hwnd);
+            if (frame != null)
+            {
+                DrawCapturedBackdrop(frame);
+                PanelBackdropCapture.SetStatus(
+                    "Static desktop blur (live capture unsupported)");
+            }
+            else
+                PanelBackdropCapture.SetStatus(
+                    "Desktop capture unavailable; transparency fallback");
+        }
+        catch
+        {
+            PanelBackdropCapture.SetStatus(
+                "Desktop capture unavailable; transparency fallback");
+        }
+        finally { Opacity = previousOpacity; }
+    }
+
+    private void DrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
+    {
+        // Captures use physical screen pixels; WPF layouts use DIPs. Correct
+        // both offset and dimensions for each monitor's actual DPI.
+        var source = PresentationSource.FromVisual(this);
+        var fromDevice = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+        Point topLeft = PointToScreen(new Point(0, 0));
+        BlurBackdropImage.Width = frame.Width * fromDevice.M11;
+        BlurBackdropImage.Height = frame.Height * fromDevice.M22;
+        BlurBackdropImage.Margin = new Thickness(
+            (frame.Left - topLeft.X) * fromDevice.M11,
+            (frame.Top - topLeft.Y) * fromDevice.M22, 0, 0);
+        BlurBackdropImage.Source = frame.Image;
+        BlurBackdropImage.Visibility = Visibility.Visible;
+    }
+
     private void QueueBackdropSync()
     {
-        if (_blurSyncQueued || _nativeBlur == null) return;
-        _blurSyncQueued = true;
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
-            new Action(() =>
-            {
-                _blurSyncQueued = false;
-                _nativeBlur?.SyncPosition();
-            }));
+        // Capture timer samples the real HWND coordinates (physical pixels)
+        // after WPF/DWM repositioning, so it also tracks monitor/DPI changes.
+        if (_blurSessionRunning && _captureExcluded)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(() => CaptureLiveBackdrop(_blurGeneration)));
     }
 
     private IntPtr BackdropWindowProc(IntPtr hwnd, int message,
                                       IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // ManagedShell repositions its AppBar in physical pixels; the native
-        // background must track those moves even when WPF's logical geometry
-        // does not appear to change (DPI, hot-plug, taskbar reservations).
         if (message is 0x0047 or 0x0005 or 0x0018 or 0x02E0)
             QueueBackdropSync();
         return IntPtr.Zero;
