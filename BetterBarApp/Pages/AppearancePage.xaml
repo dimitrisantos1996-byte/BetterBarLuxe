@@ -81,6 +81,7 @@
                           SelectionChanged="IconTint_Changed" Margin="0,0,0,12">
                     <ComboBoxItem Content="Colour tint (retain shading and detail)"/>
                     <ComboBoxItem Content="Monochrome (one solid colour)"/>
+                    <ComboBoxItem Content="Smart tint (preserve white highlights)"/>
                 </ComboBox>
                 <DockPanel Margin="0,0,0,5">
                     <TextBlock Text="Tint intensity" FontWeight="SemiBold"/>

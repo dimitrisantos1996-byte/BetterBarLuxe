@@ -176,13 +176,30 @@ public static class IconTintService
             double shading = mode == IconTintMode.Monochrome ? 1.0 :
                 0.25 + 0.75 * (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255.0;
 
-            pixels[i] = Blend(blue, target.B * shading, strength);
-            pixels[i + 1] = Blend(green, target.G * shading, strength);
-            pixels[i + 2] = Blend(red, target.R * shading, strength);
+            // Keep bright, low-saturation whites/neutral highlights intact.
+            // Smooth thresholds avoid sharp pixel bands on anti-aliased logos.
+            // Saturated pastels (e.g. light blue) are still tinted normally.
+            double effective = mode == IconTintMode.SmartTint
+                ? strength * (1.0 - WhiteRetention(red, green, blue))
+                : strength;
+            pixels[i] = Blend(blue, target.B * shading, effective);
+            pixels[i + 1] = Blend(green, target.G * shading, effective);
+            pixels[i + 2] = Blend(red, target.R * shading, effective);
         }
     }
 
-    private static byte Blend(double original, double target, int strength)
+    /// <summary>1 for white/near-white neutral pixels, 0 for coloured or dark
+    /// pixels. A soft shoulder preserves light greys without harsh outlines.</summary>
+    public static double WhiteRetention(byte red, byte green, byte blue)
+    {
+        int minimum = Math.Min(red, Math.Min(green, blue));
+        int maximum = Math.Max(red, Math.Max(green, blue));
+        double lightness = Math.Clamp((minimum - 195) / 45.0, 0.0, 1.0);
+        double neutrality = Math.Clamp((45 - (maximum - minimum)) / 35.0, 0.0, 1.0);
+        return lightness * neutrality;
+    }
+
+    private static byte Blend(double original, double target, double strength)
         => (byte)Math.Clamp((int)Math.Round(
             original + (target - original) * strength / 100.0), 0, 255);
 
@@ -198,10 +215,13 @@ public static class IconTintService
         {
             Color tint = SelectedColour;
             int strength = Math.Clamp(AppPrefs.IconTintStrength, 0, 100);
+            double effective = AppPrefs.IconTintMode == IconTintMode.SmartTint
+                ? strength * (1.0 - WhiteRetention(baseColour.R, baseColour.G, baseColour.B))
+                : strength;
             output = Color.FromArgb(baseColour.A,
-                Blend(baseColour.R, tint.R, strength),
-                Blend(baseColour.G, tint.G, strength),
-                Blend(baseColour.B, tint.B, strength));
+                Blend(baseColour.R, tint.R, effective),
+                Blend(baseColour.G, tint.G, effective),
+                Blend(baseColour.B, tint.B, effective));
         }
         var brush = new SolidColorBrush(output);
         brush.Freeze();
@@ -214,4 +234,5 @@ public enum IconTintMode
 {
     Tint = 0,
     Monochrome = 1,
+    SmartTint = 2,
 }

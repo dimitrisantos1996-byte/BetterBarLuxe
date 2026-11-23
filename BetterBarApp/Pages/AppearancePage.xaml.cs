@@ -66,8 +66,12 @@ public partial class AppearancePage : Page
         bool enabled = IconTintEnabledBox.IsChecked == true;
         string colour = IconTintColourPicker.Value;
         int strength = (int)Math.Round(IconTintStrengthSlider.Value);
-        var mode = IconTintModeBox.SelectedIndex == 1
-            ? IconTintMode.Monochrome : IconTintMode.Tint;
+        var mode = IconTintModeBox.SelectedIndex switch
+        {
+            1 => IconTintMode.Monochrome,
+            2 => IconTintMode.SmartTint,
+            _ => IconTintMode.Tint,
+        };
         IconTintStrengthLabel.Text = $"{strength}%";
         if (AppPrefs.IconTintEnabled == enabled &&
             AppPrefs.IconTintColour == colour &&
