@@ -40,6 +40,26 @@
                     <ui:ToggleSwitch x:Name="VisibleBox" Click="Changed"/>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Lock separator at its current position"
+                                       FontWeight="SemiBold"/>
+                            <TextBlock Text="Keep this separator at the same distance from the left (or top) edge, even when task buttons grow or disappear. Captures the position on an enabled bar."
+                                       FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <StackPanel>
+                        <ui:ToggleSwitch x:Name="LockBox" Click="Lock_Changed"/>
+                        <TextBlock x:Name="LockPositionText" Margin="0,5,0,6"
+                                   FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <ui:Button x:Name="RecaptureButton" Content="Capture current position again"
+                                   Click="Recapture_Click" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </ui:CardControl>
+
                 <ui:CardControl Icon="{ui:SymbolIcon ArrowExpand24}">
                     <ui:CardControl.Header>
                         <StackPanel>

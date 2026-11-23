@@ -78,6 +78,21 @@ public static class PanelManager
                 window.Refresh();
     }
 
+    /// <summary>Capture the current main-axis coordinate of a separator in
+    /// an enabled placement of its bar definition. Primary monitor is preferred
+    /// if a definition is shared by multiple displays.</summary>
+    public static bool TryGetSeparatorPosition(
+        BarDefinition def, SeparatorItem item, out double position)
+    {
+        foreach (var placement in PanelsFor(def)
+            .Where(p => p.IsEnabled).OrderBy(p => p.MonitorNumber))
+            if (_activeWindows.TryGetValue(placement.Id, out var window) &&
+                window.TryGetSeparatorPosition(item, out position))
+                return true;
+        position = 0;
+        return false;
+    }
+
     /// <summary>Live theme/backdrop changes. Recreate a panel only when
     /// its Win32 layered-window mode must change; otherwise update the HWND and
     /// WPF tint in place without rebuilding task buttons or shell registrations.</summary>

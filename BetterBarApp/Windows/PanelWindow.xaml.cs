@@ -613,7 +613,8 @@ public partial class PanelWindow : AppBarWindow
         };
         if (ctrl == null) return;
 
-        bool isGrow = item is IGrowToFillItem { GrowToFill: true } && !_growUsed;
+        bool isGrow = item is IGrowToFillItem { GrowToFill: true } &&
+            item is not SeparatorItem { LockPosition: true } && !_growUsed;
         if (isGrow) _growUsed = true;
 
         // The panel fills each item's allotted rect; controls stretch into it.
@@ -622,10 +623,43 @@ public partial class PanelWindow : AppBarWindow
 
         BarItemsPanel.SetGrow(ctrl, isGrow);
         BarItemsPanel.SetShrinkable(ctrl, item.Shrinkable);
+        if (item is SeparatorItem separator && separator.LockPosition &&
+            double.IsFinite(separator.LockedPositionPx) &&
+            separator.LockedPositionPx >= 0)
+            BarItemsPanel.SetLockedPosition(ctrl, separator.LockedPositionPx);
         BarItemsPanel.SetDock(ctrl, item is StartButtonItem dockedStart
             ? dockedStart.DockMode : StartButtonDock.Flow);
         SetItem(ctrl, item);   // so a right-click in this area can offer "Configure <type>"
         ItemsHost.Children.Add(ctrl);
+    }
+
+    /// <summary>Read a separator's currently arranged slot in local
+    /// coordinates, to anchor it before editing rebuilds the controls.</summary>
+    public bool TryGetSeparatorPosition(SeparatorItem item, out double offset)
+    {
+        offset = 0;
+        ItemsHost.UpdateLayout();
+        foreach (UIElement child in ItemsHost.Children)
+        {
+            if (!ReferenceEquals(GetItem(child), item) ||
+                child is not SeparatorControl control || !control.IsLoaded)
+                continue;
+            var local = VisualTreeHelper.GetOffset(control);
+            bool vertical = ItemsHost.ItemOrientation == Orientation.Vertical;
+            offset = vertical ? local.Y : local.X;
+            // Grow-to-fill separators draw their line in the middle of their
+            // slot. Capture the actual visible line when changing to a fixed
+            // separator rather than snapping it back to the slot's near edge.
+            if (item.GrowToFill)
+            {
+                double existing = vertical ? control.ActualHeight : control.ActualWidth;
+                double fixedSize = 2 * item.Margin + (item.Visible ? 1 : 0);
+                offset += Math.Max(0, (existing - fixedSize) / 2);
+            }
+            offset = Math.Max(0, offset);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>
