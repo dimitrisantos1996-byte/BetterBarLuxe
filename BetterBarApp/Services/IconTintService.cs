@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace BetterBarApp.Services;
 
@@ -30,6 +31,7 @@ public static class IconTintService
             typeof(IconTintService), new PropertyMetadata(null));
 
     private static bool _initialized;
+    private static bool _refreshQueued;
 
     public static void Initialize()
     {
@@ -44,7 +46,23 @@ public static class IconTintService
         Initialize();
         _cache = new ConditionalWeakTable<ImageSource, CacheEntry>();
         UpdateGlyphBrush();
-        SettingsChanged?.Invoke();
+
+        // A colour picker can fire dozens of ValueChanged events while dragged.
+        // Combine expensive bitmap redraws into one dispatcher pass, rather than
+        // processing hundreds of icons once for EACH intermediate colour.
+        if (_refreshQueued) return;
+        if (Application.Current == null)
+        {
+            SettingsChanged?.Invoke();
+            return;
+        }
+        _refreshQueued = true;
+        Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background,
+            new Action(() =>
+            {
+                _refreshQueued = false;
+                SettingsChanged?.Invoke();
+            }));
     }
 
     public static void SetOriginal(Image image, ImageSource? original)
@@ -88,6 +106,19 @@ public static class IconTintService
                 rendered.Render(visual);
                 rendered.Freeze();
                 bitmap = rendered;
+            }
+
+            // Icons from application manifests can expose 256–1024px sources
+            // even when drawn at 16px on the bar. Cap recolouring at 128px to
+            // prevent excessive UI allocations/latency on rapid tint changes.
+            if (bitmap.PixelWidth > 128 || bitmap.PixelHeight > 128)
+            {
+                double factor = Math.Min(128.0 / bitmap.PixelWidth,
+                                         128.0 / bitmap.PixelHeight);
+                var scaled = new TransformedBitmap(bitmap,
+                    new ScaleTransform(factor, factor));
+                scaled.Freeze();
+                bitmap = scaled;
             }
 
             var normalized = bitmap.Format == PixelFormats.Bgra32
