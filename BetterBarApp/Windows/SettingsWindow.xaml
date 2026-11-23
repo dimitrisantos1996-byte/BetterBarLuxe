@@ -37,14 +37,15 @@
                         <ui:SymbolIcon Symbol="Apps24"/>
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
-            </ui:NavigationView.MenuItems>
-
-            <ui:NavigationView.FooterMenuItems>
                 <ui:NavigationViewItem Content="Appearance" TargetPageType="{x:Type pages:AppearancePage}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Color24"/>
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
+            </ui:NavigationView.MenuItems>
+
+            <ui:NavigationView.FooterMenuItems>
+
                 <ui:NavigationViewItem Content="Advanced" TargetPageType="{x:Type pages:AdvancedPage}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Settings24"/>
