@@ -15,10 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Install .NET 8 SDK if missing
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
+      - name: Verify .NET SDK
+        run: dotnet --info
       - name: Restore
         run: dotnet restore BetterBar.sln
       - name: Build (Release)
