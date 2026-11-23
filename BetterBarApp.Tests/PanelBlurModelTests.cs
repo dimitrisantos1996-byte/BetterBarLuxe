@@ -4,41 +4,69 @@ using Xunit;
 
 namespace BetterBarApp.Tests;
 
-/// <summary>The native Windows blur radius is not settable through the accent
-/// API; the slider controls a translucent theme overlay above the blur.</summary>
+/// <summary>Blur is now applied to captured desktop pixels with an actual
+/// WPF Gaussian BlurEffect; no DWM/black native rectangle is involved.</summary>
 public class PanelBlurModelTests
 {
     [Theory]
-    [InlineData(0, 217)]
-    [InlineData(50, 119)]
-    [InlineData(75, 69)]
-    [InlineData(100, 20)]
-    public void Blur_visibility_slider_changes_only_tint_alpha(int visibility, int alpha)
+    [InlineData(0, 0)]
+    [InlineData(25, 7.5)]
+    [InlineData(50, 15)]
+    [InlineData(75, 22.5)]
+    [InlineData(100, 30)]
+    public void Blur_strength_controls_actual_radius(int strength, double radius)
     {
-        var theme = Color.FromArgb(255, 0x30, 0x70, 0xA0);
-        var overlay = PanelBackdropService.BlurOverlay(theme, visibility);
-        Assert.Equal((byte)alpha, overlay.A);
+        Assert.Equal(radius, PanelBackdropService.BlurRadius(strength), 5);
+    }
+
+    [Fact]
+    public void Blur_radius_clamps_out_of_range_values()
+    {
+        Assert.Equal(0, PanelBackdropService.BlurRadius(-100));
+        Assert.Equal(30, PanelBackdropService.BlurRadius(300));
+    }
+
+    [Theory]
+    [InlineData(255, 115)]
+    [InlineData(128, 58)]
+    [InlineData(0, 0)]
+    public void Theme_tint_stays_translucent_over_captured_pixels(byte alpha, byte expected)
+    {
+        var theme = Color.FromArgb(alpha, 0x30, 0x70, 0xA0);
+        var overlay = PanelBackdropService.BlurTint(theme);
+        Assert.Equal(expected, overlay.A);
         Assert.Equal(theme.R, overlay.R);
         Assert.Equal(theme.G, overlay.G);
         Assert.Equal(theme.B, overlay.B);
     }
 
     [Fact]
-    public void Blur_overlay_preserves_preexisting_theme_transparency()
+    public void Pure_black_failed_capture_is_rejected()
     {
-        var theme = Color.FromArgb(128, 24, 34, 44);
-        var overlay = PanelBackdropService.BlurOverlay(theme, 100);
-        Assert.Equal(10, overlay.A);
-        Assert.Equal(theme.R, overlay.R);
+        var pixels = new byte[64 * 32 * 4];
+        Assert.True(PanelBackdropCapture.LooksLikeFailedBlackCapture(pixels, 64, 32, 256));
     }
 
     [Fact]
-    public void Blur_visibility_outside_range_is_clamped()
+    public void Real_dark_desktop_with_visible_detail_is_not_rejected()
     {
-        var theme = Color.FromArgb(255, 100, 150, 200);
-        Assert.Equal(PanelBackdropService.BlurOverlay(theme, 0).A,
-            PanelBackdropService.BlurOverlay(theme, -50).A);
-        Assert.Equal(PanelBackdropService.BlurOverlay(theme, 100).A,
-            PanelBackdropService.BlurOverlay(theme, 120).A);
+        var pixels = new byte[64 * 32 * 4];
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 64; x++)
+            {
+                int offset = y * 256 + x * 4;
+                pixels[offset] = (byte)(x < 32 ? 2 : 65);
+                pixels[offset + 1] = (byte)(x < 32 ? 2 : 40);
+                pixels[offset + 2] = (byte)(x < 32 ? 2 : 30);
+                pixels[offset + 3] = 255;
+            }
+        Assert.False(PanelBackdropCapture.LooksLikeFailedBlackCapture(pixels, 64, 32, 256));
+    }
+
+    [Fact]
+    public void Invalid_or_short_capture_buffers_are_rejected()
+    {
+        Assert.True(PanelBackdropCapture.LooksLikeFailedBlackCapture([], 10, 10, 40));
+        Assert.True(PanelBackdropCapture.LooksLikeFailedBlackCapture([10], 0, 10, 40));
     }
 }
