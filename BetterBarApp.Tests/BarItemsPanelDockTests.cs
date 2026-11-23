@@ -110,7 +110,7 @@ public class BarItemsPanelDockTests
     {
         RunSta(() =>
         {
-            var panel = new BarItemsPanel { ItemOrientation = Orientation.Vertical };
+            var panel = new BarItemsPanel { ItemOrientation = System.Windows.Controls.Orientation.Vertical };
             var before = new Border { Height = 80, Width = 40 };
             var separator = new Border { Height = 15, Width = 40 };
             var after = new Border { Height = 45, Width = 40 };
