@@ -104,18 +104,13 @@ public partial class AudioFlyoutWindow : Window
         {
             if (_closingFromButton) return;
 
-            // If focus was lost because the pointer pressed OUR original audio button,
-            // that same gesture must NOT count as a fresh request to reopen. A click
-            // elsewhere should not suppress the next legitimate button click.
-            if (PointerIsOver(_anchor))
-            {
-                _recentlyDismissedAnchor = _anchor;
-                _recentlyDismissedTick = Environment.TickCount64;
-            }
-            else
-            {
-                _recentlyDismissedAnchor = null;
-            }
+            // A popup may be deactivated BEFORE WPF even delivers the mouse-down
+            // to the BBL audio button. Do not depend on a hover hit test here:
+            // overlay windows, mixed DPI and taskbar hit testing can make that
+            // result unreliable. Briefly remember its source across deactivation;
+            // only the same source button can consume the dismissal.
+            _recentlyDismissedAnchor = _anchor;
+            _recentlyDismissedTick = Environment.TickCount64;
             Close();
         };
         Closed += (_, _) =>
