@@ -40,6 +40,7 @@ public partial class WeatherControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        IconTintService.SettingsChanged += OnIconTintChanged;
         BuildLayout();
         _timer.Interval = TimeSpan.FromMinutes(Math.Max(1, _item.RefreshMinutes));
         _timer.Tick += (_, _) => Load();
@@ -50,12 +51,31 @@ public partial class WeatherControl : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         _timer.Stop();
+        IconTintService.SettingsChanged -= OnIconTintChanged;
         _cts?.Cancel();
         _cts = null;
     }
 
     private Brush TextBrush =>
         ParseBrush(_item.TextColor) ?? (TryFindResource("TaskBtnFg") as Brush) ?? Brushes.White;
+
+    private void OnIconTintChanged()
+    {
+        ApplyWeatherIconTint(_curIcon);
+        ApplyWeatherIconTint(_fcIcon);
+    }
+
+    private void ApplyWeatherIconTint(SymbolIcon? icon)
+    {
+        if (icon == null) return;
+        if (AppPrefs.IconTintEnabled && AppPrefs.IconTintStrength > 0)
+            icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty,
+                                      "BBLIconForeground");
+        else
+            // Preserve an explicit per-weather icon/text colour when global tint
+            // is off; switching modes must not permanently overwrite it.
+            icon.Foreground = TextBrush;
+    }
 
     // ── Static layout (built once; values filled by RenderData) ─────────────────
     private void BuildLayout()
@@ -92,10 +112,9 @@ public partial class WeatherControl : UserControl
         double sz = Math.Max(8, _item.IconSize);
         icon = new SymbolIcon { Symbol = SymbolRegular.WeatherPartlyCloudyDay24, FontSize = sz,
                                 MinWidth = sz, MinHeight = sz };
-        // Weather's glyph is still an icon; tint it without recolouring the
-        // temperature, humidity, location or forecast text around it.
-        icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty,
-                                  "BBLIconForeground");
+        // Weather's glyph is still an icon, but its own TextColor setting
+        // must be respected whenever the global tint is disabled.
+        ApplyWeatherIconTint(icon);
 
         temp = NewMeasure();
         hum  = NewMeasure();
