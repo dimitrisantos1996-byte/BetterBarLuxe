@@ -16,11 +16,6 @@ public static class ItemTypeRegistry
             MenuMode = StartMenuMode.WindowsKey,
             DisplayName = "Windows / Start11 Button",
         }),
-        new(ItemTypes.StartButton, "BBL Start Button", () => new StartButtonItem
-        {
-            MenuMode = StartMenuMode.BetterBarMenu,
-            DisplayName = "BBL Start Button",
-        }),
         new(ItemTypes.Clock,       "Clock",        () => new ClockItem()),
         new(ItemTypes.SystemMonitor, "System Monitor", () => new SystemMonitorItem()),
         new(ItemTypes.AudioControl,  "Audio Control",  () => new AudioControlItem()),
