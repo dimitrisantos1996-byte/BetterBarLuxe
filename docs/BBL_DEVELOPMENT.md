@@ -93,3 +93,19 @@ Other complex widgets still need vertical-specific layouts.
 - Icons are divided into visible/pinned and overflow. The chevron opens the overflow, whose Pin/Hide buttons and drag handles update BBL's persisted tray-pins.json.
 - This does NOT transplant Explorer's native notification-area window into BBL; Windows does not expose a supported embedding API. Pinning applies to BBL, not Explorer's Settings.
 - Desktop acceptance test required: left/right/top/bottom auto-hide, appbar work-area handling, multimonitor Start11, tray owner clicks, overflow drag/drop, native Win+A, Explorer restart, and system native tray interactions.
+
+## Stability pass — Windows 11 multi-monitor (2026-11-23)
+- [x] Auto-hidden AppBars use a transparent WPF top-level window, so the hidden portion is not a black always-on-top rectangle.
+- [x] Audio widget has independent horizontal and vertical outer margins.
+- [x] Task Buttons have separately configurable horizontal and vertical spacing.
+- [x] Monitor-filtered task buttons use the configured placement's monitor instead of the potentially stale panel HWND monitor.
+- [x] Reconcile application/window membership every 750ms; skip UI rebuilds if the set is unchanged.
+- [x] Retain last-known monitor for minimized windows to keep the task button recoverable.
+- [x] Optional hover window previews use DwmRegisterThumbnail, with title/icon fallback for minimized or unsupported windows.
+- [x] BBL audio flyout follows the original clicked icon using anchor coordinates, clamps into the same monitor's working area, and repositions when layout changes.
+- [x] Repeated click on the same BBL audio button toggles the flyout closed (guard against WPF Deactivated before Click).
+- [ ] Manual tests on Windows 11 with Start11, especially layered auto-hide visual correctness and DWM thumbnail rendering for minimized UWP/Win32 apps.
+- [ ] Investigate further shell notifications if any application continues to disappear after movement; screenshots and actual bar definitions are needed to isolate missing TaskButtons widgets.
+
+**Windows native Quick Settings limitation:** Win+A is shell-controlled, not per-anchor.
+Use Audio Control → disable **Open the Windows audio flyout** to select the BBL-local, button-anchored flyout.

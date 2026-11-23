@@ -71,4 +71,38 @@ public class BblStartAndPositionTests
         var customCopy = Assert.IsType<AudioControlItem>(SettingsService.CloneItem(copy));
         Assert.False(customCopy.UseWindowsAudioFlyout);
     }
+    [Fact]
+    public void Task_buttons_previews_and_vertical_spacing_round_trip()
+    {
+        var original = new TaskButtonsItem
+        {
+            ShowWindowPreviews = false,
+            HorizontalSpacing = 11,
+            VerticalSpacing = 19,
+        };
+        var clone = Assert.IsType<TaskButtonsItem>(SettingsService.CloneItem(original));
+        Assert.False(clone.ShowWindowPreviews);
+        Assert.Equal(11, clone.HorizontalSpacing);
+        Assert.Equal(19, clone.VerticalSpacing);
+    }
+
+    [Fact]
+    public void Audio_widget_margins_round_trip_independently()
+    {
+        var original = new AudioControlItem
+        {
+            HorizontalMargin = 14,
+            VerticalMargin = 7,
+        };
+        var clone = Assert.IsType<AudioControlItem>(SettingsService.CloneItem(original));
+        Assert.Equal(14, clone.HorizontalMargin);
+        Assert.Equal(7, clone.VerticalMargin);
+    }
+
+    [Fact]
+    public void Preview_feature_is_enabled_for_new_task_button_items()
+    {
+        Assert.True(new TaskButtonsItem().ShowWindowPreviews);
+    }
+
 }
