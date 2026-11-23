@@ -1,0 +1,42 @@
+name: Bootstrap BetterBarLuxe source
+
+# One-time import of the exact BetterBar revision matching the supplied source ZIP.
+on:
+  push:
+    paths:
+      - .github/workflows/bootstrap-import.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the new repository
+        uses: actions/checkout@v4
+
+      - name: Import pinned upstream source (no code execution)
+        shell: bash
+        env:
+          UPSTREAM_SHA: 154480b0182fe6c9f8445e02fb93a0623ff55fef
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bbl-upstream"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://api.github.com/repos/Renbo2024/better-bar/tarball/$UPSTREAM_SHA" \
+            -o "$RUNNER_TEMP/bbl-upstream.tar.gz"
+          tar -xzf "$RUNNER_TEMP/bbl-upstream.tar.gz" \
+            -C "$RUNNER_TEMP/bbl-upstream" --strip-components=1
+          test -f "$RUNNER_TEMP/bbl-upstream/BetterBar.sln"
+          test -f "$RUNNER_TEMP/bbl-upstream/LICENSE"
+          test -f "$RUNNER_TEMP/bbl-upstream/THIRD-PARTY-NOTICES.md"
+          cp -a "$RUNNER_TEMP/bbl-upstream/." "$GITHUB_WORKSPACE/"
+          # Self-remove the bootstrap workflow; normal CI is added separately.
+          rm -f .github/workflows/bootstrap-import.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import BetterBar upstream source (154480b)"
+          git push origin HEAD:main
