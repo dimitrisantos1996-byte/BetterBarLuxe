@@ -26,9 +26,9 @@ jobs:
       - name: Publish portable development build
         shell: pwsh
         run: dotnet publish BetterBarApp/BetterBarApp.csproj --configuration Release --no-restore --output "$env:RUNNER_TEMP\BetterBarLuxe"
-      - name: Upload development build
-        uses: actions/upload-artifact@v4
-        with:
-          name: BBL-development-build
-          path: ${{ runner.temp }}\BetterBarLuxe\
-          retention-days: 7
+      # GitHub artifact upload is temporarily disabled: this account currently
+      # has no free GitHub Actions artifact storage quota. The portable output
+      # is still published to RUNNER_TEMP\\BetterBarLuxe on bblbuild.
+      - name: Show local development build path
+        shell: pwsh
+        run: Write-Host "Local build at $env:RUNNER_TEMP\\BetterBarLuxe"
