@@ -21,6 +21,8 @@ public partial class PanelWindow : AppBarWindow
     private readonly PanelConfig   _panel;   // placement: monitor + edge
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
+    private PanelBlurUnderlay? _nativeBlur;
+    private bool _blurSyncQueued;
     private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
@@ -52,6 +54,15 @@ public partial class PanelWindow : AppBarWindow
         AutoHideElement = OuterGrid;
         if (panel.AutoHide) AutoHideShowMargin = 2;
 
+        Closed += (_, _) =>
+        {
+            _nativeBlur?.Dispose();
+            _nativeBlur = null;
+        };
+        LocationChanged += (_, _) => QueueBackdropSync();
+        SizeChanged += (_, _) => QueueBackdropSync();
+        IsVisibleChanged += (_, _) => QueueBackdropSync();
+
         ItemsHost.ItemOrientation = IsVertical(panel.Position)
             ? Orientation.Vertical : Orientation.Horizontal;
 
@@ -72,27 +83,59 @@ public partial class PanelWindow : AppBarWindow
     {
         var tint = PanelBackdropService.EffectiveColour();
         bool wantsBlur = PanelBackdropService.WantsBlur(_panel.AutoHide);
-        if (wantsBlur && !_layeredForBackdrop)
+        if (wantsBlur && _layeredForBackdrop && _hwnd != IntPtr.Zero)
         {
-            bool supported = PanelBackdropService.EnableBlur(_hwnd, tint);
-            if (supported)
+            _nativeBlur ??= PanelBlurUnderlay.TryCreate(_hwnd);
+            if (_nativeBlur != null)
             {
+                // WPF is always layered with working per-pixel transparency.
+                // A separate click-through Win32 window behind it provides
+                // the blur, so the WPF client cannot paint black over the DWM.
                 Background = Brushes.Transparent;
-                // A low-alpha overlay tints native Desktop Acrylic without
-                // hiding the frosted desktop behind an opaque WPF rectangle.
-                byte overlayAlpha = (byte)Math.Min(110,
-                    (int)Math.Round(tint.A * 0.40));
-                OuterGrid.Background = new SolidColorBrush(Color.FromArgb(
-                    overlayAlpha, tint.R, tint.G, tint.B));
+                OuterGrid.Background = new SolidColorBrush(
+                    PanelBackdropService.BlurOverlay(tint,
+                        AppPrefs.TaskbarBlurVisibility));
+                QueueBackdropSync();
                 return;
             }
         }
 
-        PanelBackdropService.DisableBlur(_hwnd);
+        _nativeBlur?.Dispose();
+        _nativeBlur = null;
+
+        // If Windows refuses native blur, fall back to *working transparency*.
+        // Do not make an unsupported backdrop turn into a black or solid bar.
+        if (wantsBlur && _layeredForBackdrop)
+            tint = Color.FromArgb((byte)Math.Min(tint.A, 160),
+                tint.R, tint.G, tint.B);
+
         var surface = new SolidColorBrush(tint);
         surface.Freeze();
         Background = _layeredForBackdrop ? Brushes.Transparent : surface;
         OuterGrid.Background = surface;
+    }
+
+    private void QueueBackdropSync()
+    {
+        if (_blurSyncQueued || _nativeBlur == null) return;
+        _blurSyncQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+            new Action(() =>
+            {
+                _blurSyncQueued = false;
+                _nativeBlur?.SyncPosition();
+            }));
+    }
+
+    private IntPtr BackdropWindowProc(IntPtr hwnd, int message,
+                                      IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // ManagedShell repositions its AppBar in physical pixels; the native
+        // background must track those moves even when WPF's logical geometry
+        // does not appear to change (DPI, hot-plug, taskbar reservations).
+        if (message is 0x0047 or 0x0005 or 0x0018 or 0x02E0)
+            QueueBackdropSync();
+        return IntPtr.Zero;
     }
 
     private static AppBarScreen ResolveScreen(PanelConfig panel)
@@ -272,6 +315,7 @@ public partial class PanelWindow : AppBarWindow
 
         _hwnd = Handle;   // set by the base
         if (_hwnd == IntPtr.Zero) return;
+        HwndSource.FromHwnd(_hwnd)?.AddHook(BackdropWindowProc);
 
         // (The base already hides us from Alt+Tab / the taskbar via WindowHelper.HideWindowFromTasks,
         //  so no manual WS_EX_TOOLWINDOW handling is needed here.)

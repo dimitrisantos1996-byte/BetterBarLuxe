@@ -18,6 +18,8 @@ public partial class AppearancePage : Page
         ThemeSelector.SelectedItem = ThemeService.Current.Name;
         TaskbarOpacityBox.Value = AppPrefs.TaskbarOpacity;
         TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
+        BlurVisibilitySlider.Value = AppPrefs.TaskbarBlurVisibility;
+        BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}%";
         IconTintEnabledBox.IsChecked = AppPrefs.IconTintEnabled;
         IconTintColourPicker.Value = AppPrefs.IconTintColour;
         IconTintModeBox.SelectedIndex = (int)AppPrefs.IconTintMode;
@@ -42,6 +44,18 @@ public partial class AppearancePage : Page
             return;
         AppPrefs.TaskbarOpacity = opacity;
         AppPrefs.TaskbarBlur = blur;
+        AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
+    }
+
+    private void BlurVisibility_Changed(object sender,
+                                        RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_loaded) return;
+        int visibility = (int)Math.Round(BlurVisibilitySlider.Value);
+        BlurVisibilityLabel.Text = $"{visibility}%";
+        if (visibility == AppPrefs.TaskbarBlurVisibility) return;
+        AppPrefs.TaskbarBlurVisibility = visibility;
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
     }

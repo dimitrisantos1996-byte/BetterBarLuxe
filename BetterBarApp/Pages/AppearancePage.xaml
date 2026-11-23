@@ -40,12 +40,26 @@
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Blur behind taskbar" FontWeight="SemiBold" FontSize="14"/>
-                    <TextBlock Text="Use Windows 11 acrylic blur behind the taskbar, tinted by your theme. Auto-hidden bars keep normal transparency instead."
+                    <TextBlock Text="Use a separate native Windows blur background behind BBL, with working WPF transparency on top. Auto-hidden bars continue using ordinary transparency."
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
             </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="Backdrop_Changed"/>
+            <StackPanel>
+                <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="Backdrop_Changed" Margin="0,0,0,10"/>
+                <DockPanel Margin="0,0,0,4">
+                    <TextBlock Text="Blur visibility" FontSize="12"/>
+                    <TextBlock x:Name="BlurVisibilityLabel" DockPanel.Dock="Right"
+                               TextAlignment="Right" FontSize="12"/>
+                </DockPanel>
+                <Slider x:Name="BlurVisibilitySlider"
+                        Minimum="0" Maximum="100" ValueChanged="BlurVisibility_Changed"
+                        SmallChange="5" LargeChange="10" TickFrequency="5"
+                        IsSnapToTickEnabled="True"/>
+                <TextBlock Text="Higher values reveal more of the blurred background; lower values add a stronger theme-colour tint. Windows sets the actual blur radius."
+                           TextWrapping="Wrap" FontSize="11"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
         </ui:CardControl>
 
         <ui:CardControl Margin="0,0,0,8">

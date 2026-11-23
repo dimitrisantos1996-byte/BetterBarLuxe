@@ -36,6 +36,10 @@ public static class AppPrefs
     /// Auto-hide bars use layered transparency instead of native acrylic.</summary>
     public static bool TaskbarBlur { get; set; } = false;
 
+    /// <summary>How visible the Windows blur appears through its theme-colour
+    /// overlay. Does not change Windows' fixed blur kernel radius.</summary>
+    public static int TaskbarBlurVisibility { get; set; } = 75;
+
     /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
     /// Default off; existing users retain every application's original icon.</summary>
     public static bool IconTintEnabled { get; set; } = false;
@@ -65,6 +69,7 @@ public static class AppPrefs
         public bool CaptureWindowsKey { get; set; } = false;
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
+        public int TaskbarBlurVisibility { get; set; } = 75;
         public bool IconTintEnabled { get; set; } = false;
         public string IconTintColour { get; set; } = "#A78BFA";
         public int IconTintStrength { get; set; } = 85;
@@ -91,6 +96,7 @@ public static class AppPrefs
                 CaptureWindowsKey = model.CaptureWindowsKey;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
+                TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
                 IconTintEnabled = model.IconTintEnabled;
                 IconTintColour = model.IconTintColour ?? "#A78BFA";
                 IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
@@ -125,6 +131,7 @@ public static class AppPrefs
                     CaptureWindowsKey = CaptureWindowsKey,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
+                    TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
                     IconTintEnabled = IconTintEnabled,
                     IconTintColour = IconTintColour,
                     IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),
