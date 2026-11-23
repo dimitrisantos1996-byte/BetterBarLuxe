@@ -64,12 +64,25 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="Max button width (px)" VerticalAlignment="Center"/>
-                            <TextBlock Text="The widest a button gets; buttons shrink below this to fit when space runs out."
+                            <TextBlock Text="Maximum horizontal button width, or button size on vertical bars. Supports compact 10 px buttons and shrinks further only when needed."
                                        FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <controls:NumericBox x:Name="MaxWidthBox" Minimum="40" Maximum="400" Step="10"
+                    <controls:NumericBox x:Name="MaxWidthBox" Minimum="10" Maximum="400" Step="1"
                                   MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Task icon size (px)" FontWeight="SemiBold"/>
+                            <TextBlock Text="Size of the app icon inside each task button (4–64 px). Large icons scale down to fit narrower buttons; works on horizontal and vertical taskbars."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <controls:NumericBox x:Name="IconSizeBox" Minimum="4" Maximum="64" Step="1"
+                                         MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>
 
                 <ui:CardControl Icon="{ui:SymbolIcon TextboxAlignMiddle24}" Margin="0,0,0,8">

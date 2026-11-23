@@ -126,3 +126,11 @@ Use Audio Control → disable **Open the Windows audio flyout** to select the BB
 4. Change task list grow-to-fill and spacers; ensure the Start button keeps its coordinate.
 5. Test native Windows audio flyout via speaker button: first click opens, second click closes without reopening. Also switch Audio Control to BBL popup and test the same.
 6. Close Quick Settings by clicking outside and reopening via the BBL button; report any stale logical-toggle case to refine shell state observation.
+
+## Compact task buttons and icon-size control (2026-11-23)
+- Task Buttons → **Task icon size (px)** is editable independently of button dimensions (4–64, default 16).
+- Task Buttons → **Max button width (px)** accepts 10–400 with 1 px increments (was 40–400, step 10).
+- Task icon dimensions are capped by the actual button content area so narrow icon-only buttons do not silently grow to 16 px.
+- Left/right taskbars now respect Max Button Width for their *square* task buttons. Previously these always occupied up to 52 px regardless of this setting; compact icons can now be centred within the bar thickness.
+- Both settings persist in BBL task-item JSON and apply live when saving the Task Buttons editor.
+- Manual desktop test: choose Icons only, Max button width 10 and Icon size 6 on a horizontal and vertical bar; confirm compact buttons, icons remain visible, hover previews still work and button click restores the correct window.

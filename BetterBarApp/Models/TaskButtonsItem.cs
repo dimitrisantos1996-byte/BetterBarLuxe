@@ -13,6 +13,8 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _rows           = 1;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _maxButtonWidth = 120;
+    // WPF logical pixels, not an OS icon asset size. Existing configurations use 16.
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int _iconSize = 16;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _showAllMonitors;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _growToFill;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))]
@@ -53,6 +55,7 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
             {
                 $"{Rows} row{(Rows == 1 ? "" : "s")}",
                 $"max {MaxButtonWidth}px",
+                $"icon {IconSize}px",
                 DisplayMode.ToString(),
                 ShowAllMonitors ? "all monitors" : "this monitor",
             };

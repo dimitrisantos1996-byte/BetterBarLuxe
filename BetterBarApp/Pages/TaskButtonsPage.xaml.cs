@@ -26,6 +26,7 @@ public partial class TaskButtonsPage : Page
             DisplayModeBox.SelectedIndex = (int)_item.DisplayMode;
             RowsBox.Value = _item.Rows;
             MaxWidthBox.Value = _item.MaxButtonWidth;
+            IconSizeBox.Value = _item.IconSize;
             GrowBox.IsChecked  = _item.GrowToFill;
             AccentThicknessBox.Value = _item.AccentThickness;
             AccentColorPicker.Value  = _item.AccentColor;
@@ -56,6 +57,7 @@ public partial class TaskButtonsPage : Page
         if (!_loaded || _item == null) return;
         _item.Rows = RowsBox.Value;
         _item.MaxButtonWidth = MaxWidthBox.Value;
+        _item.IconSize = IconSizeBox.Value;
         _item.ShowAllMonitors = MonitorCombo.SelectedIndex == 1;
         _item.GrowToFill = GrowBox.IsChecked == true;
         _item.AccentThickness = AccentThicknessBox.Value;

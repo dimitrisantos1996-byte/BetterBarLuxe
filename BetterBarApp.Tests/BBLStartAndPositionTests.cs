@@ -137,4 +137,37 @@ public class BblStartAndPositionTests
     public void Existing_Start_buttons_keep_normal_flow_without_explicit_dock()
         => Assert.Equal(StartButtonDock.Flow, new StartButtonItem().DockMode);
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(16)]
+    [InlineData(32)]
+    [InlineData(64)]
+    public void Task_icon_size_is_preserved_by_settings_clone(int pixels)
+    {
+        var original = new TaskButtonsItem { IconSize = pixels };
+        var clone = Assert.IsType<TaskButtonsItem>(SettingsService.CloneItem(original));
+        Assert.Equal(pixels, clone.IconSize);
+    }
+
+    [Fact]
+    public void Task_width_of_ten_pixels_is_preserved()
+    {
+        var original = new TaskButtonsItem
+        {
+            MaxButtonWidth = 10,
+            IconSize = 6,
+            DisplayMode = TaskButtonDisplayMode.IconsOnly,
+        };
+        var clone = Assert.IsType<TaskButtonsItem>(SettingsService.CloneItem(original));
+        Assert.Equal(10, clone.MaxButtonWidth);
+        Assert.Equal(6, clone.IconSize);
+        Assert.Equal(TaskButtonDisplayMode.IconsOnly, clone.DisplayMode);
+    }
+
+    [Fact]
+    public void Existing_task_button_settings_keep_sixteen_pixel_icon_default()
+        => Assert.Equal(16, new TaskButtonsItem().IconSize);
+
 }

@@ -44,6 +44,30 @@ public partial class TaskButtonsControl : UserControl
     private double VGap => Math.Max(0, _item.VerticalSpacing);      // independent vertical gap
     private const double Pad = 2;
 
+    // A tiny button may need to display an even smaller icon. Keep the requested
+    // size as the upper bound and scale it down when the available button content
+    // rectangle is smaller; never let the icon force a button above MaxButtonWidth.
+    private double ConfiguredIconSize => Math.Clamp(_item.IconSize, 4, 64);
+    private double VerticalButtonSize(double barWidth) =>
+        Math.Max(1, Math.Min(Math.Min(52, Math.Max(10, _item.MaxButtonWidth)),
+                             Math.Max(1, barWidth - 2 * Pad)));
+
+    private void FitIcon(WindowButton button)
+    {
+        if (button.Icon.Visibility != Visibility.Visible) return;
+        // TaskButton's ContentPresenter consumes Padding on all sides.
+        double inset = button.Button.Padding.Left + button.Button.Padding.Right;
+        double availableWidth = Math.Max(1, button.W - inset);
+        double availableHeight = Math.Max(1, button.H -
+            button.Button.Padding.Top - button.Button.Padding.Bottom);
+        if (button.Icon.Margin.Right > 0)
+            availableWidth = Math.Max(1, availableWidth - button.Icon.Margin.Right);
+        double size = Math.Max(1, Math.Min(ConfiguredIconSize,
+            Math.Min(availableWidth, availableHeight)));
+        button.Icon.Width = size;
+        button.Icon.Height = size;
+    }
+
     private double _lastWidth  = -1;
     private double _lastHeight = -1;
     private bool   _syncQueued;
@@ -262,12 +286,12 @@ public partial class TaskButtonsControl : UserControl
         bool labelVisible = mode != TaskButtonDisplayMode.IconsOnly;
         var icon = new Image
         {
-            Width = 16, Height = 16,
+            Width = ConfiguredIconSize, Height = ConfiguredIconSize,
             Source = w.Icon,
             Stretch = Stretch.Uniform,
             SnapsToDevicePixels = true,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, labelVisible ? 6 : 0, 0),
+            Margin = new Thickness(0, 0, iconVisible && labelVisible ? 6 : 0, 0),
             Visibility = iconVisible ? Visibility.Visible : Visibility.Collapsed,
         };
 
@@ -300,6 +324,9 @@ public partial class TaskButtonsControl : UserControl
                 ? new Thickness(2)
                 : new Thickness(_item.TextMargin),
             Visibility = Visibility.Collapsed,           // hidden until Layout gives it a slot + width
+            HorizontalContentAlignment = labelVisible
+                ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+            ClipToBounds = true,
         };
         TaskButtonState.SetIsActive(btn, w.State == ApplicationWindow.WindowState.Active);
 
@@ -356,7 +383,7 @@ public partial class TaskButtonsControl : UserControl
         if (n == 0) return 0;
         int rows    = Math.Max(1, _item.Rows);
         int numCols = (int)Math.Ceiling((double)n / rows);
-        double maxBtnW = Math.Max(8, _item.MaxButtonWidth);
+        double maxBtnW = Math.Max(10, _item.MaxButtonWidth);
         return numCols * maxBtnW + (numCols - 1) * HGap + 2 * Pad;
     }
 
@@ -366,7 +393,7 @@ public partial class TaskButtonsControl : UserControl
         if (_verticalBar)
         {
             double w = double.IsInfinity(constraint.Width) ? 48 : constraint.Width;
-            double button = Math.Min(52, Math.Max(8, w - 2 * Pad));
+            double button = VerticalButtonSize(w);
             double desired = Math.Max(1, _order.Count) * (button + VGap) + 2 * Pad;
             return new Size(w, double.IsInfinity(constraint.Height) ? desired : constraint.Height);
         }
@@ -391,17 +418,20 @@ public partial class TaskButtonsControl : UserControl
         {
             _accentBrush = AccentBrush();
             _unselectedAccentBrush = UnselectedAccentBrush();
-            double buttonSize = Math.Min(52, Math.Max(8, ActualWidth - 2 * Pad));
+            double buttonSize = VerticalButtonSize(ActualWidth);
             for (int i = 0; i < _order.Count; i++)
             {
                 if (!_buttons.TryGetValue(_order[i], out var wb)) continue;
-                wb.X = Pad;
-                wb.Y = Pad + i * (buttonSize + VGap);
-                wb.W = Math.Max(1, ActualWidth - 2 * Pad);
+                wb.W = buttonSize;
                 wb.H = buttonSize;
+                // Centre a compact task in the bar's thickness rather than
+                // stretching an invisible hit target across the whole bar.
+                wb.X = Math.Max(0, (ActualWidth - buttonSize) / 2);
+                wb.Y = Pad + i * (buttonSize + VGap);
                 wb.Button.Width = wb.W;
                 wb.Button.Height = wb.H;
                 wb.Button.Visibility = Visibility.Visible;
+                FitIcon(wb);
                 Canvas.SetLeft(wb.Button, wb.X);
                 Canvas.SetTop(wb.Button, wb.Y);
                 ApplyAccent(wb);
@@ -420,7 +450,7 @@ public partial class TaskButtonsControl : UserControl
         double availH    = ActualHeight - 2 * Pad;
         double rowHeight = Math.Max(8, Math.Floor((availH - (rows - 1) * VGap) / rows));
         int    numCols   = (int)Math.Ceiling((double)n / rows);
-        double maxBtnW   = Math.Max(8, _item.MaxButtonWidth);
+        double maxBtnW   = Math.Max(10, _item.MaxButtonWidth);
         double gaps      = (numCols - 1) * HGap;
 
         // MaxButtonWidth is a ceiling; if the granted width is smaller, shrink uniformly (no minimum).
@@ -458,6 +488,7 @@ public partial class TaskButtonsControl : UserControl
             wb.Button.Visibility = Visibility.Visible;
             wb.Button.Width  = btnW;
             wb.Button.Height = rowHeight;
+            FitIcon(wb);
             Canvas.SetLeft(wb.Button, wb.X);
             Canvas.SetTop(wb.Button, wb.Y);
 
