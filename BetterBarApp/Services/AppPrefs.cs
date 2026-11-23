@@ -36,6 +36,13 @@ public static class AppPrefs
     /// Auto-hide bars use layered transparency instead of native acrylic.</summary>
     public static bool TaskbarBlur { get; set; } = false;
 
+    /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
+    /// Default off; existing users retain every application's original icon.</summary>
+    public static bool IconTintEnabled { get; set; } = false;
+    public static string IconTintColour { get; set; } = "#A78BFA";
+    public static int IconTintStrength { get; set; } = 85;
+    public static IconTintMode IconTintMode { get; set; } = IconTintMode.Tint;
+
     // ── Legacy global search config (pre per-button search) ──────────────────────
     // Search config now lives on each StartButtonItem. These fields are still loaded
     // from app.json so the one-time migration in App startup can copy old global
@@ -58,6 +65,10 @@ public static class AppPrefs
         public bool CaptureWindowsKey { get; set; } = false;
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
+        public bool IconTintEnabled { get; set; } = false;
+        public string IconTintColour { get; set; } = "#A78BFA";
+        public int IconTintStrength { get; set; } = 85;
+        public IconTintMode IconTintMode { get; set; } = IconTintMode.Tint;
         // Legacy global search fields — read for migration, written as null going forward.
         public List<SearchLocation>? SearchLocations { get; set; }
         public bool FrecencyApps        { get; set; }
@@ -80,6 +91,11 @@ public static class AppPrefs
                 CaptureWindowsKey = model.CaptureWindowsKey;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
+                IconTintEnabled = model.IconTintEnabled;
+                IconTintColour = model.IconTintColour ?? "#A78BFA";
+                IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
+                IconTintMode = Enum.IsDefined(model.IconTintMode)
+                    ? model.IconTintMode : IconTintMode.Tint;
                 LegacySearchLocations    = model.SearchLocations ?? new();
                 LegacyFrecencyApps        = model.FrecencyApps;
                 LegacyFrecencySettings    = model.FrecencySettings;
@@ -109,6 +125,10 @@ public static class AppPrefs
                     CaptureWindowsKey = CaptureWindowsKey,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
+                    IconTintEnabled = IconTintEnabled,
+                    IconTintColour = IconTintColour,
+                    IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),
+                    IconTintMode = IconTintMode,
                     SearchWeights     = SearchWeights,
                 }, Opts));
         }
