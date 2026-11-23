@@ -1,6 +1,6 @@
 name: Bootstrap BetterBarLuxe source
 
-# One-time import of the exact BetterBar revision matching the supplied source ZIP.
+# One-time import of the exact BetterBar revision matching the user's source ZIP.
 on:
   push:
     paths:
@@ -12,31 +12,37 @@ permissions:
 
 jobs:
   import:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, bblbuild]
     steps:
-      - name: Check out the new repository
+      - name: Check out new repository
         uses: actions/checkout@v4
 
       - name: Import pinned upstream source (no code execution)
-        shell: bash
+        shell: powershell
         env:
           UPSTREAM_SHA: 154480b0182fe6c9f8445e02fb93a0623ff55fef
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bbl-upstream"
-          curl --fail --location --retry 3 --silent --show-error \
-            "https://api.github.com/repos/Renbo2024/better-bar/tarball/$UPSTREAM_SHA" \
-            -o "$RUNNER_TEMP/bbl-upstream.tar.gz"
-          tar -xzf "$RUNNER_TEMP/bbl-upstream.tar.gz" \
-            -C "$RUNNER_TEMP/bbl-upstream" --strip-components=1
-          test -f "$RUNNER_TEMP/bbl-upstream/BetterBar.sln"
-          test -f "$RUNNER_TEMP/bbl-upstream/LICENSE"
-          test -f "$RUNNER_TEMP/bbl-upstream/THIRD-PARTY-NOTICES.md"
-          cp -a "$RUNNER_TEMP/bbl-upstream/." "$GITHUB_WORKSPACE/"
-          # Self-remove the bootstrap workflow; normal CI is added separately.
-          rm -f .github/workflows/bootstrap-import.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          $ErrorActionPreference = "Stop"
+          $zip = Join-Path $env:RUNNER_TEMP 'bbl-upstream.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'bbl-upstream-src'
+          $url = "https://github.com/Renbo2024/better-bar/archive/$env:UPSTREAM_SHA.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          if (Test-Path $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          $root = Get-ChildItem -LiteralPath $dest -Directory | Select-Object -First 1
+          if (-not $root) { throw "No source found in upstream archive" }
+          foreach ($name in @('BetterBar.sln','LICENSE','THIRD-PARTY-NOTICES.md')) {
+            if (-not (Test-Path (Join-Path $root.FullName $name))) { throw "Missing $name" }
+          }
+          Get-ChildItem -LiteralPath $root.FullName -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $env:GITHUB_WORKSPACE -Force -Recurse
+          }
+          Set-Location $env:GITHUB_WORKSPACE
+          Remove-Item -LiteralPath '.github/workflows/bootstrap-import.yml' -Force
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
-          git commit -m "Import BetterBar upstream source (154480b)"
+          git commit -m 'Import BetterBar source (154480b)'
+          if ($LASTEXITCODE -ne 0) { throw 'Git commit failed' }
           git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw 'Git push failed' }
