@@ -237,18 +237,9 @@ public partial class SystemTrayControl : UserControl
 
     private static bool SameIconSlots(
         IReadOnlyList<TrayIconSnapshot> previous,
-        IReadOnlyList<TrayIconSnapshot> current)
-    {
-        if (previous.Count != current.Count) return false;
-        for (int i = 0; i < current.Count; i++)
-        {
-            if (!string.Equals(previous[i].Identifier, current[i].Identifier,
-                    StringComparison.OrdinalIgnoreCase)
-                || !ReferenceEquals(previous[i].Source, current[i].Source))
-                return false;
-        }
-        return true;
-    }
+        IReadOnlyList<TrayIconSnapshot> current) =>
+        TrayVisualIdentity.SameSlots(previous, current,
+            static icon => icon.Identifier, static icon => icon.Source);
 
     private static void RefreshExistingIconTiles(
         UIElementCollection children,
