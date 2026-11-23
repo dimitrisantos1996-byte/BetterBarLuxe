@@ -105,5 +105,5 @@ jobs:
 
           Write-Host "BBL_TEST_BUILD=$destination"
           "### BBL test build" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          "Build saved to: \`$destination\`" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          "Executable: \`$destination\BetterBarApp.exe\`" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Build saved to: $destination" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Executable: $destination\BetterBarApp.exe" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
