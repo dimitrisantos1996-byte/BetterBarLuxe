@@ -1,5 +1,6 @@
 using BetterBarApp.Services;
-using System.Windows.Media;
+using Color = System.Windows.Media.Color;
+using Colors = System.Windows.Media.Colors;
 using Xunit;
 
 namespace BetterBarApp.Tests;
