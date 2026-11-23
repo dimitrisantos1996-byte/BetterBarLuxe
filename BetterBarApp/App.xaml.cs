@@ -27,6 +27,7 @@ namespace BetterBarApp
             // Apply the saved theme before panels are built so they're born with
             // the right palette (DynamicResource would update them live anyway).
             ThemeService.Initialize();
+            IconTintService.Initialize();
             // Put WPF-UI into Dark so the FluentWindow settings app gets the dark Mica
             // chrome and themed controls. This is independent of the taskbar palette.
             Wpf.Ui.Appearance.ApplicationThemeManager.Apply(

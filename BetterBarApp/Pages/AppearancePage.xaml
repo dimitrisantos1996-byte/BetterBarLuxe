@@ -48,6 +48,38 @@
             <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="Backdrop_Changed"/>
         </ui:CardControl>
 
+        <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Automatic taskbar icon tint" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Recolour running apps, launcher, tray and BBL's built-in icons. Original icons are preserved; disabling instantly restores their colours."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel>
+                <ui:ToggleSwitch x:Name="IconTintEnabledBox" Click="IconTint_Changed" Margin="0,0,0,12"/>
+                <TextBlock Text="Tint colour" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                <controls:ColorPickerButton x:Name="IconTintColourPicker"
+                                            AllowDefault="False" ShowAlpha="False"
+                                            ValueChanged="IconTint_Changed" Margin="0,0,0,10"/>
+                <TextBlock Text="Rendering style" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                <ComboBox x:Name="IconTintModeBox" MinWidth="230" HorizontalAlignment="Left"
+                          SelectionChanged="IconTint_Changed" Margin="0,0,0,12">
+                    <ComboBoxItem Content="Colour tint (retain shading and detail)"/>
+                    <ComboBoxItem Content="Monochrome (one solid colour)"/>
+                </ComboBox>
+                <DockPanel Margin="0,0,0,5">
+                    <TextBlock Text="Tint intensity" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="IconTintStrengthLabel" Text="85%" DockPanel.Dock="Right"
+                               Margin="12,0,0,0"/>
+                </DockPanel>
+                <Slider x:Name="IconTintStrengthSlider" Minimum="0" Maximum="100"
+                        TickFrequency="5" IsSnapToTickEnabled="True" SmallChange="5"
+                        LargeChange="10" HorizontalAlignment="Stretch"
+                        ValueChanged="IconTint_Changed"/>
+            </StackPanel>
+        </ui:CardControl>
+
         <ui:CardControl Grid.Row="2" Icon="{ui:SymbolIcon Edit24}">
             <ui:CardControl.Header>
                 <StackPanel>

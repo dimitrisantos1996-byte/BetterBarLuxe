@@ -18,6 +18,11 @@ public partial class AppearancePage : Page
         ThemeSelector.SelectedItem = ThemeService.Current.Name;
         TaskbarOpacityBox.Value = AppPrefs.TaskbarOpacity;
         TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
+        IconTintEnabledBox.IsChecked = AppPrefs.IconTintEnabled;
+        IconTintColourPicker.Value = AppPrefs.IconTintColour;
+        IconTintModeBox.SelectedIndex = (int)AppPrefs.IconTintMode;
+        IconTintStrengthSlider.Value = AppPrefs.IconTintStrength;
+        IconTintStrengthLabel.Text = $"{AppPrefs.IconTintStrength}%";
         _loaded = true;
     }
 
@@ -39,6 +44,28 @@ public partial class AppearancePage : Page
         AppPrefs.TaskbarBlur = blur;
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
+    }
+
+    private void IconTint_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        bool enabled = IconTintEnabledBox.IsChecked == true;
+        string colour = IconTintColourPicker.Value;
+        int strength = (int)Math.Round(IconTintStrengthSlider.Value);
+        var mode = IconTintModeBox.SelectedIndex == 1
+            ? IconTintMode.Monochrome : IconTintMode.Tint;
+        IconTintStrengthLabel.Text = $"{strength}%";
+        if (AppPrefs.IconTintEnabled == enabled &&
+            AppPrefs.IconTintColour == colour &&
+            AppPrefs.IconTintStrength == strength &&
+            AppPrefs.IconTintMode == mode) return;
+
+        AppPrefs.IconTintEnabled = enabled;
+        AppPrefs.IconTintColour = colour;
+        AppPrefs.IconTintStrength = strength;
+        AppPrefs.IconTintMode = mode;
+        AppPrefs.Save();
+        IconTintService.NotifySettingsChanged();
     }
 
     private void OpenEditor_Click(object sender, RoutedEventArgs e) =>
