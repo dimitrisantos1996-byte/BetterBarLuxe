@@ -33,9 +33,13 @@ public static class PanelBackdropCapture
             // Modern Windows excludes the whole window from the compositor's
             // screenshot instead of leaving a black rectangle.
             // WPF layered windows on older Windows builds may refuse this.
-            return SetWindowDisplayAffinity(hwnd, 0x00000011)
-                && GetWindowDisplayAffinity(hwnd, out uint actual)
-                && actual == 0x00000011;
+            if (!SetWindowDisplayAffinity(hwnd, 0x00000011)) return false;
+            if (GetWindowDisplayAffinity(hwnd, out uint actual) &&
+                actual == 0x00000011) return true;
+            // Some compositors report a successful Set but silently decline
+            // the affinity. Do not leave the taskbar hidden in recordings.
+            SetWindowDisplayAffinity(hwnd, 0);
+            return false;
         }
         catch (EntryPointNotFoundException) { return false; }
         catch (DllNotFoundException) { return false; }
@@ -46,9 +50,9 @@ public static class PanelBackdropCapture
         if (hwnd == IntPtr.Zero) return;
         try
         {
-            if (GetWindowDisplayAffinity(hwnd, out uint current) &&
-                current == 0x00000011)
-                SetWindowDisplayAffinity(hwnd, 0);
+            // We only ever manage BBL's own HWND, so clearing on shutdown is
+            // safe even if a previous GetWindowDisplayAffinity call failed.
+            SetWindowDisplayAffinity(hwnd, 0);
         }
         catch { }
     }

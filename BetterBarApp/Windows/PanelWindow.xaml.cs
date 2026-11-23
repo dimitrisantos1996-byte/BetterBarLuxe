@@ -26,6 +26,7 @@ public partial class PanelWindow : AppBarWindow
     private DispatcherTimer? _blurCaptureTimer;
     private bool _blurSessionRunning;
     private bool _captureExcluded;
+    private int _failedLiveCaptures;
     private bool _staticCaptureAttempted;
     private int _blurGeneration;
     private readonly bool _layeredForBackdrop;
@@ -111,6 +112,7 @@ public partial class PanelWindow : AppBarWindow
     {
         if (_blurSessionRunning) return;
         _blurSessionRunning = true;
+        _failedLiveCaptures = 0;
         _staticCaptureAttempted = false;
         int generation = ++_blurGeneration;
 
@@ -148,6 +150,7 @@ public partial class PanelWindow : AppBarWindow
         if (_captureExcluded)
             PanelBackdropCapture.RestoreWindow(_hwnd);
         _captureExcluded = false;
+        _failedLiveCaptures = 0;
         _staticCaptureAttempted = false;
         BlurBackdropImage.Source = null;
         BlurBackdropImage.Visibility = Visibility.Collapsed;
@@ -161,13 +164,22 @@ public partial class PanelWindow : AppBarWindow
         var frame = PanelBackdropCapture.Capture(_hwnd);
         if (frame == null)
         {
-            // Never display a failed/black frame: if a previous one is valid,
-            // keep it; otherwise ordinary transparency remains visible.
-            if (BlurBackdropImage.Source == null)
-                PanelBackdropCapture.SetStatus(
-                    "Desktop capture unavailable; transparency fallback");
+            // Some drivers accept display affinity yet still return black/flat
+            // frames from GDI. Retry briefly, then fall back to a one-time
+            // unobstructed snapshot rather than painting black or spinning.
+            if (++_failedLiveCaptures >= 4)
+            {
+                _blurCaptureTimer?.Stop();
+                _blurCaptureTimer = null;
+                PanelBackdropCapture.RestoreWindow(_hwnd);
+                _captureExcluded = false;
+                CaptureStaticBackdrop(generation);
+            }
+            else if (BlurBackdropImage.Source == null)
+                PanelBackdropCapture.SetStatus("Retrying desktop capture…");
             return;
         }
+        _failedLiveCaptures = 0;
         DrawCapturedBackdrop(frame);
         PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
     }
