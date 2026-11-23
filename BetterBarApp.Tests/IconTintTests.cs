@@ -69,4 +69,66 @@ public class IconTintTests
             Colors.Black, IconTintMode.Monochrome, 250);
         Assert.Equal(new byte[] { 0, 0, 0, 1 }, pixels);
     }
+    [Fact]
+    public void Smart_tint_preserves_white_but_recolours_saturated_and_dark_pixels()
+    {
+        byte[] pixels =
+        [
+            255, 255, 255, 230, // pure white highlight, preserve RGB and alpha
+            210, 210, 210, 255, // near-white neutral, partially retain
+            40, 100, 240, 255,  // orange/blue saturated, tint normally
+            50, 50, 50, 140,    // dark neutral, tint normally
+        ];
+        byte[] original = (byte[])pixels.Clone();
+        IconTintService.TintPixelsBgra32(pixels,
+            Color.FromRgb(0x80, 0x20, 0x90), IconTintMode.SmartTint, 100);
+
+        Assert.Equal(new byte[] { 255, 255, 255, 230 }, pixels.Take(4));
+        Assert.Equal(original[7], pixels[7]);
+        Assert.Equal(original[11], pixels[11]);
+        Assert.Equal(original[15], pixels[15]);
+        Assert.NotEqual(original.Skip(4).Take(3), pixels.Skip(4).Take(3));
+        Assert.NotEqual(original.Skip(8).Take(3), pixels.Skip(8).Take(3));
+        Assert.NotEqual(original.Skip(12).Take(3), pixels.Skip(12).Take(3));
+    }
+
+    [Fact]
+    public void Smart_tint_keeps_a_near_white_highlight_nearly_identical()
+    {
+        byte[] pixels = [245, 247, 249, 255]; // B G R, nearly white
+        byte[] source = (byte[])pixels.Clone();
+        IconTintService.TintPixelsBgra32(pixels,
+            Colors.Purple, IconTintMode.SmartTint, 100);
+        for (int i = 0; i < 3; i++)
+            Assert.InRange(Math.Abs(pixels[i] - source[i]), 0, 5);
+    }
+
+    [Fact]
+    public void Smart_tint_preserves_transparent_pixels_and_zero_intensity()
+    {
+        byte[] pixels = [255, 255, 255, 0, 40, 60, 100, 128];
+        byte[] copy = (byte[])pixels.Clone();
+        IconTintService.TintPixelsBgra32(pixels, Colors.Lime,
+            IconTintMode.SmartTint, 0);
+        Assert.Equal(copy, pixels);
+        IconTintService.TintPixelsBgra32(pixels, Colors.Lime,
+            IconTintMode.SmartTint, 100);
+        Assert.Equal(copy.Take(4), pixels.Take(4));
+        Assert.Equal(128, pixels[7]);
+    }
+
+    [Theory]
+    [InlineData(255, 255, 255, 1)]
+    [InlineData(245, 245, 245, 1)]
+    [InlineData(255, 120, 120, 0)]
+    [InlineData(100, 100, 100, 0)]
+    [InlineData(200, 190, 200, 0)]
+    public void Smart_white_recognition_is_saturation_aware(
+        int red, int green, int blue, int expectedWhite)
+    {
+        double retention = IconTintService.WhiteRetention(red, green, blue);
+        if (expectedWhite == 1) Assert.InRange(retention, 0.9, 1);
+        else Assert.Equal(0, retention);
+    }
+
 }
