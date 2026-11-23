@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BetterBarApp.Models;
+using BetterBarApp.Services;
 using BetterBarApp.Services.Weather;
 using BetterBarApp.Windows;
 using Wpf.Ui.Controls;
