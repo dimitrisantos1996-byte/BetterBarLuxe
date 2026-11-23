@@ -393,7 +393,7 @@ public partial class SystemTrayControl : UserControl
         e.Handled = true;
     }
 
-    private static void Highlight(Border zone, DragEventArgs e)
+    private void Highlight(Border zone, DragEventArgs e)
     {
         AcceptDrag(e);
         zone.Background = e.Effects == DragDropEffects.Move ? DropHover : DropRest;

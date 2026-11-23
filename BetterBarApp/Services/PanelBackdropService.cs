@@ -55,7 +55,7 @@ public static class PanelBackdropService
         {
             // Compatibility path for older Windows 10/11: ACCENT_ENABLE_ACRYLICBLURBEHIND.
             // Only use when the supported Windows 11 DWM backdrop was unavailable.
-            uint opacity = (uint)Math.Clamp(tint.A, 1, 225);
+            uint opacity = (uint)Math.Clamp((int)tint.A, 1, 225);
             uint abgr = (opacity << 24) | ((uint)tint.B << 16) |
                         ((uint)tint.G << 8) | tint.R;
             return SetAccent(hwnd, 4, unchecked((int)abgr));
