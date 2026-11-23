@@ -182,14 +182,15 @@ public partial class BarEditorPage : Page
 
     private void Items_PreviewDown(object sender, MouseButtonEventArgs e)
     {
-        _itemDragStart     = e.GetPosition(null);
-        _itemDragCandidate = (e.OriginalSource as FrameworkElement)?.DataContext as BarItem;
+        _itemDragStart = e.GetPosition(ItemsList);
+        // A drag can start only from the explicit handle; normal controls remain clickable.
+        _itemDragCandidate = (sender as FrameworkElement)?.DataContext as BarItem;
     }
 
     private void Items_PreviewMove(object sender, MouseEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed || _itemDragCandidate is null) return;
-        var diff = e.GetPosition(null) - _itemDragStart;
+        var diff = e.GetPosition(ItemsList) - _itemDragStart;
         if (Math.Abs(diff.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(diff.Y) < SystemParameters.MinimumVerticalDragDistance) return;
 

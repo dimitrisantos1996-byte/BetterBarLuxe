@@ -3,15 +3,9 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="Advanced">
-    <Grid Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
 
         <TextBlock Grid.Row="0" Text="Advanced"
                    FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16"/>
@@ -80,5 +74,6 @@
             <ui:Button x:Name="UpdateButton" Icon="{ui:SymbolIcon ArrowDownload24}"
                        Content="Check for updates" Click="Update_Click"/>
         </ui:CardControl>
-    </Grid>
+        </StackPanel>
+    </ScrollViewer>
 </Page>

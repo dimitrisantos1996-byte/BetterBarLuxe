@@ -10,6 +10,7 @@ public partial class AdvancedPage : Page
     public AdvancedPage()
     {
         InitializeComponent();
+        PageScrolling.Attach(PageScroll, GetType().Name);
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
         InitUpdateCard();

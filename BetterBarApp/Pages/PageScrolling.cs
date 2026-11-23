@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -7,40 +8,80 @@ using System.Windows.Threading;
 namespace BetterBarApp.Pages;
 
 /// <summary>
-/// Shared behaviour for a settings page's scroll area: remembering the scroll position per page so
-/// navigating back lands where it was left, and making the scroller keyboard-focusable / key-aware so
-/// PageUp / PageDown scroll it without a mouse wheel.
+/// Makes the navigation pages scroll predictably even when WPF-UI's NavigationView measures its
+/// content with infinite height. Limits the inner viewer to the visible window viewport, without
+/// stealing keyboard focus away from textboxes, combos or colour pickers.
 /// </summary>
 internal static class PageScrolling
 {
-    private static readonly Dictionary<string, double> _offsets = new();
+    private static readonly Dictionary<string, double> Offsets = new();
+    private const double BottomPadding = 24;
 
-    public static void Attach(ScrollViewer sv, string key)
+    public static void Attach(ScrollViewer viewer, string key)
     {
-        sv.Focusable        = true;
-        sv.FocusVisualStyle = null;   // don't draw a focus rectangle around the whole page
+        viewer.Focusable = false;
+        viewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        viewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
 
-        // Scroll when PageUp/PageDown reach this scroller (it's focused, or a focused child bubbled the
-        // key up to it). Bails if the window-level handler already did it.
-        sv.PreviewKeyDown += (_, e) =>
+        Window? host = null;
+        SizeChangedEventHandler? onWindowResized = null;
+
+        void Resize()
         {
-            if (e.Handled || e.Key is not (Key.PageUp or Key.PageDown) || sv.ScrollableHeight <= 0) return;
-            if (e.Key == Key.PageDown) sv.PageDown(); else sv.PageUp();
+            if (host == null || !viewer.IsLoaded) return;
+            try
+            {
+                // NavigationView may give the page unlimited height. Viewer's own Grid * row
+                // is then also unlimited, so without MaxHeight its scrollbar never engages.
+                double top = viewer.TransformToAncestor(host)
+                                   .Transform(new Point(0, 0)).Y;
+                double viewport = Math.Max(100, host.ActualHeight - top - BottomPadding);
+                if (double.IsFinite(viewport) && Math.Abs(viewer.MaxHeight - viewport) > 0.5)
+                    viewer.MaxHeight = viewport;
+            }
+            catch (InvalidOperationException)
+            {
+                // The page was removed from NavigationView while a resize was pending.
+            }
+        }
+
+        viewer.Loaded += (_, _) =>
+        {
+            if (host != null && onWindowResized != null)
+                host.SizeChanged -= onWindowResized;
+            host = Window.GetWindow(viewer);
+            if (host != null)
+            {
+                onWindowResized = (_, _) => Resize();
+                host.SizeChanged += onWindowResized;
+            }
+            viewer.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                Resize();
+                if (Offsets.TryGetValue(key, out var offset))
+                    viewer.ScrollToVerticalOffset(offset);
+            }), DispatcherPriority.Loaded);
+        };
+
+        viewer.Unloaded += (_, _) =>
+        {
+            Offsets[key] = viewer.VerticalOffset;
+            if (host != null && onWindowResized != null)
+                host.SizeChanged -= onWindowResized;
+            host = null;
+            onWindowResized = null;
+        };
+
+        // Handle wheel input on the actual page viewer, rather than relying on a nested
+        // NavigationView/Frame scroll presenter to move the clipped page.
+        viewer.PreviewMouseWheel += (_, e) =>
+        {
+            if (viewer.ScrollableHeight <= 0 ||
+                (Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.None)
+                return;
+            viewer.ScrollToVerticalOffset(
+                Math.Clamp(viewer.VerticalOffset - e.Delta / 3.0, 0, viewer.ScrollableHeight));
             e.Handled = true;
         };
-
-        sv.Loaded += (_, _) =>
-        {
-            // Give the scroller keyboard focus so the keys route here. Deferred to Input priority so we
-            // win the focus after the NavigationView's own post-navigation focus handling — otherwise
-            // the page can end up with no focused element and key events never route at all.
-            sv.Dispatcher.BeginInvoke(new Action(() => { if (sv.IsVisible) sv.Focus(); }),
-                                      DispatcherPriority.Input);
-
-            if (_offsets.TryGetValue(key, out var o))
-                sv.Dispatcher.BeginInvoke(new Action(() => sv.ScrollToVerticalOffset(o)),
-                                          DispatcherPriority.Background);
-        };
-        sv.Unloaded += (_, _) => _offsets[key] = sv.VerticalOffset;
     }
 }

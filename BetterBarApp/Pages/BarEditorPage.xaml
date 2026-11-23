@@ -99,14 +99,17 @@
                                Click="AddItem_Click"/>
                 </DockPanel>
                 <ItemsControl x:Name="ItemsList" AllowDrop="True"
-                              PreviewMouseLeftButtonDown="Items_PreviewDown"
-                              PreviewMouseMove="Items_PreviewMove"
                               DragOver="Items_DragOver" Drop="Items_Drop">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <ui:CardControl Margin="0,0,0,6" MouseDoubleClick="Item_DoubleClick">
                                 <ui:CardControl.Header>
                                     <StackPanel>
+                                        <TextBlock Text="⋮⋮ Drag item to reorder" FontSize="11"
+                                                   Cursor="SizeAll" Margin="0,0,0,4"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   PreviewMouseLeftButtonDown="Items_PreviewDown"
+                                                   PreviewMouseMove="Items_PreviewMove"/>
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
                                         <TextBlock Text="{Binding Description}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"

@@ -13,6 +13,7 @@ public partial class AppearancePage : Page
     public AppearancePage()
     {
         InitializeComponent();
+        PageScrolling.Attach(PageScroll, GetType().Name);
         ThemeSelector.ItemsSource  = ThemeService.Available.Select(t => t.Name).ToList();
         ThemeSelector.SelectedItem = ThemeService.Current.Name;
         _loaded = true;
