@@ -47,49 +47,68 @@ public sealed class BarItemsPanel : Panel
             if (p is BarItemsPanel panel) { panel.InvalidateMeasure(); return; }
     }
 
+    public static readonly DependencyProperty ItemOrientationProperty = DependencyProperty.Register(
+        nameof(ItemOrientation), typeof(Orientation), typeof(BarItemsPanel),
+        new FrameworkPropertyMetadata(Orientation.Horizontal,
+            FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
+
+    /// <summary>Top/bottom bars flow horizontally; left/right bars flow vertically.</summary>
+    public Orientation ItemOrientation
+    {
+        get => (Orientation)GetValue(ItemOrientationProperty);
+        set => SetValue(ItemOrientationProperty, value);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
+        bool vertical = ItemOrientation == Orientation.Vertical;
         var children = InternalChildren;
         int count = children.Count;
-        double h = double.IsInfinity(availableSize.Height) ? 0 : availableSize.Height;
+        double cross = vertical ? availableSize.Width : availableSize.Height;
+        double finiteCross = double.IsInfinity(cross) ? 0 : cross;
 
-        // 1. Natural (content) widths — measure each unconstrained in width.
         _naturals = new double[count];
-        double maxChildHeight = 0;
+        double maxCross = 0;
         for (int i = 0; i < count; i++)
         {
-            children[i].Measure(new Size(double.PositiveInfinity, h));
-            _naturals[i] = children[i].DesiredSize.Width;
-            maxChildHeight = Math.Max(maxChildHeight, children[i].DesiredSize.Height);
+            children[i].Measure(vertical
+                ? new Size(finiteCross, double.PositiveInfinity)
+                : new Size(double.PositiveInfinity, finiteCross));
+            _naturals[i] = vertical ? children[i].DesiredSize.Height : children[i].DesiredSize.Width;
+            maxCross = Math.Max(maxCross,
+                vertical ? children[i].DesiredSize.Width : children[i].DesiredSize.Height);
         }
 
-        double availW = availableSize.Width;
-        var finals = ComputeFinals(children, _naturals, availW);
-
-        // 2. Re-measure each child at the width it will actually get.
-        double used = 0;
+        double availableMain = vertical ? availableSize.Height : availableSize.Width;
+        var finals = ComputeFinals(children, _naturals, availableMain);
+        double usedMain = 0;
         for (int i = 0; i < count; i++)
         {
-            children[i].Measure(new Size(finals[i], h));
-            used += finals[i];
+            children[i].Measure(vertical
+                ? new Size(finiteCross, finals[i])
+                : new Size(finals[i], finiteCross));
+            usedMain += finals[i];
         }
 
-        double width  = double.IsInfinity(availW) ? used : availW;
-        double height = double.IsInfinity(availableSize.Height) ? maxChildHeight : availableSize.Height;
-        return new Size(width, height);
+        double finalMain = double.IsInfinity(availableMain) ? usedMain : availableMain;
+        double finalCross = double.IsInfinity(cross) ? maxCross : cross;
+        return vertical ? new Size(finalCross, finalMain) : new Size(finalMain, finalCross);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        bool vertical = ItemOrientation == Orientation.Vertical;
         var children = InternalChildren;
-        var finals = ComputeFinals(children, _naturals, finalSize.Width);
+        var finals = ComputeFinals(children, _naturals, vertical ? finalSize.Height : finalSize.Width);
 
-        double x = 0;
+        double offset = 0;
         for (int i = 0; i < children.Count; i++)
         {
-            double w = finals.Length > i ? finals[i] : 0;
-            children[i].Arrange(new Rect(x, 0, w, finalSize.Height));
-            x += w;
+            double length = finals.Length > i ? finals[i] : 0;
+            children[i].Arrange(vertical
+                ? new Rect(0, offset, finalSize.Width, length)
+                : new Rect(offset, 0, length, finalSize.Height));
+            offset += length;
         }
         return finalSize;
     }

@@ -23,7 +23,7 @@ public partial class BarEditorPage : Page
     private readonly BarDefinition _def;
 
     public List<ScreenOption> MonitorOptions  { get; } = [];
-    public PanelPosition[]    PositionOptions { get; } = { PanelPosition.Bottom, PanelPosition.Top };
+    public PanelPosition[]    PositionOptions { get; } = { PanelPosition.Bottom, PanelPosition.Top, PanelPosition.Left, PanelPosition.Right };
 
     private readonly ObservableCollection<PanelConfig> _placements = [];
     private bool _loaded;

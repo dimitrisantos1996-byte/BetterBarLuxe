@@ -34,6 +34,7 @@ public partial class TaskButtonsControl : UserControl
     }
 
     private readonly TaskButtonsItem _item;
+    private readonly bool _verticalBar;
     private readonly Dictionary<ApplicationWindow, WindowButton> _buttons = [];
     private List<ApplicationWindow> _order = [];
     private Brush _accentBrush = Brushes.DodgerBlue;             // focused/selected accent bar
@@ -52,9 +53,10 @@ public partial class TaskButtonsControl : UserControl
     // window arriving on this bar's monitor (its button isn't here yet to be hooked otherwise).
     private readonly HashSet<ApplicationWindow> _monitorHooked = [];
 
-    public TaskButtonsControl(TaskButtonsItem item)
+    public TaskButtonsControl(TaskButtonsItem item, bool verticalBar = false)
     {
         _item = item;
+        _verticalBar = verticalBar;
         InitializeComponent();
         HorizontalAlignment = HorizontalAlignment.Stretch;
         Loaded   += OnLoaded;
@@ -304,9 +306,16 @@ public partial class TaskButtonsControl : UserControl
     protected override Size MeasureOverride(Size constraint)
     {
         base.MeasureOverride(constraint);
+        if (_verticalBar)
+        {
+            double w = double.IsInfinity(constraint.Width) ? 48 : constraint.Width;
+            double button = Math.Min(52, Math.Max(8, w - 2 * Pad));
+            double desired = Math.Max(1, _order.Count) * (button + VGap) + 2 * Pad;
+            return new Size(w, double.IsInfinity(constraint.Height) ? desired : constraint.Height);
+        }
         double h = double.IsInfinity(constraint.Height) ? 0 : constraint.Height;
-        double w = double.IsInfinity(constraint.Width) ? ComputeNaturalWidth() : constraint.Width;
-        return new Size(w, h);
+        double width = double.IsInfinity(constraint.Width) ? ComputeNaturalWidth() : constraint.Width;
+        return new Size(width, h);
     }
 
     private void Layout()
@@ -320,6 +329,35 @@ public partial class TaskButtonsControl : UserControl
 
         int n = _order.Count;
         if (n == 0) return;
+
+        if (_verticalBar)
+        {
+            _accentBrush = AccentBrush();
+            _unselectedAccentBrush = UnselectedAccentBrush();
+            double buttonSize = Math.Min(52, Math.Max(8, ActualWidth - 2 * Pad));
+            for (int i = 0; i < _order.Count; i++)
+            {
+                if (!_buttons.TryGetValue(_order[i], out var wb)) continue;
+                wb.X = Pad;
+                wb.Y = Pad + i * (buttonSize + VGap);
+                wb.W = Math.Max(1, ActualWidth - 2 * Pad);
+                wb.H = buttonSize;
+                wb.Button.Width = wb.W;
+                wb.Button.Height = wb.H;
+                wb.Button.Visibility = Visibility.Visible;
+                Canvas.SetLeft(wb.Button, wb.X);
+                Canvas.SetTop(wb.Button, wb.Y);
+                ApplyAccent(wb);
+            }
+            var displayed = new HashSet<ApplicationWindow>(_order);
+            foreach (var (win, wb) in _buttons)
+                if (!displayed.Contains(win))
+                {
+                    wb.Button.Visibility = Visibility.Collapsed;
+                    wb.Accent.Visibility = Visibility.Collapsed;
+                }
+            return;
+        }
 
         int rows = Math.Max(1, _item.Rows);
         double availH    = ActualHeight - 2 * Pad;

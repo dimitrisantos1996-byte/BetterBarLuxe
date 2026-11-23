@@ -39,7 +39,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="Height" FontWeight="SemiBold"/>
-                            <TextBlock Text="Bar thickness in pixels (8–300)."
+                            <TextBlock Text="Bar thickness (height for top/bottom; width for left/right) in pixels (8–300)."
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                         </StackPanel>
                     </ui:CardControl.Header>

@@ -40,6 +40,8 @@ public partial class PanelWindow : AppBarWindow
         _panel = panel;
         _def   = def;
         InitializeComponent();
+        ItemsHost.ItemOrientation = IsVertical(panel.Position)
+            ? Orientation.Vertical : Orientation.Horizontal;
 
         // Let ManagedShell re-place us on display / DPI / work-area changes.
         ProcessScreenChanges = true;
@@ -60,8 +62,17 @@ public partial class PanelWindow : AppBarWindow
         return AppBarScreen.FromPrimaryScreen();
     }
 
-    private static AppBarEdge ResolveEdge(PanelPosition pos) =>
-        pos == PanelPosition.Top ? AppBarEdge.Top : AppBarEdge.Bottom;
+    private static bool IsVertical(PanelPosition position) =>
+        position is PanelPosition.Left or PanelPosition.Right;
+
+    private static AppBarEdge ResolveEdge(PanelPosition pos) => pos switch
+    {
+        PanelPosition.Top => AppBarEdge.Top,
+        PanelPosition.Bottom => AppBarEdge.Bottom,
+        PanelPosition.Left => AppBarEdge.Left,
+        PanelPosition.Right => AppBarEdge.Right,
+        _ => AppBarEdge.Bottom,
+    };
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
@@ -159,10 +170,16 @@ public partial class PanelWindow : AppBarWindow
         try
         {
             var sc = System.Windows.Forms.Screen.FromHandle(_hwnd == IntPtr.Zero ? Handle : _hwnd);
-            int expected = (int)Math.Round(DesiredHeight * DpiScale) - 2;   // small slack for rounding
-            int actual = AppBarEdge == AppBarEdge.Bottom
-                ? sc.Bounds.Bottom - sc.WorkingArea.Bottom
-                : sc.WorkingArea.Top - sc.Bounds.Top;
+            bool vertical = IsVertical(_panel.Position);
+            int expected = (int)Math.Round((vertical ? DesiredWidth : DesiredHeight) * DpiScale) - 2;
+            int actual = _panel.Position switch
+            {
+                PanelPosition.Bottom => sc.Bounds.Bottom - sc.WorkingArea.Bottom,
+                PanelPosition.Top => sc.WorkingArea.Top - sc.Bounds.Top,
+                PanelPosition.Left => sc.WorkingArea.Left - sc.Bounds.Left,
+                PanelPosition.Right => sc.Bounds.Right - sc.WorkingArea.Right,
+                _ => 0,
+            };
             return actual >= expected;
         }
         catch { return false; }
@@ -353,9 +370,9 @@ public partial class PanelWindow : AppBarWindow
         FrameworkElement? ctrl = item switch
         {
             LauncherItem    launcher => new LauncherControl(launcher),
-            TaskButtonsItem tasks    => new TaskButtonsControl(tasks),
-            SeparatorItem   sep      => new SeparatorControl(sep),
-            StartButtonItem start    => new StartButtonControl(start),
+            TaskButtonsItem tasks    => new TaskButtonsControl(tasks, IsVertical(_panel.Position)),
+            SeparatorItem   sep      => new SeparatorControl(sep, IsVertical(_panel.Position)),
+            StartButtonItem start    => new StartButtonControl(start, IsVertical(_panel.Position)),
             ClockItem       clock    => new ClockControl(clock),
             SystemMonitorItem sysmon => new SystemMonitorControl(sysmon),
             AudioControlItem  audio  => new AudioControlControl(audio),
@@ -395,13 +412,17 @@ public partial class PanelWindow : AppBarWindow
             UnregisterAppBar();
             Screen        = ResolveScreen(_panel);
             AppBarEdge    = ResolveEdge(_panel.Position);
-            DesiredHeight = _def.HeightPx;
+            DesiredHeight = IsVertical(_panel.Position) ? 0 : _def.HeightPx;
+            DesiredWidth = IsVertical(_panel.Position) ? _def.HeightPx : 0;
+            ItemsHost.ItemOrientation = IsVertical(_panel.Position)
+                ? Orientation.Vertical : Orientation.Horizontal;
             RegisterAppBar();
             EnsureReserved();   // confirm the new edge/monitor actually reserved
         }
         else if (heightChanged)
         {
-            DesiredHeight = _def.HeightPx;
+            if (IsVertical(_panel.Position)) DesiredWidth = _def.HeightPx;
+            else DesiredHeight = _def.HeightPx;
             UpdatePosition();
             EnsureReserved();
         }
