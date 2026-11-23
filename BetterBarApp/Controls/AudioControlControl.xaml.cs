@@ -91,8 +91,23 @@ public partial class AudioControlControl : UserControl
         };
         if (TryFindResource("BarIconButton") is Style style) iconButton.Style = style;
         iconButton.SetResourceReference(ForegroundProperty, "TaskBtnFg");
+        // Mouse-down happens BEFORE the normal Click event. Deactivation of a WPF
+        // floating Window can happen in between, so capture the original flyout's
+        // open state here; the subsequent Click must not reopen a dismissed flyout.
+        bool suppressNextClick = false;
+        iconButton.PreviewMouseLeftButtonDown += (_, _) =>
+        {
+            suppressNextClick = !(isSpeaker && _item.UseWindowsAudioFlyout) &&
+                                AudioFlyoutWindow.DismissOnButtonPress(iconButton);
+        };
         iconButton.Click += (_, _) =>
         {
+            if (suppressNextClick)
+            {
+                suppressNextClick = false;
+                return;
+            }
+
             if (isSpeaker && _item.UseWindowsAudioFlyout)
                 NativeStartMenu.OpenWindowsQuickSettings();
             else

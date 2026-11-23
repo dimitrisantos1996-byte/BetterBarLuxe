@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using BetterBarApp.Windows;
 using ManagedShell.WindowsTasks;
@@ -17,17 +18,57 @@ namespace BetterBarApp.Controls;
 internal static class TaskPreview
 {
     private static readonly DispatcherTimer Timer = new();
+    private static readonly DispatcherTimer CursorWatch = new()
+        { Interval = TimeSpan.FromMilliseconds(120) };
     private static FrameworkElement? _anchor;
     private static ApplicationWindow? _source;
     private static TaskPreviewWindow? _window;
 
-    static TaskPreview() => Timer.Tick += (_, _) => ShowPending();
+    static TaskPreview()
+    {
+        Timer.Tick += (_, _) => ShowPending();
+        CursorWatch.Tick += (_, _) =>
+        {
+            if (_window != null && _anchor != null && !IsCursorOverAnchor(_anchor))
+                DismissFor(_anchor);
+        };
+    }
+
+    private static bool IsCursorOverAnchor(FrameworkElement anchor)
+    {
+        if (!anchor.IsLoaded || !anchor.IsVisible) return false;
+        try
+        {
+            var cursor = System.Windows.Forms.Cursor.Position;
+            var top = anchor.PointToScreen(new Point(0, 0));
+            var bottom = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            return cursor.X >= Math.Min(top.X, bottom.X) - 3 &&
+                   cursor.X <= Math.Max(top.X, bottom.X) + 3 &&
+                   cursor.Y >= Math.Min(top.Y, bottom.Y) - 3 &&
+                   cursor.Y <= Math.Max(top.Y, bottom.Y) + 3;
+        }
+        catch { return false; }
+    }
+
+    private static bool IsInside(FrameworkElement element, FrameworkElement ancestor)
+    {
+        DependencyObject? node = element;
+        while (node != null)
+        {
+            if (ReferenceEquals(node, ancestor)) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
+    }
 
     public static void Attach(FrameworkElement button, ApplicationWindow window, int delayMs)
     {
         button.MouseEnter += (_, _) =>
         {
-            DismissFor(button);
+            // Displaying a topmost DWM preview can produce a synthetic leave/enter
+            // on the underlying button. Do not tear down a matching live preview.
+            if (ReferenceEquals(_anchor, button)) return;
+            DismissFor(null);
             _anchor = button;
             _source = window;
             Timer.Interval = TimeSpan.FromMilliseconds(Math.Max(150, delayMs));
@@ -35,7 +76,10 @@ internal static class TaskPreview
         };
         button.MouseLeave += (_, _) =>
         {
-            if (ReferenceEquals(_anchor, button)) DismissFor(button);
+            if (!ReferenceEquals(_anchor, button)) return;
+            // Immediate dismissal caused the first-monitor flash loop. The watchdog
+            // below verifies the PHYSICAL pointer has left the button first.
+            if (!IsCursorOverAnchor(button)) DismissFor(button);
         };
         button.PreviewMouseDown += (_, _) =>
         {
@@ -57,6 +101,7 @@ internal static class TaskPreview
             _window?.Close();
             _window = new TaskPreviewWindow(source, anchor);
             _window.Show();
+            CursorWatch.Start();
         }
         catch
         {
@@ -67,14 +112,20 @@ internal static class TaskPreview
 
     public static void DismissFor(FrameworkElement? source)
     {
+        // A *different monitor's* TaskButtonsControl being rebuilt or unloaded
+        // must not dismiss the live preview on the current bar.
+        if (source != null &&
+            !ReferenceEquals(source, _anchor) &&
+            (_anchor == null || !IsInside(_anchor, source)))
+            return;
+
         Timer.Stop();
-        // Called on a task-button collection unload as well as the actual item;
-        // err on the side of hiding a stale thumbnail rather than leaving it on top.
+        CursorWatch.Stop();
         _anchor = null;
         _source = null;
-        var window = _window;
+        var current = _window;
         _window = null;
-        window?.Close();
+        current?.Close();
     }
 }
 
@@ -99,6 +150,7 @@ internal sealed class TaskPreviewWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ShowActivated = false;
+        IsHitTestVisible = false;
         Topmost = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = -10000;
@@ -156,7 +208,14 @@ internal sealed class TaskPreviewWindow : Window
         shell.Child = stack;
         Content = shell;
 
-        SourceInitialized += (_, _) => FlyoutPlacement.MoveToAnchorMonitor(this, anchor);
+        SourceInitialized += (_, _) =>
+        {
+            FlyoutPlacement.MoveToAnchorMonitor(this, anchor);
+            // Do not let the preview HWND steal mouse hit-testing from the button
+            // beneath it. The native thumbnail still renders in this non-layered HWND.
+            var hwnd = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(hwnd)?.AddHook(PreviewWindowProc);
+        };
         ContentRendered += (_, _) => PlaceAndRegister();
         Closed += (_, _) => ReleaseThumbnail();
     }
@@ -198,6 +257,19 @@ internal sealed class TaskPreviewWindow : Window
                 ReleaseThumbnail();
         }
         catch { ReleaseThumbnail(); }
+    }
+
+    private static IntPtr PreviewWindowProc(
+        IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_NCHITTEST = 0x0084;
+        const int HTTRANSPARENT = -1;
+        if (message == WM_NCHITTEST)
+        {
+            handled = true;
+            return new IntPtr(HTTRANSPARENT);
+        }
+        return IntPtr.Zero;
     }
 
     private void ReleaseThumbnail()

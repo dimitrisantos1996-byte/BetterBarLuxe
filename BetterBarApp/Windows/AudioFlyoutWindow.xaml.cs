@@ -17,12 +17,53 @@ public partial class AudioFlyoutWindow : Window
     private static AudioFlyoutWindow? _open;
     private static FrameworkElement? _recentlyDismissedAnchor;
     private static long _recentlyDismissedTick;
+    private const long DismissClickIntervalMs = 1200;
+
+    // Mouse-down precedes Button.Click, but the popup can Deactivate before either.
+    // Preserve the dismissal decision until Click instead of guessing from Click alone.
+    public static bool DismissOnButtonPress(FrameworkElement anchor)
+    {
+        if (_open is { } open && ReferenceEquals(open._anchor, anchor))
+        {
+            open._closingFromButton = true;
+            open.Close();
+            _recentlyDismissedAnchor = null;
+            return true;
+        }
+        if (WasDismissedByThisButton(anchor))
+        {
+            _recentlyDismissedAnchor = null;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool WasDismissedByThisButton(FrameworkElement anchor) =>
+        ReferenceEquals(_recentlyDismissedAnchor, anchor) &&
+        Environment.TickCount64 - _recentlyDismissedTick < DismissClickIntervalMs;
+
+    private static bool PointerIsOver(FrameworkElement anchor)
+    {
+        if (!anchor.IsLoaded) return false;
+        try
+        {
+            var cursor = System.Windows.Forms.Cursor.Position;
+            var tl = anchor.PointToScreen(new Point(0, 0));
+            var br = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            return cursor.X >= Math.Min(tl.X, br.X) - 2 &&
+                   cursor.X <= Math.Max(tl.X, br.X) + 2 &&
+                   cursor.Y >= Math.Min(tl.Y, br.Y) - 2 &&
+                   cursor.Y <= Math.Max(tl.Y, br.Y) + 2;
+        }
+        catch { return false; }
+    }
 
     private readonly AudioEndpoint    _endpoint;
     private readonly bool             _isSpeaker;
     private readonly FrameworkElement _anchor;
     private bool _loading;
     private bool _positioned;
+    private bool _closingFromButton;
 
     public static void ShowFor(AudioEndpoint endpoint, bool isSpeaker, FrameworkElement anchor)
     {
@@ -34,10 +75,13 @@ public partial class AudioFlyoutWindow : Window
             existing.Close();
             return;
         }
-        if (ReferenceEquals(_recentlyDismissedAnchor, anchor) &&
-            Environment.TickCount64 - _recentlyDismissedTick < 400)
+        if (WasDismissedByThisButton(anchor))
+        {
+            _recentlyDismissedAnchor = null;
             return;
+        }
 
+        _recentlyDismissedAnchor = null;
         _open?.Close();
         var w = new AudioFlyoutWindow(endpoint, isSpeaker, anchor);
         _open = w;
@@ -58,10 +102,20 @@ public partial class AudioFlyoutWindow : Window
         Loaded      += OnLoaded;
         Deactivated += (_, _) =>
         {
-            // Close-on-focus-loss is expected. Remember the originating button so
-            // a click which merely dismissed this flyout isn't treated as Open again.
-            _recentlyDismissedAnchor = _anchor;
-            _recentlyDismissedTick = Environment.TickCount64;
+            if (_closingFromButton) return;
+
+            // If focus was lost because the pointer pressed OUR original audio button,
+            // that same gesture must NOT count as a fresh request to reopen. A click
+            // elsewhere should not suppress the next legitimate button click.
+            if (PointerIsOver(_anchor))
+            {
+                _recentlyDismissedAnchor = _anchor;
+                _recentlyDismissedTick = Environment.TickCount64;
+            }
+            else
+            {
+                _recentlyDismissedAnchor = null;
+            }
             Close();
         };
         Closed += (_, _) =>
