@@ -187,4 +187,36 @@ public class BblStartAndPositionTests
     public void System_tray_default_is_small_windows_style_icon()
         => Assert.Equal(16, new SystemTrayItem().IconSize);
 
+    [Theory]
+    [InlineData(0,   0)]
+    [InlineData(25,  64)]
+    [InlineData(50, 128)]
+    [InlineData(100, 255)]
+    [InlineData(120, 255)]
+    public void Taskbar_opacity_multiplies_theme_alpha(int percent, byte expectedAlpha)
+    {
+        var colour = System.Windows.Media.Color.FromArgb(255, 20, 40, 60);
+        var effective = PanelBackdropService.WithOpacity(colour, percent);
+        Assert.Equal(expectedAlpha, effective.A);
+        Assert.Equal(colour.R, effective.R);
+        Assert.Equal(colour.G, effective.G);
+        Assert.Equal(colour.B, effective.B);
+    }
+
+    [Fact]
+    public void Taskbar_alpha_combines_with_themes_existing_transparency()
+    {
+        var colour = System.Windows.Media.Color.FromArgb(128, 10, 20, 30);
+        var effective = PanelBackdropService.WithOpacity(colour, 50);
+        Assert.Equal(64, effective.A);
+    }
+
+    [Fact]
+    public void Panel_background_is_exposed_as_editable_theme_colour()
+    {
+        var key = ThemeSchema.Find("PanelBackground");
+        Assert.NotNull(key);
+        Assert.Equal(ThemeKeyKind.Color, key.Kind);
+    }
+
 }

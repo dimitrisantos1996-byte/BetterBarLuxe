@@ -21,10 +21,16 @@ public static class PanelBackdropService
     /// <summary>Theme alpha and user opacity are multiplied, not substituted.</summary>
     public static Color EffectiveColour()
     {
-        var theme = ThemeColour();
-        var alpha = (byte)Math.Clamp((int)Math.Round(theme.A *
-            Math.Clamp(AppPrefs.TaskbarOpacity, 0, 100) / 100.0), 0, 255);
-        return Color.FromArgb(alpha, theme.R, theme.G, theme.B);
+        return WithOpacity(ThemeColour(), AppPrefs.TaskbarOpacity);
+    }
+
+    /// <summary>Pure, DPI-independent opacity calculation for regression tests.</summary>
+    public static Color WithOpacity(Color colour, int percentage)
+    {
+        int alpha = (int)Math.Round(colour.A *
+            Math.Clamp(percentage, 0, 100) / 100.0);
+        return Color.FromArgb((byte)Math.Clamp(alpha, 0, 255),
+            colour.R, colour.G, colour.B);
     }
 
     public static bool WantsBlur(bool autoHide) =>

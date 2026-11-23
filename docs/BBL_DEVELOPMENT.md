@@ -153,3 +153,12 @@ Use Audio Control → disable **Open the Windows audio flyout** to select the BB
 5. Check ordinary left/right clicks on a tray icon still invoke its owning application and do NOT unintentionally drag it.
 6. Check tray popup can be dismissed by outside click or Close, and works on all four edges.
 7. Check multi-monitor layouts and different DPI scales; ensure appbar auto-hide stays visible while the tray popup is open.
+
+## Appearance, colour propagation, and BBL branding (2026-11-23)
+- Appearance adds **Taskbar background opacity** (0–100%, default 100) and **Blur behind taskbar** (default off); both persist in app.json.
+- Opacity multiplies the alpha channel in the theme editor's existing Panel background colour picker. Native Windows Acrylic is requested for normal bars when enabled; auto-hide always uses WPF layered transparency instead (native acrylic cannot be relied on with layered windows). A failed native blur falls back to a solid themed background, not a black/blank rectangle.
+- PanelManager re-creates an AppBar window only when its layered/non-layered rendering mode changes. Updating colours within the same mode updates the brush/native backdrop without touching the registered shell AppBar.
+- ThemeService emits PaletteChanged after theme selection and live edits. Task-button active/unselected underline brushes and audio level meter colour re-evaluate theme Accent or TaskBtnUnselectedAccent immediately. Explicit per-widget underline/meter colour overrides remain respected.
+- Tray popup close control shrunk from 22px to 14px, transparent with theme text. Pinned/Hidden tray drop zones use TaskBtnHoverBg and PanelSeparator rather than white hard-coded fills; drag highlighting uses the current theme Accent.
+- Visible product labels (Settings title, wizard, start-menu messages, context menus, import/export and help README) now use BBL. Internal BetterBarApp namespaces, BetterBarLuxe application data, existing config format identifiers and historical GPL attribution remain unchanged.
+- Manual desktop QA: toggle opacity through 0/50/100, switch blur on/off, check all four edges including auto-hide and monitor DPI differences; switch between built-in light/dark/custom themes, verify task underline, audio meter and tray backgrounds update LIVE; test in Start11 mode.
