@@ -26,8 +26,10 @@ public partial class PanelWindow : AppBarWindow
     private DispatcherTimer? _blurCaptureTimer;
     private bool _blurSessionRunning;
     private bool _captureExcluded;
-    private int _failedLiveCaptures;
-    private bool _staticCaptureAttempted;
+    private readonly BlurCaptureRecoveryPolicy _blurRecovery = new();
+    private bool _staticCaptureInProgress;
+    private long _nextStaticRetryAtMs;
+    private bool _blurSyncQueued;
     private int _blurGeneration;
     private readonly bool _layeredForBackdrop;
 
@@ -116,35 +118,34 @@ public partial class PanelWindow : AppBarWindow
 
     private void StartCaptureBackdrop()
     {
-        if (_blurSessionRunning) return;
+        if (_blurSessionRunning)
+        {
+            // Crucial: changing tint/radius/theme must NOT clear a successful
+            // screenshot or recreate the composition session. It can, however,
+            // prompt a stalled session to retry when the user changes settings.
+            if (_blurCaptureTimer?.IsEnabled != true) _blurCaptureTimer?.Start();
+            QueueBackdropSync();
+            return;
+        }
+
         _blurSessionRunning = true;
-        _failedLiveCaptures = 0;
-        _staticCaptureAttempted = false;
+        _captureExcluded = false;
+        _blurRecovery.Reset();
+        _nextStaticRetryAtMs = 0;
         int generation = ++_blurGeneration;
 
-        _captureExcluded = PanelBackdropCapture.TryExcludeWindow(_hwnd);
-        if (_captureExcluded)
+        // This timer stays alive whether Windows allows exclusion or not.
+        // The previous implementation stopped it after four bad frames and
+        // NEVER retried; blur could vanish until BBL was restarted.
+        _blurCaptureTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            // WDA_EXCLUDEFROMCAPTURE makes the bar invisible only TO CAPTURE,
-            // not on screen, so the image can be updated live without a flicker
-            // or recursive self-capture. We retain originals and never write disk.
-            _blurCaptureTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(320),
-            };
-            _blurCaptureTimer.Tick += (_, _) => CaptureLiveBackdrop(generation);
-            _blurCaptureTimer.Start();
-            Dispatcher.BeginInvoke(DispatcherPriority.Background,
-                new Action(() => CaptureLiveBackdrop(generation)));
-            PanelBackdropCapture.SetStatus("Starting live desktop blur…");
-        }
-        else
-        {
-            // Older WPF layered windows can reject WDA; take one real snapshot
-            // while the appbar is visually transparent, rather than repeatedly
-            // capturing BBL itself into an opaque black or recursive texture.
-            CaptureStaticBackdrop(generation);
-        }
+            Interval = TimeSpan.FromMilliseconds(350),
+        };
+        _blurCaptureTimer.Tick += (_, _) => MaintainCaptureBackdrop(generation);
+        _blurCaptureTimer.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background,
+            new Action(() => MaintainCaptureBackdrop(generation)));
+        PanelBackdropCapture.SetStatus("Preparing persistent desktop blur…");
     }
 
     private void StopCaptureBackdrop()
@@ -153,56 +154,106 @@ public partial class PanelWindow : AppBarWindow
         _blurSessionRunning = false;
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
+        _blurSyncQueued = false;
         if (_captureExcluded)
             PanelBackdropCapture.RestoreWindow(_hwnd);
         _captureExcluded = false;
-        _failedLiveCaptures = 0;
-        _staticCaptureAttempted = false;
+        _blurRecovery.Reset();
+        _nextStaticRetryAtMs = 0;
         BlurBackdropImage.Source = null;
         BlurBackdropImage.Visibility = Visibility.Collapsed;
         PanelBackdropCapture.SetStatus("Blur is off");
     }
 
-    private void CaptureLiveBackdrop(int generation)
+    private void MaintainCaptureBackdrop(int generation)
     {
         if (generation != _blurGeneration || !_blurSessionRunning ||
-            !IsLoaded || !IsVisible) return;
-        var frame = PanelBackdropCapture.Capture(_hwnd);
-        if (frame == null)
+            !IsLoaded || !IsVisible || _hwnd == IntPtr.Zero)
+            return;
+
+        long now = Environment.TickCount64;
+
+        if (!_captureExcluded && _blurRecovery.CanRetry(now))
         {
-            // Some drivers accept display affinity yet still return black/flat
-            // frames from GDI. Retry briefly, then fall back to a one-time
-            // unobstructed snapshot rather than painting black or spinning.
-            if (++_failedLiveCaptures >= 4)
-            {
-                _blurCaptureTimer?.Stop();
-                _blurCaptureTimer = null;
-                PanelBackdropCapture.RestoreWindow(_hwnd);
-                _captureExcluded = false;
-                CaptureStaticBackdrop(generation);
-            }
-            else if (BlurBackdropImage.Source == null)
-                PanelBackdropCapture.SetStatus("Retrying desktop capture…");
+            // Reapply on every recovery attempt. Display affinity can stop
+            // working after an appbar move, a graphics reset or screen changes.
+            _captureExcluded = PanelBackdropCapture.TryExcludeWindow(_hwnd);
+            if (_captureExcluded)
+                _blurRecovery.OnExclusionSucceeded();
+            else
+                _blurRecovery.OnExclusionFailed(now);
+        }
+
+        if (_captureExcluded)
+        {
+            CaptureLiveBackdrop(generation, now);
             return;
         }
-        _failedLiveCaptures = 0;
-        DrawCapturedBackdrop(frame);
-        PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
+
+        // Not all WPF-layered windows can use WDA_EXCLUDEFROMCAPTURE.
+        // Take a one-time, unobstructed snapshot when we have no image, while
+        // periodically attempting to enter live mode. A good static picture
+        // remains displayed in the meantime, even across Appearance changes.
+        if (BlurBackdropImage.Source != null)
+        {
+            PanelBackdropCapture.SetStatus(
+                "Static desktop blur retained; retrying live capture…");
+        }
+        else if (!_staticCaptureInProgress && now >= _nextStaticRetryAtMs)
+        {
+            CaptureStaticBackdrop(generation);
+        }
+    }
+
+    private void CaptureLiveBackdrop(int generation, long nowMs)
+    {
+        if (generation != _blurGeneration || !_captureExcluded)
+            return;
+
+        var frame = PanelBackdropCapture.Capture(_hwnd);
+        if (frame != null)
+        {
+            // Never clear an earlier good bitmap before its replacement is
+            // ready. This avoids flicker during short compositor interruptions.
+            DrawCapturedBackdrop(frame);
+            _blurRecovery.OnLiveFrameSucceeded();
+            PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
+            return;
+        }
+
+        if (_blurRecovery.OnLiveFrameFailed(nowMs))
+        {
+            // Temporarily revert exclusion and keep the last valid captured
+            // bitmap. The always-on timer will retry live capture with
+            // exponential backoff rather than staying in a dead snapshot mode.
+            PanelBackdropCapture.RestoreWindow(_hwnd);
+            _captureExcluded = false;
+            if (BlurBackdropImage.Source == null &&
+                !_staticCaptureInProgress && nowMs >= _nextStaticRetryAtMs)
+                CaptureStaticBackdrop(generation);
+            else
+                PanelBackdropCapture.SetStatus(
+                    "Live capture interrupted; keeping last blur while retrying…");
+        }
+        else if (BlurBackdropImage.Source == null)
+            PanelBackdropCapture.SetStatus("Waiting for desktop capture…");
     }
 
     private async void CaptureStaticBackdrop(int generation)
     {
-        if (_staticCaptureAttempted) return;
-        _staticCaptureAttempted = true;
-        PanelBackdropCapture.SetStatus("Creating one-time blur snapshot…");
+        if (_staticCaptureInProgress || generation != _blurGeneration) return;
+        _staticCaptureInProgress = true;
+        // Fallback requires one brief transparent frame. Throttle failures
+        // to at most one attempt each 30s to avoid repeated bar flashing.
+        _nextStaticRetryAtMs = Environment.TickCount64 + 30_000;
+        PanelBackdropCapture.SetStatus("Capturing fallback blur snapshot…");
         double previousOpacity = Opacity;
         try
         {
-            // Does NOT close/move the AppBar or change work-area reservations.
-            // Only one frame may be hidden on older Windows; avoid a timer
-            // that would cause a flashing taskbar every 320ms.
+            // Keep work-area reservation and window handle intact. Only
+            // momentarily hide the visual surface for the screenshot.
             Opacity = 0;
-            await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Render);
+            await Dispatcher.Yield(DispatcherPriority.Render);
             await Task.Delay(30);
             try { PanelBackdropCapture.DwmFlush(); } catch { }
             if (generation != _blurGeneration || !_blurSessionRunning) return;
@@ -211,18 +262,23 @@ public partial class PanelWindow : AppBarWindow
             {
                 DrawCapturedBackdrop(frame);
                 PanelBackdropCapture.SetStatus(
-                    "Static desktop blur (live capture unsupported)");
+                    "Static desktop blur; retrying live capture automatically");
             }
-            else
+            else if (BlurBackdropImage.Source == null)
                 PanelBackdropCapture.SetStatus(
-                    "Desktop capture unavailable; transparency fallback");
+                    "Desktop capture unavailable; automatic recovery scheduled");
         }
         catch
         {
-            PanelBackdropCapture.SetStatus(
-                "Desktop capture unavailable; transparency fallback");
+            if (BlurBackdropImage.Source == null)
+                PanelBackdropCapture.SetStatus(
+                    "Desktop capture unavailable; automatic recovery scheduled");
         }
-        finally { Opacity = previousOpacity; }
+        finally
+        {
+            Opacity = previousOpacity;
+            _staticCaptureInProgress = false;
+        }
     }
 
     private void DrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
@@ -247,11 +303,13 @@ public partial class PanelWindow : AppBarWindow
 
     private void QueueBackdropSync()
     {
-        // Capture timer samples the real HWND coordinates (physical pixels)
-        // after WPF/DWM repositioning, so it also tracks monitor/DPI changes.
-        if (_blurSessionRunning && _captureExcluded)
-            Dispatcher.BeginInvoke(DispatcherPriority.Background,
-                new Action(() => CaptureLiveBackdrop(_blurGeneration)));
+        if (!_blurSessionRunning || _blurSyncQueued) return;
+        _blurSyncQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _blurSyncQueued = false;
+            MaintainCaptureBackdrop(_blurGeneration);
+        }));
     }
 
     private IntPtr BackdropWindowProc(IntPtr hwnd, int message,
