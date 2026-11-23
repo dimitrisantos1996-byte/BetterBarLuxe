@@ -49,6 +49,13 @@ public partial class TaskButtonsControl : UserControl
     private bool   _syncQueued;
     private bool   _layoutQueued;
 
+    // ManagedShell can miss a monitor-change notification on some Win11 builds,
+    // especially during the transition into the minimized state. Reconcile
+    // membership at a low frequency, but no-op when the window set is unchanged.
+    private readonly DispatcherTimer _monitorRecheck = new()
+        { Interval = TimeSpan.FromMilliseconds(750) };
+    private readonly Dictionary<ApplicationWindow, IntPtr> _lastKnownMonitors = [];
+
     // Windows we've hooked for monitor moves — ALL windows, not just displayed ones, so we notice a
     // window arriving on this bar's monitor (its button isn't here yet to be hooked otherwise).
     private readonly HashSet<ApplicationWindow> _monitorHooked = [];
@@ -71,10 +78,22 @@ public partial class TaskButtonsControl : UserControl
         SizeChanged += OnSizeChanged;
         SyncMonitorHooks();
         Sync();
+        _monitorRecheck.Tick += OnMonitorRecheck;
+        _monitorRecheck.Start();
+    }
+
+    private void OnMonitorRecheck(object? sender, EventArgs e)
+    {
+        SyncMonitorHooks();
+        QueueSync();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _monitorRecheck.Stop();
+        _monitorRecheck.Tick -= OnMonitorRecheck;
+        TaskPreview.DismissFor(this);
+        _lastKnownMonitors.Clear();
         if (TaskbarService.Windows is INotifyCollectionChanged incc)
             incc.CollectionChanged -= OnWindowsChanged;
         SizeChanged -= OnSizeChanged;
@@ -101,6 +120,7 @@ public partial class TaskButtonsControl : UserControl
         {
             w.PropertyChanged -= OnWindowMonitorChanged;
             _monitorHooked.Remove(w);
+            _lastKnownMonitors.Remove(w);
         }
         foreach (var w in current)
             if (_monitorHooked.Add(w)) w.PropertyChanged += OnWindowMonitorChanged;
@@ -133,7 +153,8 @@ public partial class TaskButtonsControl : UserControl
         var visible = TaskbarService.Windows
             .Cast<ApplicationWindow>()
             .Where(w => w.ShowInTaskbar)
-            .Where(w => _item.ShowAllMonitors || w.HMonitor == panelMonitor)
+            .Where(w => _item.ShowAllMonitors || MonitorForWindow(w) == panelMonitor ||
+                panelMonitor == IntPtr.Zero)
             .ToList();
 
         var clusters = new List<List<ApplicationWindow>>();
@@ -153,6 +174,19 @@ public partial class TaskButtonsControl : UserControl
             clusters = [.. clusters.OrderBy(c => PriorityIndex(c, priority))];   // OrderBy is stable
 
         return [.. clusters.SelectMany(c => c)];
+    }
+
+    private IntPtr MonitorForWindow(ApplicationWindow window)
+    {
+        // Minimized windows can have transient/off-screen coordinates. Retain the
+        // last monitor seen while they were visible so they remain recoverable
+        // from their taskbar rather than disappearing from both taskbars.
+        if (window.IsMinimized && _lastKnownMonitors.TryGetValue(window, out var previous))
+            return previous;
+        IntPtr monitor = window.HMonitor;
+        if (monitor != IntPtr.Zero)
+            _lastKnownMonitors[window] = monitor;
+        return monitor;
     }
 
     private List<string> ParsePriorityList() =>
@@ -192,6 +226,9 @@ public partial class TaskButtonsControl : UserControl
     private void Sync()
     {
         var desired = ComputeOrderedWindows();
+
+        // The watchdog may run while nothing moved; don't redraw the taskbar.
+        if (_order.SequenceEqual(desired)) return;
 
         bool changed = false;
         foreach (var w in _buttons.Keys.Where(w => !desired.Contains(w)).ToList())
@@ -250,7 +287,10 @@ public partial class TaskButtonsControl : UserControl
         TaskButtonState.SetIsActive(btn, w.State == ApplicationWindow.WindowState.Active);
 
         // Optional cursor-trailing hover tip; the provider reads the live title so renames show through.
-        HoverTip.Attach(btn, () => w.Title, _item.ShowTooltips, _item.TooltipDelayMs);
+        if (_item.ShowWindowPreviews)
+            TaskPreview.Attach(btn, w, _item.TooltipDelayMs);
+        else
+            HoverTip.Attach(btn, () => w.Title, _item.ShowTooltips, _item.TooltipDelayMs);
 
         var accent = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
 
@@ -565,6 +605,10 @@ public partial class TaskButtonsControl : UserControl
     // ── Win32 ──────────────────────────────────────────────────────────────────────
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int  GetWindowLong(IntPtr hwnd, int nIndex);
@@ -587,6 +631,17 @@ public partial class TaskButtonsControl : UserControl
     private IntPtr GetHostMonitor()
     {
         var host = Window.GetWindow(this);
+        // AppBar windows can have transitional coordinates during docking,
+        // auto-hide and display changes. Use the placement's configured screen
+        // rather than guessing from its HWND whenever we have a stable screen.
+        if (host is PanelWindow bar &&
+            ScreenService.ForNumber(bar.Panel.MonitorNumber) is { } screen)
+        {
+            var b = screen.Bounds;
+            return MonitorFromPoint(
+                new POINT { X = b.Left + b.Width / 2, Y = b.Top + b.Height / 2 },
+                MONITOR_DEFAULTTONEAREST);
+        }
         if (host == null) return IntPtr.Zero;
         var hwnd = new System.Windows.Interop.WindowInteropHelper(host).Handle;
         return hwnd == IntPtr.Zero ? IntPtr.Zero : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);

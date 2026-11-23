@@ -31,7 +31,8 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     [ObservableProperty] private int _verticalSpacing = 3;
 
     // Hover tooltip (window title) on each button.
-    [ObservableProperty] private bool _showTooltips   = true;
+    [ObservableProperty] private bool _showTooltips = true;
+    [ObservableProperty] private bool _showWindowPreviews = true;
     [ObservableProperty] private int  _tooltipDelayMs = 700;
 
     // Comma-separated list of text to match (Title or app); matched buttons sort first, in list

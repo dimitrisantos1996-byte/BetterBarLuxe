@@ -34,6 +34,7 @@ public partial class TaskButtonsPage : Page
             HorizontalSpacingBox.Value = _item.HorizontalSpacing;
             VerticalSpacingBox.Value = _item.VerticalSpacing;
             TooltipsBox.IsChecked      = _item.ShowTooltips;
+            PreviewBox.IsChecked = _item.ShowWindowPreviews;
             TooltipDelayBox.Value      = _item.TooltipDelayMs;
             UnselectedAccentColorPicker.Value = _item.UnselectedAccentColor;
             PriorityBox.Text         = _item.PriorityOrder;
@@ -56,6 +57,7 @@ public partial class TaskButtonsPage : Page
         _item.HorizontalSpacing     = HorizontalSpacingBox.Value;
         _item.VerticalSpacing = VerticalSpacingBox.Value;
         _item.ShowTooltips          = TooltipsBox.IsChecked == true;
+        _item.ShowWindowPreviews = PreviewBox.IsChecked == true;
         _item.TooltipDelayMs        = TooltipDelayBox.Value;
         _item.UnselectedAccentColor = UnselectedAccentColorPicker.Value;
         _item.PriorityOrder         = PriorityBox.Text;
