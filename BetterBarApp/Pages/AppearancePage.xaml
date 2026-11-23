@@ -40,7 +40,7 @@
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Blur behind taskbar" FontWeight="SemiBold" FontSize="14"/>
-                    <TextBlock Text="Blur the actual desktop pixels beneath BBL. If live capture is unsupported, BBL uses a static snapshot or falls back to normal transparency. Auto-hidden bars keep normal transparency."
+                    <TextBlock Text="Blur the actual desktop pixels beneath BBL. If live capture is unsupported, BBL uses a static snapshot or falls back to normal transparency. Works with horizontal, vertical and auto-hidden bars."
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>

@@ -42,8 +42,13 @@ public static class PanelBackdropService
             effectiveColour.R, effectiveColour.G, effectiveColour.B);
     }
 
+    // The background is rendered *inside the existing layered WPF bar*, so
+    // unlike DWM Acrylic it works in auto-hide mode too. Horizontal/vertical
+    // and normal/auto-hidden panels all use exactly the same capture pipeline.
+    public static bool ShouldUseBlur(bool enabled, bool autoHide) => enabled;
+
     public static bool WantsBlur(bool autoHide) =>
-        !autoHide && AppPrefs.TaskbarBlur;
+        ShouldUseBlur(AppPrefs.TaskbarBlur, autoHide);
 
     public static bool NeedsLayered(bool autoHide) =>
         autoHide || WantsBlur(autoHide) || EffectiveColour().A < 255;

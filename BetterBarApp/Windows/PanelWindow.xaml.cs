@@ -228,9 +228,13 @@ public partial class PanelWindow : AppBarWindow
         Point topLeft = PointToScreen(new Point(0, 0));
         BlurBackdropImage.Width = frame.Width * fromDevice.M11;
         BlurBackdropImage.Height = frame.Height * fromDevice.M22;
-        BlurBackdropImage.Margin = new Thickness(
-            (frame.Left - topLeft.X) * fromDevice.M11,
-            (frame.Top - topLeft.Y) * fromDevice.M22, 0, 0);
+        // Canvas positions the padded bitmap relative to the physical bar
+        // origin. Grid negative margins could alter measure or clip the image,
+        // especially on tall thin LEFT/RIGHT placements.
+        Canvas.SetLeft(BlurBackdropImage,
+            (frame.Left - topLeft.X) * fromDevice.M11);
+        Canvas.SetTop(BlurBackdropImage,
+            (frame.Top - topLeft.Y) * fromDevice.M22);
         BlurBackdropImage.Source = frame.Image;
         BlurBackdropImage.Visibility = Visibility.Visible;
     }
