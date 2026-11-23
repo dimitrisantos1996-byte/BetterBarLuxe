@@ -45,7 +45,7 @@ public class BarItemsPanelDockTests
     {
         RunSta(() =>
         {
-            var panel = new BarItemsPanel { ItemOrientation = Orientation.Vertical };
+            var panel = new BarItemsPanel { ItemOrientation = System.Windows.Controls.Orientation.Vertical };
             var start = new Border { Width = 48, Height = 40 };
             var tasks = new Border { Width = 48, Height = 90 };
             panel.Children.Add(start);
@@ -80,7 +80,7 @@ public class BarItemsPanelDockTests
 
     private static void MeasureAndArrange(BarItemsPanel panel, double width, double height)
     {
-        panel.Measure(new Size(width, height));
+        panel.Measure(new System.Windows.Size(width, height));
         panel.Arrange(new Rect(0, 0, width, height));
     }
 
