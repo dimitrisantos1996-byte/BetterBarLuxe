@@ -33,6 +33,15 @@ public partial class SystemTrayControl : UserControl
     private FrameworkElement? _dragOrigin;
     private Point? _dragStart;
 
+    // A fresh tray snapshot does not imply a new visual tree. Keep current
+    // Button instances, mouse capture, flyout anchoring and hover state intact
+    // unless icon membership, order or cell geometry genuinely changes.
+    private List<TrayIconSnapshot> _renderedPinned = [];
+    private List<TrayIconSnapshot> _renderedHidden = [];
+    private bool _hasRendered;
+    private int _renderedRows;
+    private double _renderedMargin, _renderedCell, _renderedIconSize;
+
     private Brush DropRest => TryFindResource("TaskBtnHoverBg") as Brush
                               ?? Brushes.Transparent;
     private Brush DropHover => TryFindResource("Accent") as Brush
@@ -72,6 +81,9 @@ public partial class SystemTrayControl : UserControl
         _dragInProgress = false;
         _dragOrigin = null;
         _dragStart = null;
+        _hasRendered = false;
+        _renderedPinned.Clear();
+        _renderedHidden.Clear();
     }
 
     private void OnIconTintChanged()
@@ -155,6 +167,33 @@ public partial class SystemTrayControl : UserControl
             Math.Min(Math.Floor(rowSpace), iconRequested + spacing + 4));
         double iconSize = Math.Max(1, Math.Min(iconRequested, cellSize - 4));
 
+        // On icon/title/mouse updates do NOT Clear() and recreate Button and
+        // Image elements. That was causing the chevron and pinned icons to
+        // flicker, generating another MouseLeave/Enter and yet more snapshots.
+        bool sameStructure = _hasRendered
+            && _renderedRows == rows
+            && Math.Abs(_renderedMargin - margin) < 0.1
+            && Math.Abs(_renderedCell - cellSize) < 0.1
+            && Math.Abs(_renderedIconSize - iconSize) < 0.1
+            && SameIconSlots(_renderedPinned, pinned)
+            && SameIconSlots(_renderedHidden, hidden);
+
+        if (sameStructure)
+        {
+            RefreshExistingIconTiles(IconPanel.Children, _renderedPinned, pinned);
+            RefreshExistingIconTiles(PinnedGrid.Children, _renderedPinned, pinned);
+            RefreshExistingIconTiles(HiddenGrid.Children, _renderedHidden, hidden);
+            _renderedPinned = pinned;
+            _renderedHidden = hidden;
+            return;
+        }
+
+        _renderedRows = rows;
+        _renderedMargin = margin;
+        _renderedCell = cellSize;
+        _renderedIconSize = iconSize;
+        _hasRendered = true;
+
         OuterBorder.Padding = new Thickness(margin);
         int numCols = _verticalBar ? 1 : (int)Math.Ceiling((double)n / rows);
         double innerW = numCols * cellSize;
@@ -190,8 +229,44 @@ public partial class SystemTrayControl : UserControl
         FillGrid(HiddenGrid, hidden);
         PinnedCount.Text = pinned.Count.ToString();
         HiddenCount.Text = hidden.Count.ToString();
+        _renderedPinned = pinned;
+        _renderedHidden = hidden;
 
         BarItemsPanel.InvalidateForChild(this);
+    }
+
+    private static bool SameIconSlots(
+        IReadOnlyList<TrayIconSnapshot> previous,
+        IReadOnlyList<TrayIconSnapshot> current)
+    {
+        if (previous.Count != current.Count) return false;
+        for (int i = 0; i < current.Count; i++)
+        {
+            if (!string.Equals(previous[i].Identifier, current[i].Identifier,
+                    StringComparison.OrdinalIgnoreCase)
+                || !ReferenceEquals(previous[i].Source, current[i].Source))
+                return false;
+        }
+        return true;
+    }
+
+    private static void RefreshExistingIconTiles(
+        UIElementCollection children,
+        IReadOnlyList<TrayIconSnapshot> previous,
+        IReadOnlyList<TrayIconSnapshot> current)
+    {
+        // The taskbar collection has an extra chevron at the end; the grid
+        // collections have exactly the icon slots. Both start at index zero.
+        for (int i = 0; i < current.Count; i++)
+        {
+            if (children[i] is not Button button) continue;
+            if (!string.Equals(previous[i].Title, current[i].Title,
+                    StringComparison.Ordinal))
+                button.ToolTip = current[i].Title;
+            if (button.Content is Image image && current[i].Icon != null &&
+                !ReferenceEquals(previous[i].Icon, current[i].Icon))
+                IconTintService.SetOriginal(image, current[i].Icon);
+        }
     }
 
     private void FillGrid(UniformGrid grid, IReadOnlyList<TrayIconSnapshot> icons)
