@@ -27,7 +27,7 @@ public partial class SeparatorControl : UserControl
             Line.Height = LineThickness;
             Line.HorizontalAlignment = HorizontalAlignment.Stretch;
             Line.VerticalAlignment = VerticalAlignment.Center;
-            Line.Margin = new Thickness(6, 0);
+            Line.Margin = new Thickness(6, 0, 6, 0);
         }
 
         if (_item.GrowToFill)
