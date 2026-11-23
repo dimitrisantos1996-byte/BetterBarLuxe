@@ -134,3 +134,22 @@ Use Audio Control → disable **Open the Windows audio flyout** to select the BB
 - Left/right taskbars now respect Max Button Width for their *square* task buttons. Previously these always occupied up to 52 px regardless of this setting; compact icons can now be centred within the bar thickness.
 - Both settings persist in BBL task-item JSON and apply live when saving the Task Buttons editor.
 - Manual desktop test: choose Icons only, Max button width 10 and Icon size 6 on a horizontal and vertical bar; confirm compact buttons, icons remain visible, hover previews still work and button click restores the correct window.
+
+## Windows-like icon-grid tray — 2026-11-23
+- The chevron now shows **two small 7-column icon grids** instead of text rows: **Pinned to taskbar** and **Hidden icons**.
+- Drag the icon itself from either grid into the other (no Pin/Hide buttons, no separate handles). Both sections remain drop targets even when empty.
+- A drag starts only after Windows' minimum drag distance, preserving ordinary tray-app clicks. Left-click activation is forwarded to the icon owner on mouse-up if no drag started; right-click menus continue to use ManagedShell callbacks.
+- The overflow popup temporarily sets `StaysOpen=true` during `DoDragDrop`, avoiding the loss-of-mouse-capture dismissal that broke the old drag handles. Once the operation ends, normal outside-click light-dismiss is restored.
+- Bar-pinned icons are draggable too: dragging directly from the bar opens the two-grid flyout so icons can be moved into Hidden.
+- The pinned icon strip on the taskbar is now compact: default native icon draw size 16px, cell capped by icon size + spacing + 4px instead of filling the entire bar thickness. Setting: System Tray → **Tray icon size on taskbar**, 8–32px.
+- Overflow icon tiles use 18px native icons in 32px cells with hover tips (titles) and no visible text labels.
+- Pin/unpin still updates BBL's `tray-pins.json` on its tray STA, independent of Explorer's own notification-area preferences.
+
+### Required desktop test
+1. Open tray overflow, drag a pinned tile into the Hidden icons grid; the icon disappears from BBL's bar and appears under Hidden.
+2. Drag that same tile back into Pinned; confirm it reappears on BBL and remains pinned after BBL restart.
+3. Unpin everything and drag into the empty pinned grid (drop zone must remain usable).
+4. Drag from the BBL bar directly onto Hidden, with overflow opening automatically.
+5. Check ordinary left/right clicks on a tray icon still invoke its owning application and do NOT unintentionally drag it.
+6. Check tray popup can be dismissed by outside click or Close, and works on all four edges.
+7. Check multi-monitor layouts and different DPI scales; ensure appbar auto-hide stays visible while the tray popup is open.

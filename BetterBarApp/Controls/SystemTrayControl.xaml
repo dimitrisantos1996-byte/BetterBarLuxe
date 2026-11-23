@@ -18,10 +18,11 @@
                     Background="{DynamicResource PanelBackground}"
                     BorderBrush="#70808080" BorderThickness="1">
                 <StackPanel Width="248" TextElement.Foreground="{DynamicResource TaskBtnFg}">
-                    <DockPanel Margin="0,0,0,5">
+                    <DockPanel Margin="0,0,0,5" LastChildFill="False">
                         <TextBlock Text="Notification icons" FontWeight="SemiBold" FontSize="14"
                                    VerticalAlignment="Center"/>
                         <Button x:Name="CloseOverflowButton" DockPanel.Dock="Right" Content="✕"
+                                Style="{StaticResource BarIconButton}" MinWidth="0" MinHeight="0"
                                 Width="22" Height="22" Padding="0" HorizontalAlignment="Right"
                                 Click="CloseOverflow_Click" ToolTip="Close notification icons"/>
                     </DockPanel>
@@ -31,7 +32,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled" MaxHeight="450">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,5">
+                            <DockPanel Margin="0,0,0,5" LastChildFill="False">
                                 <TextBlock Text="Pinned to taskbar" FontSize="12" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="PinnedCount" DockPanel.Dock="Right"
                                            FontSize="11" TextAlignment="Right" Opacity=".7"/>
@@ -48,7 +49,7 @@
                                              MinHeight="32" IsHitTestVisible="True"/>
                             </Border>
 
-                            <DockPanel Margin="0,13,0,5">
+                            <DockPanel Margin="0,13,0,5" LastChildFill="False">
                                 <TextBlock Text="Hidden icons" FontSize="12" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="HiddenCount" DockPanel.Dock="Right"
                                            FontSize="11" TextAlignment="Right" Opacity=".7"/>

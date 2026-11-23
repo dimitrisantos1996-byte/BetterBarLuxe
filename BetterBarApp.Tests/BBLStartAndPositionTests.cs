@@ -170,4 +170,21 @@ public class BblStartAndPositionTests
     public void Existing_task_button_settings_keep_sixteen_pixel_icon_default()
         => Assert.Equal(16, new TaskButtonsItem().IconSize);
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(16)]
+    [InlineData(24)]
+    [InlineData(32)]
+    public void System_tray_taskbar_icon_size_survives_clone(int pixels)
+    {
+        var source = new SystemTrayItem { IconSize = pixels };
+        var clone = Assert.IsType<SystemTrayItem>(SettingsService.CloneItem(source));
+        Assert.Equal(pixels, clone.IconSize);
+    }
+
+    [Fact]
+    public void System_tray_default_is_small_windows_style_icon()
+        => Assert.Equal(16, new SystemTrayItem().IconSize);
+
 }

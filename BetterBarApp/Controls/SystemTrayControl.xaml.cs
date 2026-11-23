@@ -173,18 +173,9 @@ public partial class SystemTrayControl : UserControl
     private void FillGrid(UniformGrid grid, IReadOnlyList<TrayIconSnapshot> icons)
     {
         grid.Children.Clear();
-        if (icons.Count == 0)
-        {
-            grid.Children.Add(new TextBlock
-            {
-                Text = "Drop icons here", FontSize = 11,
-                TextAlignment = TextAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false,
-                Opacity = 0.7,
-            });
-            return;
-        }
+        // Empty sections stay as clean, hit-testable boxes (see MinHeight and
+        // AllowDrop on the parent Border). Text placeholders would be squeezed
+        // into one 32px UniformGrid cell and break the Windows-like icon layout.
         foreach (var snap in icons)
             grid.Children.Add(BuildIconButton(snap, OverflowCell, OverflowIcon,
                 draggable: true, onBar: false));
