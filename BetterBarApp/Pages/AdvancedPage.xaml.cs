@@ -89,10 +89,16 @@ public partial class AdvancedPage : Page
 
     private void Start11Compatibility_Toggled(object sender, RoutedEventArgs e)
     {
-        AppPrefs.Start11CompatibilityPatch = Start11CompatibilityToggle.IsChecked == true;
+        bool enabled = Start11CompatibilityToggle.IsChecked == true;
+        AppPrefs.Start11CompatibilityPatch = enabled;
         AppPrefs.Save();
-        // The Settings window keeps monitor-identification overlays open while it
-        // exists. Closing Settings will retain or destroy them according to this setting.
+        // Apply immediately. When disabling, remove the topmost windows AND the
+        // numbered monitor labels, even if Settings remains open/minimised.
+        // The normal Settings close handler also respects this preference.
+        if (enabled)
+            ScreenIdentifyOverlay.Shared.InitializeHidden();
+        else
+            ScreenIdentifyOverlay.Shared.Hide();
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

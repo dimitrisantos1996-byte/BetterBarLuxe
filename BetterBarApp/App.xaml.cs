@@ -24,10 +24,9 @@ namespace BetterBarApp
             // Number the monitors (top→bottom, then left→right; primary excluded)
             // before panels load so MonitorDisplay resolves to "Screen N".
             ScreenService.Detect();
-            // Experimental Start11 keyboard-menu visibility workaround. Leave the
-            // proven transparent overlays alive if the user enables compatibility.
-            if (AppPrefs.Start11CompatibilityPatch)
-                ScreenIdentifyOverlay.Shared.InitializeHidden();
+            // The compatibility overlays must not be created before the WPF theme,
+            // shell panels and rendering pipeline have finished initialising.
+            // Creating full-monitor layered HWNDs this early can grey out the desktop.
             // Apply the saved theme before panels are built so they're born with
             // the right palette (DynamicResource would update them live anyway).
             ThemeService.Initialize();
@@ -72,6 +71,26 @@ namespace BetterBarApp
             // No-ops cleanly when not running as an installed Velopack app (e.g. `dotnet run`). The
             // staged update surfaces non-intrusively on the Advanced settings page ("restart to apply").
             _ = UpdateService.CheckAndDownloadAsync();
+
+            // Initialise the proven workaround only after startup has finished.
+            // A one-shot dispatcher timer allows WPF/Explorer to create and render
+            // their initial windows before our layered, topmost overlay HWNDs exist.
+            // Settings may be open at first run: never replace its visible monitor IDs.
+            if (AppPrefs.Start11CompatibilityPatch)
+            {
+                var timer = new System.Windows.Threading.DispatcherTimer(
+                    System.Windows.Threading.DispatcherPriority.Normal, Dispatcher)
+                {
+                    Interval = TimeSpan.FromMilliseconds(750),
+                };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    if (AppPrefs.Start11CompatibilityPatch && !SettingsWindow.IsOpen)
+                        ScreenIdentifyOverlay.Shared.InitializeHidden();
+                };
+                timer.Start();
+            }
         }
 
         // One-time upgrade: copy the old global search folders / recency flags onto every

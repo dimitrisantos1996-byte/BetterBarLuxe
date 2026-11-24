@@ -17,6 +17,10 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 {
     private static SettingsWindow? _instance;
 
+    /// <summary>Avoid replacing the Settings monitor labels with hidden overlays
+    /// when the delayed compatibility startup initialiser runs.</summary>
+    public static bool IsOpen => _instance?.IsLoaded == true;
+
     private readonly ScreenIdentifyOverlay _screenOverlay = ScreenIdentifyOverlay.Shared;
 
     public static void ShowOrActivate()
