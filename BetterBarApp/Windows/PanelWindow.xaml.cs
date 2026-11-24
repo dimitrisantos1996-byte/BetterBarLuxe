@@ -568,84 +568,99 @@ public partial class PanelWindow : AppBarWindow
         TaskbarHider.Reassert();
     }
 
-    /// <summary>
-    /// Re-assert our AppBar work-area reservation when the OS work area changes. ManagedShell's base
-    /// AppBarWindow only re-reserves via the AppBar protocol (when the shell moves our window) — it does
-    /// NOT react to a raw <c>SPI_SETWORKAREA</c>. Hiding the Explorer taskbar expands the work area
-    /// ASYNCHRONOUSLY, and if that expansion lands after our bar reserved it silently wipes the
-    /// reservation: the bar stays visible but maximized windows extend underneath it. Both RetroBar
-    /// (Taskbar.WndProc) and Cairo Shell (CairoAppBarWindow.WndProc) handle exactly this message the
-    /// same way. <see cref="UpdatePosition"/> re-runs ABSetPos; it's convergent (ABM_SETPOS only
-    /// re-broadcasts SPI_SETWORKAREA when the work area actually changes), so this does not loop.
-    /// </summary>
+    // Explorer may reset the work area when its taskbar is hidden, a monitor
+    // changes, or Explorer restarts. Check after the message has finished
+    // rather than calling ABM_SETPOS re-entrantly from WM_SETTINGCHANGE.
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
-
-        if (AppBarMode == AppBarMode.Normal && ProcessScreenChanges && !AllowClose
-            && msg == (int)NativeMethods.WM.SETTINGCHANGE
-            && wParam == (IntPtr)NativeMethods.SPI.SETWORKAREA)
+        if (AppBarMode == AppBarMode.Normal && ProcessScreenChanges && !AllowClose)
         {
-            try { UpdatePosition(); } catch { }
+            if (msg == AppBarWorkArea.TaskbarCreatedMessage && msg != 0)
+            {
+                _restoreAppBarRegistration = true;
+                QueueReservationCheck();
+            }
+            else if ((msg == (int)NativeMethods.WM.SETTINGCHANGE &&
+                      wParam == (IntPtr)NativeMethods.SPI.SETWORKAREA) ||
+                     msg is 0x007E or 0x02E0) // WM_DISPLAYCHANGE / WM_DPICHANGED
+                QueueReservationCheck();
         }
-
         return result;
     }
 
-    // ── Reservation reliability ──────────────────────────────────────────────────────────────────────
-    // The registration-time ABM_SETPOS (in the base's OnSourceInitialized) often fails to actually
-    // shrink the OS work area on this app: at startup the UI thread is saturated (all bars register in
-    // one synchronous loop, and live widgets like the CPU graph drive per-frame work), so the appbar
-    // handshake doesn't settle, and the asynchronous taskbar-hide work-area change can wipe a fresh
-    // reservation. RetroBar/Cairo re-assert via UpdatePosition after load; we go one step further and
-    // re-assert until the work area has ACTUALLY shrunk by our height, then stop. Bounded + self-
-    // terminating, so unlike the old blind timer it cannot cycle.
-    private System.Windows.Threading.DispatcherTimer? _reserveTimer;
+    // Normal taskbars reserve work area via Explorer's AppBar protocol, NOT
+    // by moving/resizing other apps or modifying their window styles.
+    // A cheap native monitor query stays active so a late reset is recoverable.
+    private DispatcherTimer? _reserveTimer;
+    private bool _reservationCheckQueued;
+    private bool _restoreAppBarRegistration;
     private int _reserveAttempts;
+    private long _nextReserveAttemptMs;
 
     private void EnsureReserved()
     {
-        if (AppBarMode != AppBarMode.Normal) return; // auto-hide bars must not reserve work area
-        _reserveTimer?.Stop();          // re-entrant safe (also called from Refresh after a layout change)
-        _reserveTimer = null;
-        _reserveAttempts = 0;
-        if (IsReserved()) return;
-        _reserveTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal)
+        if (AppBarMode != AppBarMode.Normal || AllowClose) return;
+        if (_reserveTimer == null)
         {
-            Interval = TimeSpan.FromMilliseconds(300),
-        };
-        _reserveTimer.Tick += (_, _) =>
-        {
-            if (AllowClose || IsReserved() || ++_reserveAttempts > 12)
+            _reserveTimer = new DispatcherTimer(DispatcherPriority.Normal)
             {
-                _reserveTimer?.Stop();
-                _reserveTimer = null;
-                return;
-            }
-            try { UpdatePosition(); } catch { }
-        };
-        _reserveTimer.Start();
+                Interval = TimeSpan.FromSeconds(1),
+            };
+            _reserveTimer.Tick += (_, _) => CheckReservation();
+            _reserveTimer.Start();
+        }
+        QueueReservationCheck();
     }
 
-    /// <summary>True once the OS work area on our monitor has actually shrunk by ~our bar height.</summary>
-    private bool IsReserved()
+    private void QueueReservationCheck()
     {
+        if (_reservationCheckQueued || _hwnd == IntPtr.Zero || AllowClose) return;
+        _reservationCheckQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+        {
+            _reservationCheckQueued = false;
+            CheckReservation();
+        }));
+    }
+
+    private void CheckReservation()
+    {
+        if (AllowClose || !IsLoaded || _hwnd == IntPtr.Zero ||
+            AppBarMode != AppBarMode.Normal) return;
+
+        if (!_restoreAppBarRegistration &&
+            AppBarWorkArea.IsReserved(_hwnd, _panel.Position))
+        {
+            _reserveAttempts = 0;
+            _nextReserveAttemptMs = 0;
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (!_restoreAppBarRegistration && now < _nextReserveAttemptMs) return;
+        bool register = _restoreAppBarRegistration || _reserveAttempts == 2 ||
+                        (_reserveAttempts > 2 && _reserveAttempts % 5 == 0);
+        _restoreAppBarRegistration = false;
+        _reserveAttempts++;
+        _nextReserveAttemptMs = now + (_reserveAttempts <= 3 ? 1000 : 5000);
         try
         {
-            var sc = System.Windows.Forms.Screen.FromHandle(_hwnd == IntPtr.Zero ? Handle : _hwnd);
-            bool vertical = IsVertical(_panel.Position);
-            int expected = (int)Math.Round((vertical ? DesiredWidth : DesiredHeight) * DpiScale) - 2;
-            int actual = _panel.Position switch
-            {
-                PanelPosition.Bottom => sc.Bounds.Bottom - sc.WorkingArea.Bottom,
-                PanelPosition.Top => sc.WorkingArea.Top - sc.Bounds.Top,
-                PanelPosition.Left => sc.WorkingArea.Left - sc.Bounds.Left,
-                PanelPosition.Right => sc.Bounds.Right - sc.WorkingArea.Right,
-                _ => 0,
-            };
-            return actual >= expected;
+            // ManagedShell tracks registered HWNDs in memory. After Explorer
+            // restarts this list can be stale even though UpdatePosition runs.
+            // ABM_NEW on the SAME HWND repairs missing shell-side registration;
+            // if still registered, Explorer simply rejects the duplicate.
+            if (register) AppBarWorkArea.TryRestoreRegistration(_hwnd);
+            UpdatePosition();
         }
-        catch { return false; }
+        catch { /* retry with bounded cadence; never alter global work area */ }
+    }
+
+    private void StopReservationChecks()
+    {
+        _reserveTimer?.Stop();
+        _reserveTimer = null;
+        _restoreAppBarRegistration = false;
     }
 
     /// <summary>The leftmost Start Button control on this bar, if any (items are built left-to-right).</summary>
@@ -714,7 +729,11 @@ public partial class PanelWindow : AppBarWindow
     }
 
     // Called by the base when the window is actually closing (AllowClose set).
-    protected override void CustomClosing() => UnregisterNativeDropTarget();
+    protected override void CustomClosing()
+    {
+        StopReservationChecks();
+        UnregisterNativeDropTarget();
+    }
 
     private void UnregisterNativeDropTarget()
     {
