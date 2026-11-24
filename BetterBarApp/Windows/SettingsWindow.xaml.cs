@@ -17,7 +17,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 {
     private static SettingsWindow? _instance;
 
-    private readonly ScreenIdentifyOverlay _screenOverlay = new();
+    private readonly ScreenIdentifyOverlay _screenOverlay = ScreenIdentifyOverlay.Shared;
 
     public static void ShowOrActivate()
     {
@@ -160,7 +160,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 
     private void Window_Closed(object sender, EventArgs e)
     {
-        _screenOverlay.Hide();
+        _screenOverlay.HideLabels();
         _instance = null;
     }
 }

@@ -23,15 +23,32 @@ namespace BetterBarApp.Windows;
 /// </summary>
 public sealed class ScreenIdentifyOverlay
 {
+    // Shared for the application's lifetime, not owned by the short-lived Settings window.
+    public static ScreenIdentifyOverlay Shared { get; } = new();
+
     private readonly List<Window> _windows = new();
 
-    public void Show(Window owner)
+    public void Show(Window owner) => CreateWindows(showLabels: true);
+
+    // Experimental Start11 workaround: preserve the same transparent topmost HWNDs
+    // that exist while Settings is open, without displaying monitor labels.
+    public void InitializeHidden() => CreateWindows(showLabels: false);
+
+    // Hiding the labels must NOT close the windows, or the Start11 benefit disappears.
+    public void HideLabels()
+    {
+        foreach (var window in _windows)
+            if (window.Content is Grid root && root.Children.Count > 0)
+                root.Children[0].Visibility = Visibility.Collapsed;
+    }
+
+    private void CreateWindows(bool showLabels)
     {
         Hide();
 
         foreach (var s in ScreenService.Screens)
         {
-            var w = Build(s);
+            var w = Build(s, showLabels);
             w.Show();                 // creates the HWND
             MakeClickThrough(w);
 
@@ -78,7 +95,7 @@ public sealed class ScreenIdentifyOverlay
         _windows.Clear();
     }
 
-    private static Window Build(ScreenService.ScreenInfo s)
+    private static Window Build(ScreenService.ScreenInfo s, bool showLabels)
     {
         var label = new TextBlock
         {
@@ -91,6 +108,7 @@ public sealed class ScreenIdentifyOverlay
         {
             Width               = 84,
             Height              = 84,
+            Visibility          = showLabels ? Visibility.Visible : Visibility.Collapsed,
             Margin              = new Thickness(0, 28, 28, 0),   // inset from the top-right corner
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment   = VerticalAlignment.Top,
