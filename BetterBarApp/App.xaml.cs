@@ -24,9 +24,10 @@ namespace BetterBarApp
             // Number the monitors (top→bottom, then left→right; primary excluded)
             // before panels load so MonitorDisplay resolves to "Screen N".
             ScreenService.Detect();
-            // Keep click-through monitor-sized overlay HWNDs alive even with Settings closed.
-            // This experiments with the observed Start11 visibility improvement.
-            ScreenIdentifyOverlay.Shared.InitializeHidden();
+            // Experimental Start11 keyboard-menu visibility workaround. Leave the
+            // proven transparent overlays alive if the user enables compatibility.
+            if (AppPrefs.Start11CompatibilityPatch)
+                ScreenIdentifyOverlay.Shared.InitializeHidden();
             // Apply the saved theme before panels are built so they're born with
             // the right palette (DynamicResource would update them live anyway).
             ThemeService.Initialize();

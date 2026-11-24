@@ -13,6 +13,7 @@ public partial class AdvancedPage : Page
         PageScrolling.Attach(PageScroll, GetType().Name);
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
+        Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
         InitUpdateCard();
     }
 
@@ -84,6 +85,14 @@ public partial class AdvancedPage : Page
         // Apply immediately.
         if (hide) TaskbarHider.HideAll();
         else      TaskbarHider.ShowAll();
+    }
+
+    private void Start11Compatibility_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.Start11CompatibilityPatch = Start11CompatibilityToggle.IsChecked == true;
+        AppPrefs.Save();
+        // The Settings window keeps monitor-identification overlays open while it
+        // exists. Closing Settings will retain or destroy them according to this setting.
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

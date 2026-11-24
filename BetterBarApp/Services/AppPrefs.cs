@@ -28,6 +28,11 @@ public static class AppPrefs
     /// Off by default so Windows and Start11 retain keyboard handling.</summary>
     public static bool CaptureWindowsKey { get; set; } = false;
 
+    /// <summary>Experimental Start11 menu visibility workaround: keep the transparent
+    /// monitor overlays alive after Settings closes. Default on to preserve the
+    /// previously tested behaviour; users can switch it off in Advanced settings.</summary>
+    public static bool Start11CompatibilityPatch { get; set; } = true;
+
     /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
     /// colours so a theme can be recoloured without losing the user's translucency.</summary>
     public static int TaskbarOpacity { get; set; } = 100;
@@ -73,6 +78,7 @@ public static class AppPrefs
         public string Theme { get; set; } = "Dark";
         public bool HideNativeTaskbar { get; set; } = false;
         public bool CaptureWindowsKey { get; set; } = false;
+        public bool Start11CompatibilityPatch { get; set; } = true;
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
@@ -102,6 +108,7 @@ public static class AppPrefs
                 Theme = model.Theme;
                 HideNativeTaskbar = model.HideNativeTaskbar;
                 CaptureWindowsKey = model.CaptureWindowsKey;
+                Start11CompatibilityPatch = model.Start11CompatibilityPatch;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
@@ -143,6 +150,7 @@ public static class AppPrefs
                     Theme             = Theme,
                     HideNativeTaskbar = HideNativeTaskbar,
                     CaptureWindowsKey = CaptureWindowsKey,
+                    Start11CompatibilityPatch = Start11CompatibilityPatch,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),

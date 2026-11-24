@@ -160,7 +160,10 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 
     private void Window_Closed(object sender, EventArgs e)
     {
-        _screenOverlay.HideLabels();
+        // Settings owns the visible monitor IDs; only keep their transparent HWNDs
+        // after closing when Start11 compatibility has been explicitly enabled.
+        if (AppPrefs.Start11CompatibilityPatch) _screenOverlay.HideLabels();
+        else _screenOverlay.Hide();
         _instance = null;
     }
 }
