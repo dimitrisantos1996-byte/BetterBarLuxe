@@ -50,6 +50,7 @@ public static class AppPrefs
     /// <summary>Align the blurred desktop image to screen coordinates while
     /// auto-hide animates. Capture faster only during short reveal/hide motion.</summary>
     public static bool TaskbarSmoothAutoHideBlur { get; set; } = true;
+    public static int TaskbarNormalBlurFps { get; set; } = AutoHideBlurMotion.DefaultNormalFps;
 
     /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
     /// Default off; existing users retain every application's original icon.</summary>
@@ -84,6 +85,7 @@ public static class AppPrefs
         public int TaskbarBlurVisibility { get; set; } = 75;
         public int TaskbarBlurTint { get; set; } = 60;
         public bool TaskbarSmoothAutoHideBlur { get; set; } = true;
+        public int TaskbarNormalBlurFps { get; set; } = AutoHideBlurMotion.DefaultNormalFps;
         public bool IconTintEnabled { get; set; } = false;
         public string IconTintColour { get; set; } = "#A78BFA";
         public int IconTintStrength { get; set; } = 85;
@@ -114,6 +116,7 @@ public static class AppPrefs
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
                 TaskbarBlurTint = Math.Clamp(model.TaskbarBlurTint, 0, 100);
                 TaskbarSmoothAutoHideBlur = model.TaskbarSmoothAutoHideBlur;
+                TaskbarNormalBlurFps = AutoHideBlurMotion.NormalizeNormalFps(model.TaskbarNormalBlurFps);
                 IconTintEnabled = model.IconTintEnabled;
                 IconTintColour = model.IconTintColour ?? "#A78BFA";
                 IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
@@ -156,6 +159,7 @@ public static class AppPrefs
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
                     TaskbarBlurTint = Math.Clamp(TaskbarBlurTint, 0, 100),
                     TaskbarSmoothAutoHideBlur = TaskbarSmoothAutoHideBlur,
+                    TaskbarNormalBlurFps = AutoHideBlurMotion.NormalizeNormalFps(TaskbarNormalBlurFps),
                     IconTintEnabled = IconTintEnabled,
                     IconTintColour = IconTintColour,
                     IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),

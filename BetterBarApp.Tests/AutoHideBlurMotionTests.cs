@@ -19,6 +19,22 @@ public sealed class AutoHideBlurMotionTests
     }
 
     [Theory]
+    [InlineData(3, 350)]
+    [InlineData(15, 67)]
+    [InlineData(30, 33)]
+    [InlineData(60, 17)]
+    [InlineData(-1, 33)]
+    [InlineData(120, 33)]
+    public void Normal_bar_capture_rate_is_bounded_and_configurable(int fps, int intervalMs)
+    {
+        Assert.Equal(intervalMs, AutoHideBlurMotion.NormalCaptureIntervalMs(fps));
+    }
+
+    [Fact]
+    public void Normal_bar_defaults_to_thirty_fps()
+        => Assert.Equal(30, AutoHideBlurMotion.DefaultNormalFps);
+
+    [Theory]
     [InlineData(-64.0, 64.0)]
     [InlineData(-32.0, 32.0)]
     [InlineData(0.0, 0.0)]

@@ -22,6 +22,10 @@ public partial class AppearancePage : Page
         BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}% ({PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility):0.#}px)";
         BlurTintSlider.Value = AppPrefs.TaskbarBlurTint;
         BlurTintLabel.Text = $"{AppPrefs.TaskbarBlurTint}%";
+        NormalBlurFpsBox.SelectedIndex = AutoHideBlurMotion.NormalizeNormalFps(AppPrefs.TaskbarNormalBlurFps) switch
+        {
+            3 => 0, 15 => 1, 60 => 3, _ => 2,
+        };
         SmoothAutoHideBlurBox.IsChecked = AppPrefs.TaskbarSmoothAutoHideBlur;
         BlurStatusText.Text = PanelBackdropCapture.Status;
         Loaded += (_, _) => PanelBackdropCapture.StatusChanged += OnBlurStatusChanged;
@@ -77,6 +81,19 @@ public partial class AppearancePage : Page
         BlurTintLabel.Text = $"{value}%";
         if (value == AppPrefs.TaskbarBlurTint) return;
         AppPrefs.TaskbarBlurTint = value;
+        AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
+    }
+
+    private void NormalBlurFps_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || NormalBlurFpsBox.SelectedIndex < 0) return;
+        int fps = NormalBlurFpsBox.SelectedIndex switch
+        {
+            0 => 3, 1 => 15, 3 => 60, _ => 30,
+        };
+        if (fps == AppPrefs.TaskbarNormalBlurFps) return;
+        AppPrefs.TaskbarNormalBlurFps = fps;
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
     }
