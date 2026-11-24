@@ -113,9 +113,12 @@ public static class PanelBackdropCapture
                 Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length);
                 if (LooksLikeFailedBlackCapture(pixels, width, height, stride))
                     return null;
-                var source = BitmapSource.Create(width, height, 96, 96,
-                    PixelFormats.Bgra32, null, pixels, stride);
-                source.Freeze();
+                // GDI BitBlt/CopyFromScreen only guarantees the RGB channels.
+                // The high byte may be zero or stale, especially after DWM
+                // starts or changes its layered surfaces. Treat desktop pixels
+                // as opaque, not BGRA; otherwise WPF can draw a valid grab as
+                // entirely transparent while recovery thinks it succeeded.
+                var source = CreateOpaqueDesktopBitmap(pixels, width, height, stride);
                 return new Frame(source, left, top, width, height);
             }
             finally { bmp.UnlockBits(bits); }
@@ -124,6 +127,15 @@ public static class PanelBackdropCapture
         catch (ExternalException) { return null; }
         catch (ArgumentException) { return null; }
         catch (OutOfMemoryException) { return null; }
+    }
+
+    public static BitmapSource CreateOpaqueDesktopBitmap(byte[] pixels,
+        int width, int height, int stride)
+    {
+        var source = BitmapSource.Create(width, height, 96, 96,
+            PixelFormats.Bgr32, null, pixels, stride);
+        source.Freeze();
+        return source;
     }
 
     /// <summary>Reject only an almost perfectly flat black capture. A window

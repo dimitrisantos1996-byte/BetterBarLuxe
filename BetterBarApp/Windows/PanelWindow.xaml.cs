@@ -24,6 +24,8 @@ public partial class PanelWindow : AppBarWindow
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
     private DispatcherTimer? _blurCaptureTimer;
+    private DispatcherTimer? _blurHealthTimer;
+    private long _lastGoodBlurFrameMs;
     private bool _blurSessionRunning;
     private bool _captureExcluded;
     private readonly BlurCaptureRecoveryPolicy _blurRecovery = new();
@@ -74,6 +76,12 @@ public partial class PanelWindow : AppBarWindow
         if (panel.AutoHide) AutoHideShowMargin = 2;
 
         Closed += (_, _) => StopCaptureBackdrop();
+        ContentRendered += (_, _) =>
+        {
+            // WPF's first composited frame can arrive after Loaded. Reassert
+            // the saved visual settings at that point, just as a slider would.
+            if (!AllowClose) ApplyBackdrop();
+        };
         LocationChanged += (_, _) => QueueBackdropSync();
         SizeChanged += (_, _) => QueueBackdropSync();
         IsVisibleChanged += (_, _) => QueueBackdropSync();
@@ -110,11 +118,7 @@ public partial class PanelWindow : AppBarWindow
                     AppPrefs.TaskbarBlurTint,
                     AppPrefs.TaskbarOpacity));
             BlurColourOverlay.Visibility = Visibility.Visible;
-            BlurBackdropImage.Effect = new BlurEffect
-            {
-                Radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility),
-                RenderingBias = RenderingBias.Performance,
-            };
+            EnsureBlurEffect();
             StartCaptureBackdrop();
             UpdateBlurMotionSetting();
             return;
@@ -126,6 +130,18 @@ public partial class PanelWindow : AppBarWindow
         surface.Freeze();
         Background = _layeredForBackdrop ? Brushes.Transparent : surface;
         OuterGrid.Background = surface;
+    }
+
+    private void EnsureBlurEffect()
+    {
+        double radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility);
+        if (BlurBackdropImage.Effect is BlurEffect current && current.Radius == radius &&
+            current.RenderingBias == RenderingBias.Performance) return;
+        BlurBackdropImage.Effect = new BlurEffect
+        {
+            Radius = radius,
+            RenderingBias = RenderingBias.Performance,
+        };
     }
 
     private void StartCaptureBackdrop()
@@ -146,6 +162,7 @@ public partial class PanelWindow : AppBarWindow
         _nextStaticRetryAtMs = 0;
         _liveAffinityChecks = 0;
         _nextNormalAffinityCheckMs = 0;
+        _lastGoodBlurFrameMs = 0;
         int generation = ++_blurGeneration;
 
         // This timer stays alive whether Windows allows exclusion or not.
@@ -157,9 +174,39 @@ public partial class PanelWindow : AppBarWindow
         };
         _blurCaptureTimer.Tick += (_, _) => MaintainCaptureBackdrop(generation);
         _blurCaptureTimer.Start();
-        Dispatcher.BeginInvoke(DispatcherPriority.Background,
+        // Low-frequency Normal-priority watchdog independent of the capture
+        // timer. Busy WPF rendering can starve Background-priority work,
+        // particularly immediately after rebuilding widgets or at startup.
+        _blurHealthTimer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _blurHealthTimer.Tick += (_, _) => CheckBlurHealth(generation);
+        _blurHealthTimer.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
             new Action(() => MaintainCaptureBackdrop(generation)));
         PanelBackdropCapture.SetStatus("Preparing persistent desktop blur…");
+    }
+
+    private void CheckBlurHealth(int generation)
+    {
+        if (generation != _blurGeneration || !_blurSessionRunning ||
+            AllowClose || !IsLoaded || !IsVisible) return;
+
+        if (BlurBackdropImage.Source != null)
+        {
+            // Reconcile the existing frame after unrelated settings/layout
+            // edits without throwing it away or restarting capture.
+            BlurBackdropImage.Visibility = Visibility.Visible;
+            EnsureBlurEffect();
+        }
+        long now = Environment.TickCount64;
+        if (!BlurCaptureRecoveryPolicy.NeedsHealthCapture(now, _lastGoodBlurFrameMs,
+                BlurBackdropImage.Source != null, _captureExcluded))
+            return;
+        // MaintainCaptureBackdrop honours exclusion backoff and in-flight
+        // guards. Don't restart a healthy timer or reset the retry schedule.
+        MaintainCaptureBackdrop(generation);
     }
 
     private void StopCaptureBackdrop()
@@ -169,6 +216,9 @@ public partial class PanelWindow : AppBarWindow
         StopAutoHideFrameSync();
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
+        _blurHealthTimer?.Stop();
+        _blurHealthTimer = null;
+        _lastGoodBlurFrameMs = 0;
         _blurSyncQueued = false;
         if (_captureExcluded)
             PanelBackdropCapture.RestoreWindow(_hwnd);
@@ -229,6 +279,7 @@ public partial class PanelWindow : AppBarWindow
 
         if (_captureExcluded)
         {
+            if (_staticCaptureInProgress) return;
             if (_panel.AutoHide)
                 CaptureLiveBackdrop(generation, now);
             else if (!_normalCaptureInFlight && !_staticCaptureInProgress)
@@ -289,7 +340,7 @@ public partial class PanelWindow : AppBarWindow
         {
             // Never clear an earlier good bitmap before its replacement is
             // ready. This avoids flicker during short compositor interruptions.
-            DrawCapturedBackdrop(frame);
+            if (!TryDrawCapturedBackdrop(frame)) return;
             bool recovering = _blurRecovery.ConsecutiveFailures > 0;
             _blurRecovery.OnLiveFrameSucceeded();
             if (recovering && !_panel.AutoHide) UpdateBlurCaptureInterval();
@@ -343,9 +394,9 @@ public partial class PanelWindow : AppBarWindow
             var frame = PanelBackdropCapture.Capture(_hwnd);
             if (frame != null)
             {
-                DrawCapturedBackdrop(frame);
-                PanelBackdropCapture.SetStatus(
-                    "Static desktop blur; retrying live capture automatically");
+                if (TryDrawCapturedBackdrop(frame))
+                    PanelBackdropCapture.SetStatus(
+                        "Static desktop blur; retrying live capture automatically");
             }
             else if (BlurBackdropImage.Source == null)
                 PanelBackdropCapture.SetStatus(
@@ -362,6 +413,20 @@ public partial class PanelWindow : AppBarWindow
             Opacity = previousOpacity;
             _staticCaptureInProgress = false;
         }
+    }
+
+    private bool TryDrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
+    {
+        // A normal capture completes asynchronously; a monitor move or HWND
+        // resize may have happened in the meantime. A failed visual update
+        // is not a successful frame and must never escape the dispatcher.
+        try
+        {
+            DrawCapturedBackdrop(frame);
+            _lastGoodBlurFrameMs = Environment.TickCount64;
+            return true;
+        }
+        catch { return false; }
     }
 
     private void DrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
@@ -381,6 +446,7 @@ public partial class PanelWindow : AppBarWindow
         Canvas.SetTop(BlurBackdropImage,
             (frame.Top - topLeft.Y) * fromDevice.M22);
         BlurBackdropImage.Source = frame.Image;
+        EnsureBlurEffect();
         BlurBackdropImage.Visibility = Visibility.Visible;
         AlignBlurImageToDesktop();
     }
@@ -952,6 +1018,9 @@ public partial class PanelWindow : AppBarWindow
 
         // A live edit is a discrete user action on one bar — build synchronously for an immediate result.
         BuildItemControls(staggered: false);
+        // Item-only edits must reapply the same saved blur visual state as
+        // Appearance sliders, without tearing down the existing capture.
+        ApplyBackdrop();
     }
 
     // ── Context menu / commands ──────────────────────────────────────────────────
