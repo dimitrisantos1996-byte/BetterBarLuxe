@@ -25,6 +25,7 @@ public partial class StartButtonPage : Page
     private SearchFolderRow? _selected;
     private StartMenuWindow? _previewMenu;
     private bool _loaded;
+    private bool _updatingButtonIcon;
 
     public StartButtonPage()
     {
@@ -42,6 +43,7 @@ public partial class StartButtonPage : Page
             if (QuickLaunchFolders.Ensure(_item)) SettingsService.Save();
             MenuModeBox.SelectedIndex = (int)_item.MenuMode;
             DockModeBox.SelectedIndex = (int)_item.DockMode;
+            SyncButtonIcon();
             DirectoryBox.Text   = _item.SourceDirectory;
             MarginBox.Value = _item.Margin;
             IconSizeBox.Value = _item.IconSize;
@@ -114,6 +116,66 @@ public partial class StartButtonPage : Page
         if (!_loaded || _item == null || DockModeBox.SelectedIndex < 0) return;
         _item.DockMode = (StartButtonDock)DockModeBox.SelectedIndex;
         RefreshPanels();
+    }
+
+    private void SyncButtonIcon()
+    {
+        if (_item == null) return;
+        _updatingButtonIcon = true;
+        try
+        {
+            ButtonIconBox.SelectedIndex = Enum.IsDefined(_item.ButtonIcon)
+                ? (int)_item.ButtonIcon : (int)StartButtonIconKind.Bbl;
+            ButtonIconPreview.Content = StartButtonIcons.Create(_item);
+            CustomIconStatus.Text = _item.ButtonIcon == StartButtonIconKind.Custom
+                ? (StartButtonIcons.Decode(_item.CustomIconPng) != null
+                    ? _item.CustomIconName : "Image unavailable — using the default icon.")
+                : "";
+        }
+        finally { _updatingButtonIcon = false; }
+    }
+
+    private void ButtonIcon_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _updatingButtonIcon || _item == null || ButtonIconBox.SelectedIndex < 0) return;
+        var kind = (StartButtonIconKind)ButtonIconBox.SelectedIndex;
+        if (kind == StartButtonIconKind.Custom && StartButtonIcons.Decode(_item.CustomIconPng) == null)
+        {
+            BrowseButtonIcon_Click(sender, new RoutedEventArgs());
+            SyncButtonIcon(); // restore the previous selection if browsing was cancelled
+            return;
+        }
+        _item.ButtonIcon = kind;
+        SyncButtonIcon();
+        RefreshPanels();
+    }
+
+    private void BrowseButtonIcon_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _item == null) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = "Choose Start button icon",
+            Filter = "Icon and image files|*.ico;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|All files|*.*",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            string png = StartButtonIcons.Import(dlg.FileName);
+            _item.CustomIconPng = png;
+            _item.CustomIconName = Path.GetFileName(dlg.FileName);
+            _item.ButtonIcon = StartButtonIconKind.Custom;
+            SyncButtonIcon();
+            RefreshPanels();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(Window.GetWindow(this),
+                "The image could not be imported. Choose a valid icon or image (up to 16 MB and 4096 pixels per side).\n" + ex.Message,
+                "BBL Start button", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     // ── Basics + search max/fade (no engine impact) ──

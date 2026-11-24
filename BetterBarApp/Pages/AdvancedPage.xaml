@@ -45,6 +45,18 @@
             </ui:CardControl.Header>
         </ui:CardControl>
 
+        <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Start11 compatibility patch (experimental)" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
+                               Text="Keeps transparent, click-through monitor overlays active after BBL Settings closes. On some systems this fixes Start11 menus that accept keyboard input but remain invisible. It does not remap or intercept the Windows key. Close Settings to test either state." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="Start11CompatibilityToggle" Click="Start11Compatibility_Toggled"/>
+        </ui:CardControl>
+
         <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSwap24}">
             <ui:CardControl.Header>
                 <StackPanel>

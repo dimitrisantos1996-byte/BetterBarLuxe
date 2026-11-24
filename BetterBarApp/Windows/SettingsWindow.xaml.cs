@@ -17,6 +17,10 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 {
     private static SettingsWindow? _instance;
 
+    /// <summary>Avoid replacing the Settings monitor labels with hidden overlays
+    /// when the delayed compatibility startup initialiser runs.</summary>
+    public static bool IsOpen => _instance?.IsLoaded == true;
+
     private readonly ScreenIdentifyOverlay _screenOverlay = ScreenIdentifyOverlay.Shared;
 
     public static void ShowOrActivate()
@@ -160,7 +164,10 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 
     private void Window_Closed(object sender, EventArgs e)
     {
-        _screenOverlay.HideLabels();
+        // Settings owns the visible monitor IDs; only keep their transparent HWNDs
+        // after closing when Start11 compatibility has been explicitly enabled.
+        if (AppPrefs.Start11CompatibilityPatch) _screenOverlay.HideLabels();
+        else _screenOverlay.Hide();
         _instance = null;
     }
 }

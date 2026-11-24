@@ -31,7 +31,13 @@ public partial class PanelWindow : AppBarWindow
     private long _nextStaticRetryAtMs;
     private bool _blurSyncQueued;
     private int _liveAffinityChecks;
+    private long _nextNormalAffinityCheckMs;
+    private bool _normalCaptureInFlight;
     private int _blurGeneration;
+    private readonly TranslateTransform _blurScreenAnchor = new();
+    private bool _autoHideBlurAnimating;
+    private bool _autoHideFrameSyncAttached;
+    private long _autoHideFrameDeadlineMs;
     private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
@@ -61,6 +67,10 @@ public partial class PanelWindow : AppBarWindow
         if (_layeredForBackdrop) Background = Brushes.Transparent;
 
         AutoHideElement = OuterGrid;
+        // ManagedShell translates OuterGrid for auto-hide. The bitmap must
+        // counter-translate *inside* its moving clip Canvas to remain aligned
+        // with the stationary desktop, rather than sliding with the icons.
+        BlurBackdropImage.RenderTransform = _blurScreenAnchor;
         if (panel.AutoHide) AutoHideShowMargin = 2;
 
         Closed += (_, _) => StopCaptureBackdrop();
@@ -106,6 +116,7 @@ public partial class PanelWindow : AppBarWindow
                 RenderingBias = RenderingBias.Performance,
             };
             StartCaptureBackdrop();
+            UpdateBlurMotionSetting();
             return;
         }
 
@@ -134,6 +145,7 @@ public partial class PanelWindow : AppBarWindow
         _blurRecovery.Reset();
         _nextStaticRetryAtMs = 0;
         _liveAffinityChecks = 0;
+        _nextNormalAffinityCheckMs = 0;
         int generation = ++_blurGeneration;
 
         // This timer stays alive whether Windows allows exclusion or not.
@@ -141,7 +153,7 @@ public partial class PanelWindow : AppBarWindow
         // NEVER retried; blur could vanish until BBL was restarted.
         _blurCaptureTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(350),
+            Interval = TimeSpan.FromMilliseconds(AutoHideBlurMotion.IdleCaptureMs),
         };
         _blurCaptureTimer.Tick += (_, _) => MaintainCaptureBackdrop(generation);
         _blurCaptureTimer.Start();
@@ -154,6 +166,7 @@ public partial class PanelWindow : AppBarWindow
     {
         _blurGeneration++;
         _blurSessionRunning = false;
+        StopAutoHideFrameSync();
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
         _blurSyncQueued = false;
@@ -163,6 +176,8 @@ public partial class PanelWindow : AppBarWindow
         _blurRecovery.Reset();
         _nextStaticRetryAtMs = 0;
         _liveAffinityChecks = 0;
+        _blurScreenAnchor.X = 0;
+        _blurScreenAnchor.Y = 0;
         BlurBackdropImage.Source = null;
         BlurBackdropImage.Visibility = Visibility.Collapsed;
         PanelBackdropCapture.SetStatus("Blur is off");
@@ -180,13 +195,17 @@ public partial class PanelWindow : AppBarWindow
         // monitor hot-plug or DWM reset while the same WPF HWND remains.
         // Without this check, screen sampling can capture its OWN previous
         // blur repeatedly, gradually replacing blur with a solid backdrop.
-        if (_captureExcluded && ++_liveAffinityChecks >= 10)
+        bool checkAffinity = _captureExcluded && (_panel.AutoHide
+            ? ++_liveAffinityChecks >= 10 : now >= _nextNormalAffinityCheckMs);
+        if (checkAffinity)
         {
             _liveAffinityChecks = 0;
+            _nextNormalAffinityCheckMs = now + 3500;
             if (!PanelBackdropCapture.IsExclusionActive(_hwnd))
             {
                 _captureExcluded = false;
                 _blurRecovery.OnExclusionFailed(now);
+                UpdateBlurCaptureInterval();
                 PanelBackdropCapture.SetStatus(
                     "Display capture changed; restoring persistent blur…");
             }
@@ -200,7 +219,9 @@ public partial class PanelWindow : AppBarWindow
             if (_captureExcluded)
             {
                 _liveAffinityChecks = 0;
+                _nextNormalAffinityCheckMs = now + 3500;
                 _blurRecovery.OnExclusionSucceeded();
+                UpdateBlurCaptureInterval();
             }
             else
                 _blurRecovery.OnExclusionFailed(now);
@@ -208,7 +229,10 @@ public partial class PanelWindow : AppBarWindow
 
         if (_captureExcluded)
         {
-            CaptureLiveBackdrop(generation, now);
+            if (_panel.AutoHide)
+                CaptureLiveBackdrop(generation, now);
+            else if (!_normalCaptureInFlight && !_staticCaptureInProgress)
+                CaptureNormalBackdropAsync(generation);
             return;
         }
 
@@ -221,7 +245,7 @@ public partial class PanelWindow : AppBarWindow
             PanelBackdropCapture.SetStatus(
                 "Static desktop blur retained; retrying live capture…");
         }
-        else if (!_staticCaptureInProgress && now >= _nextStaticRetryAtMs)
+        else if (!_staticCaptureInProgress && !_normalCaptureInFlight && now >= _nextStaticRetryAtMs)
         {
             CaptureStaticBackdrop(generation);
         }
@@ -233,12 +257,42 @@ public partial class PanelWindow : AppBarWindow
             return;
 
         var frame = PanelBackdropCapture.Capture(_hwnd);
+        ApplyLiveBackdropFrame(frame, generation, nowMs);
+    }
+
+    // GDI screen sampling and bitmap allocation can block the UI thread.
+    // For normal bars run at most one grab per bar off-thread; skip timer
+    // ticks while busy rather than queueing stale frames. Frozen BitmapSource
+    // instances can cross threads; all WPF drawing stays on the dispatcher.
+    private async void CaptureNormalBackdropAsync(int generation)
+    {
+        _normalCaptureInFlight = true;
+        var hwnd = _hwnd;
+        PanelBackdropCapture.Frame? frame = null;
+        try
+        {
+            frame = await Task.Run(() => PanelBackdropCapture.Capture(hwnd));
+        }
+        catch { /* treat a failed grab like any other temporary capture failure */ }
+        finally { _normalCaptureInFlight = false; }
+
+        if (generation != _blurGeneration || !_blurSessionRunning ||
+            !_captureExcluded || !IsLoaded || !IsVisible || _hwnd != hwnd)
+            return;
+        ApplyLiveBackdropFrame(frame, generation, Environment.TickCount64);
+    }
+
+    private void ApplyLiveBackdropFrame(PanelBackdropCapture.Frame? frame, int generation, long nowMs)
+    {
+        if (generation != _blurGeneration || !_captureExcluded) return;
         if (frame != null)
         {
             // Never clear an earlier good bitmap before its replacement is
             // ready. This avoids flicker during short compositor interruptions.
             DrawCapturedBackdrop(frame);
+            bool recovering = _blurRecovery.ConsecutiveFailures > 0;
             _blurRecovery.OnLiveFrameSucceeded();
+            if (recovering && !_panel.AutoHide) UpdateBlurCaptureInterval();
             PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
             return;
         }
@@ -250,6 +304,7 @@ public partial class PanelWindow : AppBarWindow
             // exponential backoff rather than staying in a dead snapshot mode.
             PanelBackdropCapture.RestoreWindow(_hwnd);
             _captureExcluded = false;
+            UpdateBlurCaptureInterval();
             if (BlurBackdropImage.Source == null &&
                 !_staticCaptureInProgress && nowMs >= _nextStaticRetryAtMs)
                 CaptureStaticBackdrop(generation);
@@ -257,8 +312,14 @@ public partial class PanelWindow : AppBarWindow
                 PanelBackdropCapture.SetStatus(
                     "Live capture interrupted; keeping last blur while retrying…");
         }
-        else if (BlurBackdropImage.Source == null)
-            PanelBackdropCapture.SetStatus("Waiting for desktop capture…");
+        else
+        {
+            // Keep transient-failure retries at the previous low cadence, so
+            // four bad frames cannot trigger recovery in just 67ms at 60 FPS.
+            if (!_panel.AutoHide) UpdateBlurCaptureInterval();
+            if (BlurBackdropImage.Source == null)
+                PanelBackdropCapture.SetStatus("Waiting for desktop capture…");
+        }
     }
 
     private async void CaptureStaticBackdrop(int generation)
@@ -321,6 +382,99 @@ public partial class PanelWindow : AppBarWindow
             (frame.Top - topLeft.Y) * fromDevice.M22);
         BlurBackdropImage.Source = frame.Image;
         BlurBackdropImage.Visibility = Visibility.Visible;
+        AlignBlurImageToDesktop();
+    }
+
+    // ManagedShell's AppBarWindow animates AutoHideElement.RenderTransform
+    // (not the native HWND) for its 150ms reveal / 300ms hide. With the
+    // screenshot nested inside that element, an unchanged image looks like
+    // wallpaper physically sliding along with the bar. Counter-translation
+    // keeps it stationary in screen coordinates without a new screenshot.
+    // Only subscribe to CompositionTarget.Rendering during that animation:
+    // a permanent 60fps handler would waste CPU even while hidden.
+    protected override void OnAutoHideAnimationBegin(bool isHiding)
+    {
+        base.OnAutoHideAnimationBegin(isHiding);
+        if (!_blurSessionRunning || !_panel.AutoHide ||
+            !AppPrefs.TaskbarSmoothAutoHideBlur) return;
+
+        _autoHideBlurAnimating = true;
+        _autoHideFrameDeadlineMs = Environment.TickCount64 + 1_200;
+        if (!_autoHideFrameSyncAttached)
+        {
+            CompositionTarget.Rendering += OnAutoHideBlurFrame;
+            _autoHideFrameSyncAttached = true;
+        }
+        UpdateBlurCaptureInterval();
+        AlignBlurImageToDesktop();
+        QueueBackdropSync();
+    }
+
+    protected override void OnAutoHideAnimationComplete(bool isHiding)
+    {
+        base.OnAutoHideAnimationComplete(isHiding);
+        StopAutoHideFrameSync();
+        AlignBlurImageToDesktop();
+    }
+
+    private void OnAutoHideBlurFrame(object? sender, EventArgs e)
+    {
+        if (!_autoHideBlurAnimating || !_blurSessionRunning ||
+            !AppPrefs.TaskbarSmoothAutoHideBlur ||
+            Environment.TickCount64 >= _autoHideFrameDeadlineMs)
+        {
+            StopAutoHideFrameSync();
+            return;
+        }
+        AlignBlurImageToDesktop();
+    }
+
+    private void AlignBlurImageToDesktop()
+    {
+        double dx = 0, dy = 0;
+        if (_blurSessionRunning && _panel.AutoHide &&
+            AppPrefs.TaskbarSmoothAutoHideBlur &&
+            OuterGrid.RenderTransform is TranslateTransform slide)
+        {
+            dx = AutoHideBlurMotion.CounterTranslation(slide.X);
+            dy = AutoHideBlurMotion.CounterTranslation(slide.Y);
+        }
+        if (Math.Abs(_blurScreenAnchor.X - dx) >= 0.01)
+            _blurScreenAnchor.X = dx;
+        if (Math.Abs(_blurScreenAnchor.Y - dy) >= 0.01)
+            _blurScreenAnchor.Y = dy;
+    }
+
+    private void UpdateBlurMotionSetting()
+    {
+        if (!_panel.AutoHide || !AppPrefs.TaskbarSmoothAutoHideBlur)
+            StopAutoHideFrameSync();
+        AlignBlurImageToDesktop();
+        UpdateBlurCaptureInterval();
+    }
+
+    private void UpdateBlurCaptureInterval()
+    {
+        if (_blurCaptureTimer == null) return;
+        int interval = _panel.AutoHide
+            ? AutoHideBlurMotion.CaptureIntervalMs(true, _autoHideBlurAnimating,
+                AppPrefs.TaskbarSmoothAutoHideBlur)
+            : _captureExcluded && _blurRecovery.ConsecutiveFailures == 0
+                ? AutoHideBlurMotion.NormalCaptureIntervalMs(AppPrefs.TaskbarNormalBlurFps)
+                : AutoHideBlurMotion.IdleCaptureMs;
+        var value = TimeSpan.FromMilliseconds(interval);
+        if (_blurCaptureTimer.Interval != value) _blurCaptureTimer.Interval = value;
+    }
+
+    private void StopAutoHideFrameSync()
+    {
+        _autoHideBlurAnimating = false;
+        if (_autoHideFrameSyncAttached)
+        {
+            CompositionTarget.Rendering -= OnAutoHideBlurFrame;
+            _autoHideFrameSyncAttached = false;
+        }
+        UpdateBlurCaptureInterval();
     }
 
     private void QueueBackdropSync()

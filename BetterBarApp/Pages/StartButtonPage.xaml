@@ -57,6 +57,37 @@
                     </ComboBox>
                 </ui:CardControl>
 
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="Start button icon" FontWeight="SemiBold"/>
+                            <TextBlock Text="Choose a built-in icon or import your own image. Applies to this button on the bar."
+                                       TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <StackPanel>
+                        <DockPanel LastChildFill="True">
+                            <ContentControl x:Name="ButtonIconPreview" Width="36" Height="36"
+                                            Margin="0,0,10,0"
+                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                            <ComboBox x:Name="ButtonIconBox" MinWidth="150" SelectionChanged="ButtonIcon_Changed">
+                                <ComboBoxItem Content="BetterBarLuxe (default)"/>
+                                <ComboBoxItem Content="Windows"/>
+                                <ComboBoxItem Content="App grid"/>
+                                <ComboBoxItem Content="Menu"/>
+                                <ComboBoxItem Content="Circle"/>
+                                <ComboBoxItem Content="Custom image"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <ui:Button Content="Browse image…" HorizontalAlignment="Right"
+                                   Margin="0,8,0,0" Click="BrowseButtonIcon_Click"/>
+                        <TextBlock x:Name="CustomIconStatus" TextWrapping="Wrap" MaxWidth="260"
+                                   FontSize="12" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </ui:CardControl>
+
                 <!-- ── General ── -->
                 <TextBlock Text="General" FontWeight="SemiBold" Margin="2,0,0,6"/>
                 <ui:CardControl Icon="{ui:SymbolIcon Folder24}" Margin="0,0,0,8">

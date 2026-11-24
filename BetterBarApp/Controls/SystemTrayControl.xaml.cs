@@ -39,6 +39,7 @@ public partial class SystemTrayControl : UserControl
     private List<TrayIconSnapshot> _renderedPinned = [];
     private List<TrayIconSnapshot> _renderedHidden = [];
     private bool _hasRendered;
+    private readonly List<Button> _barTiles = [];
     private int _renderedRows;
     private double _renderedMargin, _renderedCell, _renderedIconSize;
 
@@ -170,31 +171,54 @@ public partial class SystemTrayControl : UserControl
         // On icon/title/mouse updates do NOT Clear() and recreate Button and
         // Image elements. That was causing the chevron and pinned icons to
         // flicker, generating another MouseLeave/Enter and yet more snapshots.
-        bool sameStructure = _hasRendered
+        bool sameBarStructure = _hasRendered
             && _renderedRows == rows
             && Math.Abs(_renderedMargin - margin) < 0.1
             && Math.Abs(_renderedCell - cellSize) < 0.1
             && Math.Abs(_renderedIconSize - iconSize) < 0.1
-            && SameIconSlots(_renderedPinned, pinned)
-            && SameIconSlots(_renderedHidden, hidden);
+            && SameIconSlots(_renderedPinned, pinned);
+        bool samePinned = _hasRendered && SameIconSlots(_renderedPinned, pinned);
+        bool sameHidden = _hasRendered && SameIconSlots(_renderedHidden, hidden);
 
-        if (sameStructure)
+        // A hidden icon appearing/disappearing must not replace the visible tray
+        // or its overflow anchor (especially between a mouse-down and mouse-up).
+        if (sameBarStructure)
         {
-            RefreshExistingIconTiles(IconPanel.Children, _renderedPinned, pinned);
-            RefreshExistingIconTiles(PinnedGrid.Children, _renderedPinned, pinned);
-            RefreshExistingIconTiles(HiddenGrid.Children, _renderedHidden, hidden);
-            _renderedPinned = pinned;
-            _renderedHidden = hidden;
-            return;
+            RefreshExistingIconTiles(_barTiles, _renderedPinned, pinned);
         }
+        else
+        {
+            LayoutBar(pinned, hidden.Count, rows, margin, cellSize, iconSize);
+        }
+
+        if (samePinned)
+            RefreshExistingIconTiles(PinnedGrid.Children.OfType<Button>().ToList(), _renderedPinned, pinned);
+        else
+            FillGrid(PinnedGrid, pinned);
+        if (sameHidden)
+            RefreshExistingIconTiles(HiddenGrid.Children.OfType<Button>().ToList(), _renderedHidden, hidden);
+        else
+            FillGrid(HiddenGrid, hidden);
+
+        PinnedCount.Text = pinned.Count.ToString();
+        HiddenCount.Text = hidden.Count.ToString();
+        if (_overflowButton != null)
+            _overflowButton.ToolTip = OverflowToolTip(hidden.Count);
+        _renderedPinned = pinned;
+        _renderedHidden = hidden;
 
         _renderedRows = rows;
         _renderedMargin = margin;
         _renderedCell = cellSize;
         _renderedIconSize = iconSize;
         _hasRendered = true;
+    }
 
+    private void LayoutBar(IReadOnlyList<TrayIconSnapshot> pinned, int hiddenCount,
+                           int rows, double margin, double cellSize, double iconSize)
+    {
         OuterBorder.Padding = new Thickness(margin);
+        int n = pinned.Count + 1;
         int numCols = _verticalBar ? 1 : (int)Math.Ceiling((double)n / rows);
         double innerW = numCols * cellSize;
         double innerH = (_verticalBar ? n : rows) * cellSize;
@@ -211,27 +235,51 @@ public partial class SystemTrayControl : UserControl
         }
         IconPanel.Width = innerW;
         IconPanel.Height = innerH;
-        IconPanel.Children.Clear();
-
-        for (int i = 0; i < n; i++)
+        // The chevron is a permanent first cell, like Explorer. Keep its
+        // instance attached even when the pinned list or cell size changes.
+        if (_overflowButton == null)
         {
-            var btn = i == pinned.Count
-                ? BuildOverflowButton(cellSize, hidden.Count)
-                : BuildIconButton(pinned[i], cellSize, iconSize, draggable: true, onBar: true);
-            int row = i / numCols;
-            int col = i % numCols;
-            Canvas.SetLeft(btn, col * cellSize);
-            Canvas.SetTop(btn, row * cellSize);
-            IconPanel.Children.Add(btn);
+            _overflowButton = BuildOverflowButton(cellSize, hiddenCount);
+            IconPanel.Children.Add(_overflowButton);
         }
+        _overflowButton.Width = _overflowButton.Height = cellSize;
+        if (_overflowButton.Content is FrameworkElement glyph)
+            glyph.Width = glyph.Height = Math.Max(1, Math.Min(14, cellSize * .55));
+        Canvas.SetLeft(_overflowButton, 0);
+        Canvas.SetTop(_overflowButton, 0);
+        Panel.SetZIndex(_overflowButton, 1);
 
-        FillGrid(PinnedGrid, pinned);
-        FillGrid(HiddenGrid, hidden);
-        PinnedCount.Text = pinned.Count.ToString();
-        HiddenCount.Text = hidden.Count.ToString();
-        _renderedPinned = pinned;
-        _renderedHidden = hidden;
-
+        // Reuse live icon buttons by owner identity, even if another icon was
+        // inserted/removed or the available width changed.
+        var previous = _barTiles.ToArray();
+        var next = new List<Button>();
+        for (int i = 0; i < pinned.Count; i++)
+        {
+            var snap = pinned[i];
+            int old = _renderedPinned.FindIndex(x =>
+                ReferenceEquals(x.Source, snap.Source) &&
+                string.Equals(x.Identifier, snap.Identifier, StringComparison.OrdinalIgnoreCase));
+            var btn = old >= 0 && old < previous.Length && !next.Contains(previous[old])
+                ? previous[old]
+                : BuildIconButton(snap, cellSize, iconSize, draggable: true, onBar: true);
+            btn.Width = btn.Height = cellSize;
+            btn.ToolTip = snap.Title;
+            if (btn.Content is Image image)
+            {
+                image.Width = image.Height = iconSize;
+                if (old >= 0 && !ReferenceEquals(_renderedPinned[old].Icon, snap.Icon))
+                    IconTintService.SetOriginal(image, snap.Icon);
+            }
+            int slot = i + 1; // slot zero is never occupied by a notification icon
+            Canvas.SetLeft(btn, (slot % numCols) * cellSize);
+            Canvas.SetTop(btn, (slot / numCols) * cellSize);
+            if (!IconPanel.Children.Contains(btn)) IconPanel.Children.Add(btn);
+            next.Add(btn);
+        }
+        foreach (var old in previous)
+            if (!next.Contains(old)) IconPanel.Children.Remove(old);
+        _barTiles.Clear();
+        _barTiles.AddRange(next);
         BarItemsPanel.InvalidateForChild(this);
     }
 
@@ -242,15 +290,14 @@ public partial class SystemTrayControl : UserControl
             static icon => icon.Identifier, static icon => icon.Source);
 
     private static void RefreshExistingIconTiles(
-        UIElementCollection children,
+        IReadOnlyList<Button> children,
         IReadOnlyList<TrayIconSnapshot> previous,
         IReadOnlyList<TrayIconSnapshot> current)
     {
-        // The taskbar collection has an extra chevron at the end; the grid
-        // collections have exactly the icon slots. Both start at index zero.
+        // Only icon buttons are supplied; the stable chevron is independent.
         for (int i = 0; i < current.Count; i++)
         {
-            if (children[i] is not Button button) continue;
+            var button = children[i];
             if (!string.Equals(previous[i].Title, current[i].Title,
                     StringComparison.Ordinal))
                 button.ToolTip = current[i].Title;
@@ -271,20 +318,30 @@ public partial class SystemTrayControl : UserControl
                 draggable: true, onBar: false));
     }
 
+    private static string OverflowToolTip(int hiddenCount) =>
+        hiddenCount == 0 ? "Manage notification icons" :
+            $"Show {hiddenCount} hidden notification icons";
+
     private Button BuildOverflowButton(double cellSize, int hiddenCount)
     {
+        // Vector chevron: no font fallback, baseline or text clipping.
+        var glyph = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M0,65 L50,15 L100,65 L85,80 L50,45 L15,80 Z"),
+            Stretch = Stretch.Uniform,
+            IsHitTestVisible = false,
+        };
+        glyph.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "TaskBtnFg");
         var btn = new Button
         {
             Width = cellSize, Height = cellSize,
-            ToolTip = hiddenCount == 0 ? "Manage notification icons" :
-                $"Show {hiddenCount} hidden notification icons",
+            MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = OverflowToolTip(hiddenCount),
             Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Content = new TextBlock
-            {
-                Text = "⌃", FontSize = Math.Min(16, cellSize * .7),
-                TextAlignment = TextAlignment.Center,
-            },
+            Content = glyph,
         };
         if (TryFindResource("BarIconButton") is Style style) btn.Style = style;
         btn.Click += (_, _) =>
@@ -398,6 +455,14 @@ public partial class SystemTrayControl : UserControl
 
         button.PreviewMouseDown += (_, e) =>
         {
+            if (e.ChangedButton == MouseButton.Right)
+            {
+                // Complete the right-click on release. The tray STA receives a
+                // single transaction (placement + down + up) rather than two
+                // callbacks which can be separated by a snapshot/hover update.
+                e.Handled = true;
+                return;
+            }
             if (e.ChangedButton == MouseButton.Left)
             {
                 _suppressLeftMouseUp = false;
@@ -459,7 +524,29 @@ public partial class SystemTrayControl : UserControl
             }
             var p = MouseHelper.GetCursorPositionParam();
             var clicked = e.ChangedButton;
-            TrayHostService.Post(() => owner.IconMouseUp(clicked, p, doubleClickMs));
+            if (clicked == MouseButton.Right)
+            {
+                // Grant the owner foreground permission while processing the
+                // real user input, not only later on the background tray STA.
+                // If the clicked secondary bar has not acquired activation,
+                // retry from that bar, never from the primary monitor.
+                if (!TrayHostService.GrantMenuForeground(snapshot.OwnerProcessId) && onBar &&
+                    Window.GetWindow(button) is { IsActive: false } host)
+                {
+                    host.Activate();
+                    TrayHostService.GrantMenuForeground(snapshot.OwnerProcessId);
+                }
+
+                var placement = CapturePlacement(button);
+                TrayHostService.Post(() =>
+                {
+                    if (placement.HasValue) owner.Placement = placement.Value;
+                    owner.IconMouseDown(MouseButton.Right, p, doubleClickMs);
+                    owner.IconMouseUp(MouseButton.Right, p, doubleClickMs);
+                });
+            }
+            else
+                TrayHostService.Post(() => owner.IconMouseUp(clicked, p, doubleClickMs));
             e.Handled = true;
         };
 
@@ -527,18 +614,24 @@ public partial class SystemTrayControl : UserControl
 
     private static void SetPlacement(FrameworkElement control, NotifyIcon icon)
     {
+        var placement = CapturePlacement(control);
+        if (placement.HasValue)
+            TrayHostService.Post(() => icon.Placement = placement.Value);
+    }
+
+    private static NativeMethods.Rect? CapturePlacement(FrameworkElement control)
+    {
         try
         {
             var topLeft = control.PointToScreen(new Point(0, 0));
             var bottomRight = control.PointToScreen(
                 new Point(control.ActualWidth, control.ActualHeight));
-            var rectangle = new NativeMethods.Rect
+            return new NativeMethods.Rect
             {
                 Left = (int)topLeft.X, Top = (int)topLeft.Y,
                 Right = (int)bottomRight.X, Bottom = (int)bottomRight.Y,
             };
-            TrayHostService.Post(() => icon.Placement = rectangle);
         }
-        catch { /* owner may have disappeared while the tray is updating */ }
+        catch { return null; /* control may have disappeared while the tray is updating */ }
     }
 }

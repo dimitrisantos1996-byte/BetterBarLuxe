@@ -28,6 +28,11 @@ public static class AppPrefs
     /// Off by default so Windows and Start11 retain keyboard handling.</summary>
     public static bool CaptureWindowsKey { get; set; } = false;
 
+    /// <summary>Experimental Start11 menu visibility workaround: keep the transparent
+    /// monitor overlays alive after Settings closes. Default on to preserve the
+    /// previously tested behaviour; users can switch it off in Advanced settings.</summary>
+    public static bool Start11CompatibilityPatch { get; set; } = true;
+
     /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
     /// colours so a theme can be recoloured without losing the user's translucency.</summary>
     public static int TaskbarOpacity { get; set; } = 100;
@@ -42,6 +47,10 @@ public static class AppPrefs
     /// <summary>How much of the selected theme's Accent colour covers the
     /// captured backdrop, independently of the Gaussian blur radius.</summary>
     public static int TaskbarBlurTint { get; set; } = 60;
+    /// <summary>Align the blurred desktop image to screen coordinates while
+    /// auto-hide animates. Capture faster only during short reveal/hide motion.</summary>
+    public static bool TaskbarSmoothAutoHideBlur { get; set; } = true;
+    public static int TaskbarNormalBlurFps { get; set; } = AutoHideBlurMotion.DefaultNormalFps;
 
     /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
     /// Default off; existing users retain every application's original icon.</summary>
@@ -70,10 +79,13 @@ public static class AppPrefs
         public string Theme { get; set; } = "Dark";
         public bool HideNativeTaskbar { get; set; } = false;
         public bool CaptureWindowsKey { get; set; } = false;
+        public bool Start11CompatibilityPatch { get; set; } = true;
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
         public int TaskbarBlurTint { get; set; } = 60;
+        public bool TaskbarSmoothAutoHideBlur { get; set; } = true;
+        public int TaskbarNormalBlurFps { get; set; } = AutoHideBlurMotion.DefaultNormalFps;
         public bool IconTintEnabled { get; set; } = false;
         public string IconTintColour { get; set; } = "#A78BFA";
         public int IconTintStrength { get; set; } = 85;
@@ -98,10 +110,13 @@ public static class AppPrefs
                 Theme = model.Theme;
                 HideNativeTaskbar = model.HideNativeTaskbar;
                 CaptureWindowsKey = model.CaptureWindowsKey;
+                Start11CompatibilityPatch = model.Start11CompatibilityPatch;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
                 TaskbarBlurTint = Math.Clamp(model.TaskbarBlurTint, 0, 100);
+                TaskbarSmoothAutoHideBlur = model.TaskbarSmoothAutoHideBlur;
+                TaskbarNormalBlurFps = AutoHideBlurMotion.NormalizeNormalFps(model.TaskbarNormalBlurFps);
                 IconTintEnabled = model.IconTintEnabled;
                 IconTintColour = model.IconTintColour ?? "#A78BFA";
                 IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
@@ -138,10 +153,13 @@ public static class AppPrefs
                     Theme             = Theme,
                     HideNativeTaskbar = HideNativeTaskbar,
                     CaptureWindowsKey = CaptureWindowsKey,
+                    Start11CompatibilityPatch = Start11CompatibilityPatch,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
                     TaskbarBlurTint = Math.Clamp(TaskbarBlurTint, 0, 100),
+                    TaskbarSmoothAutoHideBlur = TaskbarSmoothAutoHideBlur,
+                    TaskbarNormalBlurFps = AutoHideBlurMotion.NormalizeNormalFps(TaskbarNormalBlurFps),
                     IconTintEnabled = IconTintEnabled,
                     IconTintColour = IconTintColour,
                     IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),

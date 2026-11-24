@@ -28,6 +28,35 @@ public class BblStartAndPositionTests
     }
 
     [Fact]
+    public void Existing_Start_button_defaults_to_BBL_icon()
+    {
+        var restored = JsonSerializer.Deserialize<StartButtonItem>("{}");
+        Assert.NotNull(restored);
+        Assert.Equal(StartButtonIconKind.Bbl, restored.ButtonIcon);
+        Assert.Empty(restored.CustomIconPng);
+    }
+
+    [Theory]
+    [InlineData(StartButtonIconKind.Bbl)]
+    [InlineData(StartButtonIconKind.Windows)]
+    [InlineData(StartButtonIconKind.Grid)]
+    [InlineData(StartButtonIconKind.Menu)]
+    [InlineData(StartButtonIconKind.Circle)]
+    [InlineData(StartButtonIconKind.Custom)]
+    public void Start_button_icon_and_embedded_image_survive_clone(StartButtonIconKind kind)
+    {
+        var source = new StartButtonItem { ButtonIcon = kind, CustomIconPng = "aW1hZ2U=", CustomIconName = "test.png" };
+        var clone = Assert.IsType<StartButtonItem>(SettingsService.CloneItem(source));
+        Assert.Equal(kind, clone.ButtonIcon);
+        Assert.Equal(source.CustomIconPng, clone.CustomIconPng);
+        Assert.Equal(source.CustomIconName, clone.CustomIconName);
+    }
+
+    [Fact]
+    public void Malformed_start_icon_data_falls_back()
+        => Assert.Null(StartButtonIcons.Decode("not base64"));
+
+    [Fact]
     public void New_Start_button_defaults_to_Windows_Start()
         => Assert.Equal(StartMenuMode.WindowsKey, new StartButtonItem().MenuMode);
 

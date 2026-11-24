@@ -13,6 +13,7 @@ public partial class AdvancedPage : Page
         PageScrolling.Attach(PageScroll, GetType().Name);
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
+        Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
         InitUpdateCard();
     }
 
@@ -84,6 +85,20 @@ public partial class AdvancedPage : Page
         // Apply immediately.
         if (hide) TaskbarHider.HideAll();
         else      TaskbarHider.ShowAll();
+    }
+
+    private void Start11Compatibility_Toggled(object sender, RoutedEventArgs e)
+    {
+        bool enabled = Start11CompatibilityToggle.IsChecked == true;
+        AppPrefs.Start11CompatibilityPatch = enabled;
+        AppPrefs.Save();
+        // Apply immediately. When disabling, remove the topmost windows AND the
+        // numbered monitor labels, even if Settings remains open/minimised.
+        // The normal Settings close handler also respects this preference.
+        if (enabled)
+            ScreenIdentifyOverlay.Shared.InitializeHidden();
+        else
+            ScreenIdentifyOverlay.Shared.Hide();
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

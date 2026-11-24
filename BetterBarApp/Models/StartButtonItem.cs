@@ -21,6 +21,12 @@ public partial class StartButtonItem : BarItem
     [NotifyPropertyChangedFor(nameof(Description))]
     private StartButtonDock _dockMode = StartButtonDock.Flow;
 
+    // The button on the bar, independent of the menu's row icons.
+    [ObservableProperty] private StartButtonIconKind _buttonIcon = StartButtonIconKind.Bbl;
+    // A bounded PNG stored in settings, so a copied/exported bar does not depend on the source file.
+    [ObservableProperty] private string _customIconPng = string.Empty;
+    [ObservableProperty] private string _customIconName = string.Empty;
+
     // Stable identity for this start button, used to key its private search index /
     // recency store. Survives edits; a definition shared across monitors reuses it.
     public Guid Id { get; set; } = Guid.NewGuid();

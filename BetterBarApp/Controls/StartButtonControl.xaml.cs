@@ -19,13 +19,31 @@ public partial class StartButtonControl : UserControl
         _item = item;
         _verticalBar = verticalBar;
         InitializeComponent();
+        StartBtn.Content = StartButtonIcons.Create(_item);
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         SizeChanged += OnSizeChanged;
+        if (StartBtn.Content is Image image)
+        {
+            IconTintService.Refresh(image);
+            IconTintService.SettingsChanged += RefreshIconTint;
+        }
         Rebuild();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        SizeChanged -= OnSizeChanged;
+        IconTintService.SettingsChanged -= RefreshIconTint;
+    }
+
+    private void RefreshIconTint()
+    {
+        if (StartBtn.Content is Image image) IconTintService.Refresh(image);
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
@@ -54,11 +72,10 @@ public partial class StartButtonControl : UserControl
         else Width = 2 * margin + buttonSize;
 
         // Button sits centered in the control with the user's margin on all sides.
-        // The Path fills the button (no extra inset) so margin alone controls spacing.
+        // The icon fills the button (no extra inset) so margin alone controls spacing.
         StartBtn.Width  = buttonSize;
         StartBtn.Height = buttonSize;
         StartBtn.Margin = new Thickness(margin);
-        StartIcon.Margin = new Thickness(0);
     }
 
     private void StartBtn_Click(object sender, RoutedEventArgs e) => OpenOrToggleMenu();
