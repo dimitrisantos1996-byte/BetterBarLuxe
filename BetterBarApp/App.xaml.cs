@@ -24,6 +24,9 @@ namespace BetterBarApp
             // Number the monitors (top→bottom, then left→right; primary excluded)
             // before panels load so MonitorDisplay resolves to "Screen N".
             ScreenService.Detect();
+            // Keep click-through monitor-sized overlay HWNDs alive even with Settings closed.
+            // This experiments with the observed Start11 visibility improvement.
+            ScreenIdentifyOverlay.Shared.InitializeHidden();
             // Apply the saved theme before panels are built so they're born with
             // the right palette (DynamicResource would update them live anyway).
             ThemeService.Initialize();
@@ -116,6 +119,7 @@ namespace BetterBarApp
         protected override void OnExit(ExitEventArgs e)
         {
             try { WinKeyHook.Uninstall(); } catch { }
+            try { ScreenIdentifyOverlay.Shared.Hide(); } catch { }
             try { TrayHostService.Shutdown(); } catch { }
             // Restore the Explorer taskbar first — if Save() ever throws,
             // we still want the user's normal taskbar back.
