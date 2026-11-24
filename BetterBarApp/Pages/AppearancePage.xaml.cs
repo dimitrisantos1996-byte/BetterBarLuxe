@@ -22,6 +22,7 @@ public partial class AppearancePage : Page
         BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}% ({PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility):0.#}px)";
         BlurTintSlider.Value = AppPrefs.TaskbarBlurTint;
         BlurTintLabel.Text = $"{AppPrefs.TaskbarBlurTint}%";
+        SmoothAutoHideBlurBox.IsChecked = AppPrefs.TaskbarSmoothAutoHideBlur;
         BlurStatusText.Text = PanelBackdropCapture.Status;
         Loaded += (_, _) => PanelBackdropCapture.StatusChanged += OnBlurStatusChanged;
         Unloaded += (_, _) => PanelBackdropCapture.StatusChanged -= OnBlurStatusChanged;
@@ -76,6 +77,16 @@ public partial class AppearancePage : Page
         BlurTintLabel.Text = $"{value}%";
         if (value == AppPrefs.TaskbarBlurTint) return;
         AppPrefs.TaskbarBlurTint = value;
+        AppPrefs.Save();
+        PanelManager.RefreshBackdrops();
+    }
+
+    private void SmoothAutoHideBlur_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        bool enabled = SmoothAutoHideBlurBox.IsChecked == true;
+        if (enabled == AppPrefs.TaskbarSmoothAutoHideBlur) return;
+        AppPrefs.TaskbarSmoothAutoHideBlur = enabled;
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
     }

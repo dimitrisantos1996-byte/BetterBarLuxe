@@ -1,0 +1,19 @@
+namespace BetterBarApp.Services;
+
+/// <summary>Low-cost adaptive desktop capture policy: compensate transforms
+/// every animation frame, but only take extra screenshots during auto-hide
+/// motion. Non-auto-hide bars preserve their existing stable 350ms cadence.</summary>
+public static class AutoHideBlurMotion
+{
+    public const int IdleCaptureMs = 350;
+    public const int MovingCaptureMs = 67;
+
+    public static int CaptureIntervalMs(bool autoHide, bool animating, bool smoothEnabled)
+        => autoHide && animating && smoothEnabled
+            ? MovingCaptureMs : IdleCaptureMs;
+
+    /// <summary>The blurred image stays fixed in desktop coordinates while
+    /// its parent OuterGrid slides along the auto-hide axis.</summary>
+    public static double CounterTranslation(double parentOffsetDip)
+        => double.IsFinite(parentOffsetDip) ? -parentOffsetDip : 0;
+}

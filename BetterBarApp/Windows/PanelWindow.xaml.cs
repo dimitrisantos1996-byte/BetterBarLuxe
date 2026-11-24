@@ -32,6 +32,10 @@ public partial class PanelWindow : AppBarWindow
     private bool _blurSyncQueued;
     private int _liveAffinityChecks;
     private int _blurGeneration;
+    private readonly TranslateTransform _blurScreenAnchor = new();
+    private bool _autoHideBlurAnimating;
+    private bool _autoHideFrameSyncAttached;
+    private long _autoHideFrameDeadlineMs;
     private readonly bool _layeredForBackdrop;
 
     // Tracks what the bar is currently laid out for, so Refresh() can tell a
@@ -61,6 +65,10 @@ public partial class PanelWindow : AppBarWindow
         if (_layeredForBackdrop) Background = Brushes.Transparent;
 
         AutoHideElement = OuterGrid;
+        // ManagedShell translates OuterGrid for auto-hide. The bitmap must
+        // counter-translate *inside* its moving clip Canvas to remain aligned
+        // with the stationary desktop, rather than sliding with the icons.
+        BlurBackdropImage.RenderTransform = _blurScreenAnchor;
         if (panel.AutoHide) AutoHideShowMargin = 2;
 
         Closed += (_, _) => StopCaptureBackdrop();
@@ -106,6 +114,7 @@ public partial class PanelWindow : AppBarWindow
                 RenderingBias = RenderingBias.Performance,
             };
             StartCaptureBackdrop();
+            UpdateBlurMotionSetting();
             return;
         }
 
@@ -141,7 +150,7 @@ public partial class PanelWindow : AppBarWindow
         // NEVER retried; blur could vanish until BBL was restarted.
         _blurCaptureTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(350),
+            Interval = TimeSpan.FromMilliseconds(AutoHideBlurMotion.IdleCaptureMs),
         };
         _blurCaptureTimer.Tick += (_, _) => MaintainCaptureBackdrop(generation);
         _blurCaptureTimer.Start();
@@ -154,6 +163,7 @@ public partial class PanelWindow : AppBarWindow
     {
         _blurGeneration++;
         _blurSessionRunning = false;
+        StopAutoHideFrameSync();
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
         _blurSyncQueued = false;
@@ -163,6 +173,8 @@ public partial class PanelWindow : AppBarWindow
         _blurRecovery.Reset();
         _nextStaticRetryAtMs = 0;
         _liveAffinityChecks = 0;
+        _blurScreenAnchor.X = 0;
+        _blurScreenAnchor.Y = 0;
         BlurBackdropImage.Source = null;
         BlurBackdropImage.Visibility = Visibility.Collapsed;
         PanelBackdropCapture.SetStatus("Blur is off");
@@ -321,6 +333,95 @@ public partial class PanelWindow : AppBarWindow
             (frame.Top - topLeft.Y) * fromDevice.M22);
         BlurBackdropImage.Source = frame.Image;
         BlurBackdropImage.Visibility = Visibility.Visible;
+        AlignBlurImageToDesktop();
+    }
+
+    // ManagedShell's AppBarWindow animates AutoHideElement.RenderTransform
+    // (not the native HWND) for its 150ms reveal / 300ms hide. With the
+    // screenshot nested inside that element, an unchanged image looks like
+    // wallpaper physically sliding along with the bar. Counter-translation
+    // keeps it stationary in screen coordinates without a new screenshot.
+    // Only subscribe to CompositionTarget.Rendering during that animation:
+    // a permanent 60fps handler would waste CPU even while hidden.
+    protected override void OnAutoHideAnimationBegin(bool isHiding)
+    {
+        base.OnAutoHideAnimationBegin(isHiding);
+        if (!_blurSessionRunning || !_panel.AutoHide ||
+            !AppPrefs.TaskbarSmoothAutoHideBlur) return;
+
+        _autoHideBlurAnimating = true;
+        _autoHideFrameDeadlineMs = Environment.TickCount64 + 1_200;
+        if (!_autoHideFrameSyncAttached)
+        {
+            CompositionTarget.Rendering += OnAutoHideBlurFrame;
+            _autoHideFrameSyncAttached = true;
+        }
+        UpdateBlurCaptureInterval();
+        AlignBlurImageToDesktop();
+        QueueBackdropSync();
+    }
+
+    protected override void OnAutoHideAnimationComplete(bool isHiding)
+    {
+        base.OnAutoHideAnimationComplete(isHiding);
+        StopAutoHideFrameSync();
+        AlignBlurImageToDesktop();
+    }
+
+    private void OnAutoHideBlurFrame(object? sender, EventArgs e)
+    {
+        if (!_autoHideBlurAnimating || !_blurSessionRunning ||
+            !AppPrefs.TaskbarSmoothAutoHideBlur ||
+            Environment.TickCount64 >= _autoHideFrameDeadlineMs)
+        {
+            StopAutoHideFrameSync();
+            return;
+        }
+        AlignBlurImageToDesktop();
+    }
+
+    private void AlignBlurImageToDesktop()
+    {
+        double dx = 0, dy = 0;
+        if (_blurSessionRunning && _panel.AutoHide &&
+            AppPrefs.TaskbarSmoothAutoHideBlur &&
+            OuterGrid.RenderTransform is TranslateTransform slide)
+        {
+            dx = AutoHideBlurMotion.CounterTranslation(slide.X);
+            dy = AutoHideBlurMotion.CounterTranslation(slide.Y);
+        }
+        if (Math.Abs(_blurScreenAnchor.X - dx) >= 0.01)
+            _blurScreenAnchor.X = dx;
+        if (Math.Abs(_blurScreenAnchor.Y - dy) >= 0.01)
+            _blurScreenAnchor.Y = dy;
+    }
+
+    private void UpdateBlurMotionSetting()
+    {
+        if (!_panel.AutoHide || !AppPrefs.TaskbarSmoothAutoHideBlur)
+            StopAutoHideFrameSync();
+        AlignBlurImageToDesktop();
+        UpdateBlurCaptureInterval();
+    }
+
+    private void UpdateBlurCaptureInterval()
+    {
+        if (_blurCaptureTimer != null)
+            _blurCaptureTimer.Interval = TimeSpan.FromMilliseconds(
+                AutoHideBlurMotion.CaptureIntervalMs(
+                    _panel.AutoHide, _autoHideBlurAnimating,
+                    AppPrefs.TaskbarSmoothAutoHideBlur));
+    }
+
+    private void StopAutoHideFrameSync()
+    {
+        _autoHideBlurAnimating = false;
+        if (_autoHideFrameSyncAttached)
+        {
+            CompositionTarget.Rendering -= OnAutoHideBlurFrame;
+            _autoHideFrameSyncAttached = false;
+        }
+        UpdateBlurCaptureInterval();
     }
 
     private void QueueBackdropSync()

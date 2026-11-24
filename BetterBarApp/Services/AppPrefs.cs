@@ -42,6 +42,9 @@ public static class AppPrefs
     /// <summary>How much of the selected theme's Accent colour covers the
     /// captured backdrop, independently of the Gaussian blur radius.</summary>
     public static int TaskbarBlurTint { get; set; } = 60;
+    /// <summary>Align the blurred desktop image to screen coordinates while
+    /// auto-hide animates. Capture faster only during short reveal/hide motion.</summary>
+    public static bool TaskbarSmoothAutoHideBlur { get; set; } = true;
 
     /// <summary>Non-destructive recolouring of icons rendered on BBL taskbars.
     /// Default off; existing users retain every application's original icon.</summary>
@@ -74,6 +77,7 @@ public static class AppPrefs
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
         public int TaskbarBlurTint { get; set; } = 60;
+        public bool TaskbarSmoothAutoHideBlur { get; set; } = true;
         public bool IconTintEnabled { get; set; } = false;
         public string IconTintColour { get; set; } = "#A78BFA";
         public int IconTintStrength { get; set; } = 85;
@@ -102,6 +106,7 @@ public static class AppPrefs
                 TaskbarBlur = model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
                 TaskbarBlurTint = Math.Clamp(model.TaskbarBlurTint, 0, 100);
+                TaskbarSmoothAutoHideBlur = model.TaskbarSmoothAutoHideBlur;
                 IconTintEnabled = model.IconTintEnabled;
                 IconTintColour = model.IconTintColour ?? "#A78BFA";
                 IconTintStrength = Math.Clamp(model.IconTintStrength, 0, 100);
@@ -142,6 +147,7 @@ public static class AppPrefs
                     TaskbarBlur = TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
                     TaskbarBlurTint = Math.Clamp(TaskbarBlurTint, 0, 100),
+                    TaskbarSmoothAutoHideBlur = TaskbarSmoothAutoHideBlur,
                     IconTintEnabled = IconTintEnabled,
                     IconTintColour = IconTintColour,
                     IconTintStrength = Math.Clamp(IconTintStrength, 0, 100),
