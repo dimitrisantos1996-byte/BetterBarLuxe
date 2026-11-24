@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -13,7 +14,10 @@ namespace BetterBarApp.Services;
 /// live <see cref="NotifyIcon"/> — only ever touched again via <see cref="TrayHostService.Post"/>.</summary>
 public sealed record TrayIconSnapshot(
     NotifyIcon Source, ImageSource? Icon, string Title, string Guid,
-    string Identifier, bool IsPinned, int PinOrder);
+    string Identifier, bool IsPinned, int PinOrder)
+{
+    public uint OwnerProcessId { get; init; }
+}
 
 /// <summary>
 /// Owns the single process-wide notification area (system tray). BetterBar becomes the tray host —
@@ -30,6 +34,18 @@ public sealed record TrayIconSnapshot(
 /// </summary>
 public static class TrayHostService
 {
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(uint processId);
+
+    // Call on the UI input path so the permission is granted during the user's
+    // right-click. ManagedShell also grants it inside IconMouseDown on its STA.
+    public static bool GrantMenuForeground(uint processId) =>
+        processId != 0 && AllowSetForegroundWindow(processId);
+
     private static Thread? _thread;
     private static Dispatcher? _dispatcher;
     private static NotificationArea? _area;
@@ -211,8 +227,10 @@ public static class TrayHostService
                 if (o is NotifyIcon ni && !ni.IsHidden)
                 {
                     ImageSource? icon = FrozenFor(ni);
+                    GetWindowThreadProcessId(ni.HWnd, out uint processId);
                     list.Add(new TrayIconSnapshot(ni, icon, ni.Title ?? "",
-                        ni.GUID.ToString(), ni.Identifier, ni.IsPinned, ni.PinOrder));
+                        ni.GUID.ToString(), ni.Identifier, ni.IsPinned, ni.PinOrder)
+                    { OwnerProcessId = processId });
                 }
 
         _snapshot = list;
