@@ -42,8 +42,8 @@ public static class AllApps
     {
         try
         {
-            var apps = await SharedSearchData.EnumerateAsync(new AppsSource(), CancellationToken.None).ConfigureAwait(false);
-            return apps.OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var apps = await SharedSearchData.EnumerateAsync(new AppsSource(), CancellationToken.None, reuseRecent: true).ConfigureAwait(false);
+            return apps; // shared source already returns the sorted snapshot
         }
         catch { return Array.Empty<SearchEntry>(); }
     }

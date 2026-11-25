@@ -49,7 +49,7 @@ public static class Program
 
         AppPrefs.Load();
         if (AppPrefs.RenderingMode == BblRenderingMode.Software)
-            System.Windows.Interop.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
 
         var app = new App();
         app.InitializeComponent();

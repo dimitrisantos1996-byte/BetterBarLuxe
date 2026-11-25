@@ -9,6 +9,7 @@ internal static class SharedSearchData
     {
         public WeakReference<IReadOnlyList<SearchEntry>>? Last;
         public Task<IReadOnlyList<SearchEntry>>? Pending;
+        public long LastCompleted;
     }
 
     private static readonly object Gate = new();
@@ -24,7 +25,7 @@ internal static class SharedSearchData
         _ => null,
     };
 
-    public static Task<IReadOnlyList<SearchEntry>> EnumerateAsync(ISearchSource source, CancellationToken ct)
+    public static Task<IReadOnlyList<SearchEntry>> EnumerateAsync(ISearchSource source, CancellationToken ct, bool reuseRecent = false)
     {
         var key = Key(source);
         if (key == null) return source.EnumerateAsync(ct);
@@ -35,6 +36,10 @@ internal static class SharedSearchData
                          (pair.Value.Last == null || !pair.Value.Last.TryGetTarget(out _))).Select(pair => pair.Key).ToArray())
                 Slots.Remove(dead);
             if (!Slots.TryGetValue(key, out var slot)) Slots[key] = slot = new Slot();
+            if (reuseRecent && slot.Pending == null &&
+                Environment.TickCount64 - slot.LastCompleted < 5000 &&
+                slot.Last != null && slot.Last.TryGetTarget(out var recent))
+                return Task.FromResult(recent);
             // Task.Run ensures the assignment happens under Gate before completion can clear it.
             pending = slot.Pending ??= Task.Run(() => LoadAsync(source, slot));
         }
@@ -47,8 +52,11 @@ internal static class SharedSearchData
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var fresh = await source.EnumerateAsync(timeout.Token).ConfigureAwait(false);
+            if (source is AppsSource)
+                fresh = fresh.OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
             lock (Gate)
             {
+                slot.LastCompleted = Environment.TickCount64;
                 if (slot.Last != null && slot.Last.TryGetTarget(out var old) &&
                     SameEntries(old, fresh)) return old;
                 slot.Last = new WeakReference<IReadOnlyList<SearchEntry>>(fresh);

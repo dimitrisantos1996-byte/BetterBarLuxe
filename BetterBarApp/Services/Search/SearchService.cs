@@ -110,7 +110,7 @@ public sealed class StartSearchService : IDisposable
         if (Interlocked.Exchange(ref _buildStarted, 1) == 0)
         {
             _watcher.Start();
-            _ = BuildAsync();
+            _ = BuildAsync(reuseRecent: true);
         }
     }
 
@@ -158,12 +158,12 @@ public sealed class StartSearchService : IDisposable
         _watcher.Sync(_sources, source => _ = RefreshSourceAsync(source));
     }
 
-    private async Task BuildAsync()
+    private async Task BuildAsync(bool reuseRecent = false)
     {
         var sources = BuildSources();
         var results = new Dictionary<string, IReadOnlyList<SearchEntry>>();
         foreach (var source in sources)
-            results[source.SourceId] = await EnumerateSafe(source).ConfigureAwait(false)
+            results[source.SourceId] = await EnumerateSafe(source, reuseRecent).ConfigureAwait(false)
                                        ?? Array.Empty<SearchEntry>();
 
         lock (_gate)
@@ -197,13 +197,13 @@ public sealed class StartSearchService : IDisposable
     // empty (non-null) list means "enumerated, genuinely 0". An OFFLINE source (a configured
     // folder whose drive/share is currently gone) returns empty — it is dropped from results,
     // without throwing, until the watcher's availability poll sees it return.
-    private static async Task<IReadOnlyList<SearchEntry>?> EnumerateSafe(ISearchSource source)
+    private static async Task<IReadOnlyList<SearchEntry>?> EnumerateSafe(ISearchSource source, bool reuseRecent = false)
     {
         if (!source.IsAvailable) return Array.Empty<SearchEntry>();
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            return await SharedSearchData.EnumerateAsync(source, cts.Token).ConfigureAwait(false);
+            return await SharedSearchData.EnumerateAsync(source, cts.Token, reuseRecent).ConfigureAwait(false);
         }
         catch { return null; }
     }

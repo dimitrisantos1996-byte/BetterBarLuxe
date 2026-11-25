@@ -14,7 +14,11 @@ The Start11 compatibility overlay is deliberately unchanged. Reduced GPU is the 
 
 - Reuse GDI capture bitmap for each active bar; release at blur stop/close. Pool scratch pixel arrays; clear desktop pixels on return.
 - Reduced GPU/software modes area-average captures to half width/height. Physical layout and WPF blur radius remain unchanged. This reduces source texture size, not necessarily WPF effect render-target or DWM surface sizes.
-- Coalesce concurrent search crawls and reuse identical entry snapshots. Native Start11 buttons no longer eagerly build BBL search on startup. Separate button scoring and custom filters remain.
+- Coalesce concurrent search crawls and reuse identical entry snapshots. Initial builds may reuse a snapshot completed in the previous five seconds; explicit reloads and watcher refreshes re-enumerate. All Apps uses the same sorted snapshot. Native Start11 buttons no longer eagerly build BBL search on startup. Separate button scoring and custom filters remain.
 - Advanced mode selection and manual diagnostics; no continuous profiling overhead.
 
 Follow-up: measure effect render-target allocations, icon retention and removed-button search service lifecycle; consider CPU preblur or native overlays only with separate visual/Start11 regression testing.
+
+## Scripted capture
+
+From the repository root, run `powershell -ExecutionPolicy Bypass -File tools/Measure-BblResources.ps1 -Seconds 60 -OutputPath baseline.csv`. Repeat after switching rendering modes. WDDM counter availability depends on the OS/driver and English performance-counter names; unavailable GPU data is blank, not reported as zero. The script samples BBL and DWM separately and does not attribute DWM memory exclusively to BBL.
