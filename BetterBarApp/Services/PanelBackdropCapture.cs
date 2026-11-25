@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Buffers;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
 
@@ -75,7 +76,39 @@ public static class PanelBackdropCapture
     /// <summary>Capture physical screen pixels with padding so the Gaussian
     /// blur remains smooth at the taskbar edges. Multi-monitor physical
     /// coordinates (including negative X/Y) are intentionally preserved.</summary>
+    public sealed class Workspace : IDisposable
+    {
+        private readonly object _gate = new();
+        private System.Drawing.Bitmap? _bitmap;
+        private bool _disposed;
+
+        public Frame? Capture(IntPtr hwnd, int padding = 40)
+        {
+            lock (_gate)
+                return _disposed ? null : CaptureCore(hwnd, padding, ref _bitmap);
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                _disposed = true;
+                _bitmap?.Dispose();
+                _bitmap = null;
+            }
+        }
+    }
+
     public static Frame? Capture(IntPtr hwnd, int padding = 40)
+    {
+        using var workspace = new Workspace();
+        return workspace.Capture(hwnd, padding);
+    }
+
+    public static int CaptureDimension(int physical, bool reduced) =>
+        reduced ? Math.Max(1, (physical + 1) / 2) : physical;
+
+    private static Frame? CaptureCore(IntPtr hwnd, int padding, ref System.Drawing.Bitmap? scratch)
     {
         if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT rect))
             return null;
@@ -93,8 +126,14 @@ public static class PanelBackdropCapture
         {
             // GDI captures the *real screen*. With WDA_EXCLUDEFROMCAPTURE,
             // DWM composites the desktop without BBL in this screenshot.
-            using var bmp = new System.Drawing.Bitmap(width, height,
-                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            if (scratch == null || scratch.Width != width || scratch.Height != height)
+            {
+                scratch?.Dispose();
+                scratch = null;
+                scratch = new System.Drawing.Bitmap(width, height,
+                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            }
+            var bmp = scratch;
             using (var g = System.Drawing.Graphics.FromImage(bmp))
             {
                 g.CopyFromScreen(left, top, 0, 0,
@@ -109,17 +148,29 @@ public static class PanelBackdropCapture
             {
                 int stride = bits.Stride;
                 if (stride <= 0) return null;
-                var pixels = new byte[checked(stride * height)];
-                Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length);
-                if (LooksLikeFailedBlackCapture(pixels, width, height, stride))
-                    return null;
-                // GDI BitBlt/CopyFromScreen only guarantees the RGB channels.
-                // The high byte may be zero or stale, especially after DWM
-                // starts or changes its layered surfaces. Treat desktop pixels
-                // as opaque, not BGRA; otherwise WPF can draw a valid grab as
-                // entirely transparent while recovery thinks it succeeded.
-                var source = CreateOpaqueDesktopBitmap(pixels, width, height, stride);
-                return new Frame(source, left, top, width, height);
+                int bytes = checked(stride * height);
+                var pixels = ArrayPool<byte>.Shared.Rent(bytes);
+                try
+                {
+                    Marshal.Copy(bits.Scan0, pixels, 0, bytes);
+                    if (LooksLikeFailedBlackCapture(pixels, width, height, stride))
+                        return null;
+                    // Preserve physical bounds for DPI/layout; reduce only the image data.
+                    bool reduced = AppPrefs.RenderingMode != BblRenderingMode.Hardware;
+                    int w = CaptureDimension(width, reduced), h = CaptureDimension(height, reduced);
+                    BitmapSource source;
+                    if (reduced)
+                    {
+                        var small = Downsample(pixels, width, height, stride);
+                        source = CreateOpaqueDesktopBitmap(small, w, h, w * 4);
+                    }
+                    else
+                    {
+                        source = CreateOpaqueDesktopBitmap(pixels, width, height, stride);
+                    }
+                    return new Frame(source, left, top, width, height);
+                }
+                finally { ArrayPool<byte>.Shared.Return(pixels, clearArray: true); }
             }
             finally { bmp.UnlockBits(bits); }
         }
@@ -127,6 +178,30 @@ public static class PanelBackdropCapture
         catch (ExternalException) { return null; }
         catch (ArgumentException) { return null; }
         catch (OutOfMemoryException) { return null; }
+    }
+
+    // Area-average each 2x2 block, including the final odd row/column.
+    public static byte[] Downsample(byte[] pixels, int width, int height, int stride)
+    {
+        int w = CaptureDimension(width, true), h = CaptureDimension(height, true);
+        var output = new byte[checked(w * h * 4)];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int rows = Math.Min(2, height - y * 2);
+                int cols = Math.Min(2, width - x * 2);
+                int dst = (y * w + x) * 4;
+                for (int c = 0; c < 3; c++)
+                {
+                    int sum = 0;
+                    for (int dy = 0; dy < rows; dy++)
+                        for (int dx = 0; dx < cols; dx++)
+                            sum += pixels[(y * 2 + dy) * stride + (x * 2 + dx) * 4 + c];
+                    output[dst + c] = (byte)(sum / (rows * cols));
+                }
+                output[dst + 3] = 255;
+            }
+        return output;
     }
 
     public static BitmapSource CreateOpaqueDesktopBitmap(byte[] pixels,

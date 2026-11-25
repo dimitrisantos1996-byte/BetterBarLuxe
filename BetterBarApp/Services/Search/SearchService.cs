@@ -203,7 +203,7 @@ public sealed class StartSearchService : IDisposable
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            return await source.EnumerateAsync(cts.Token).ConfigureAwait(false);
+            return await SharedSearchData.EnumerateAsync(source, cts.Token).ConfigureAwait(false);
         }
         catch { return null; }
     }

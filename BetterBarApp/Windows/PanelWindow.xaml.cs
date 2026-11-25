@@ -36,6 +36,7 @@ public partial class PanelWindow : AppBarWindow
     private long _nextNormalAffinityCheckMs;
     private bool _normalCaptureInFlight;
     private int _blurGeneration;
+    private PanelBackdropCapture.Workspace? _captureWorkspace;
     private readonly TranslateTransform _blurScreenAnchor = new();
     private bool _autoHideBlurAnimating;
     private bool _autoHideFrameSyncAttached;
@@ -159,6 +160,7 @@ public partial class PanelWindow : AppBarWindow
         }
 
         _blurSessionRunning = true;
+        _captureWorkspace = new PanelBackdropCapture.Workspace();
         _captureExcluded = false;
         _blurRecovery.Reset();
         _nextStaticRetryAtMs = 0;
@@ -215,6 +217,8 @@ public partial class PanelWindow : AppBarWindow
     {
         _blurGeneration++;
         _blurSessionRunning = false;
+        _captureWorkspace?.Dispose();
+        _captureWorkspace = null;
         StopAutoHideFrameSync();
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
@@ -231,6 +235,7 @@ public partial class PanelWindow : AppBarWindow
         _blurScreenAnchor.X = 0;
         _blurScreenAnchor.Y = 0;
         BlurBackdropImage.Source = null;
+        BlurBackdropImage.Effect = null;
         BlurBackdropImage.Visibility = Visibility.Collapsed;
         PanelBackdropCapture.SetStatus("Blur is off");
     }
@@ -309,7 +314,7 @@ public partial class PanelWindow : AppBarWindow
         if (generation != _blurGeneration || !_captureExcluded)
             return;
 
-        var frame = PanelBackdropCapture.Capture(_hwnd);
+        var frame = _captureWorkspace?.Capture(_hwnd);
         ApplyLiveBackdropFrame(frame, generation, nowMs);
     }
 
@@ -321,10 +326,11 @@ public partial class PanelWindow : AppBarWindow
     {
         _normalCaptureInFlight = true;
         var hwnd = _hwnd;
+        var workspace = _captureWorkspace;
         PanelBackdropCapture.Frame? frame = null;
         try
         {
-            frame = await Task.Run(() => PanelBackdropCapture.Capture(hwnd));
+            frame = await Task.Run(() => workspace?.Capture(hwnd));
         }
         catch { /* treat a failed grab like any other temporary capture failure */ }
         finally { _normalCaptureInFlight = false; }
@@ -393,7 +399,7 @@ public partial class PanelWindow : AppBarWindow
             await Task.Delay(30);
             try { PanelBackdropCapture.DwmFlush(); } catch { }
             if (generation != _blurGeneration || !_blurSessionRunning) return;
-            var frame = PanelBackdropCapture.Capture(_hwnd);
+            var frame = _captureWorkspace?.Capture(_hwnd);
             if (frame != null)
             {
                 if (TryDrawCapturedBackdrop(frame))

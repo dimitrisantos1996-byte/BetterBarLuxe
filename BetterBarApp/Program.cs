@@ -47,6 +47,10 @@ public static class Program
             a.Equals("--setup", StringComparison.OrdinalIgnoreCase) ||
             a.Equals("/setup",  StringComparison.OrdinalIgnoreCase));
 
+        AppPrefs.Load();
+        if (AppPrefs.RenderingMode == BblRenderingMode.Software)
+            System.Windows.Interop.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         var app = new App();
         app.InitializeComponent();
         app.Run();

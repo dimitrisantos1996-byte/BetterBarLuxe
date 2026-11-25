@@ -42,7 +42,7 @@ public static class AllApps
     {
         try
         {
-            var apps = await ShellNamespace.EnumerateAppsAsync(CancellationToken.None).ConfigureAwait(false);
+            var apps = await SharedSearchData.EnumerateAsync(new AppsSource(), CancellationToken.None).ConfigureAwait(false);
             return apps.OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch { return Array.Empty<SearchEntry>(); }

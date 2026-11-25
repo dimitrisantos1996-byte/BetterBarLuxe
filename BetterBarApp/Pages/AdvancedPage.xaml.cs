@@ -7,6 +7,8 @@ namespace BetterBarApp.Pages;
 
 public partial class AdvancedPage : Page
 {
+    private bool _renderModeReady;
+
     public AdvancedPage()
     {
         InitializeComponent();
@@ -14,7 +16,29 @@ public partial class AdvancedPage : Page
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
         Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
+        RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
+        _renderModeReady = true;
+        RefreshResources();
         InitUpdateCard();
+    }
+
+    private void RenderingMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_renderModeReady || RenderingModeCombo.SelectedIndex < 0) return;
+        AppPrefs.RenderingMode = (BblRenderingMode)RenderingModeCombo.SelectedIndex;
+        AppPrefs.Save();
+    }
+
+    private void RenderingRestart_Click(object sender, RoutedEventArgs e) => RestartService.Restart();
+    private void Resources_Click(object sender, RoutedEventArgs e) => RefreshResources();
+
+    private void RefreshResources()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        const double mib = 1024.0 * 1024;
+        ResourceSummary.Text = $"Working set: {process.WorkingSet64 / mib:F1} MiB · Private commit: {process.PrivateMemorySize64 / mib:F1} MiB\n" +
+            $"Managed heap: {GC.GetTotalMemory(false) / mib:F1} MiB · WPF tier: {System.Windows.Media.RenderCapability.Tier >> 16}\n" +
+            $"PID {process.Id} · GPU memory: see Task Manager Details (dedicated/shared GPU memory).";
     }
 
     private void InitUpdateCard()

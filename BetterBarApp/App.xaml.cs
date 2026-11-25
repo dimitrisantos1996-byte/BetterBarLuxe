@@ -17,7 +17,7 @@ namespace BetterBarApp
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             // Load prefs before anything that depends on them (e.g. whether to hide the taskbar).
-            AppPrefs.Load();
+            // Loaded by Program before WPF starts so render mode is set before any HWND.
             // Hide Windows taskbars BEFORE loading panels so each panel's AppBar registration sees the
             // screen edge as free space and takes it cleanly — unless the user opted out.
             if (AppPrefs.HideNativeTaskbar) TaskbarHider.HideAll();
@@ -133,7 +133,8 @@ namespace BetterBarApp
             }
             if (bumped) SettingsService.Save();
 
-            foreach (var b in buttons) StartSearch.EnsureBuilt(b);
+            foreach (var b in buttons.Where(b => b.MenuMode != StartMenuMode.WindowsKey))
+                StartSearch.EnsureBuilt(b);
         }
 
         protected override void OnExit(ExitEventArgs e)

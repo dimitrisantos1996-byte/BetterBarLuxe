@@ -4,6 +4,8 @@ using BetterBarApp.Models;
 
 namespace BetterBarApp.Services;
 
+public enum BblRenderingMode { Hardware, ReducedGpu, Software }
+
 /// <summary>
 /// App-level preferences that aren't tied to a single panel (e.g. the selected
 /// theme). Kept in its own file so the panel list format in SettingsService
@@ -20,6 +22,7 @@ public static class AppPrefs
 
     /// <summary>Name of the active theme; matches a <see cref="ThemeService.ThemeInfo.Name"/>.</summary>
     public static string Theme { get; set; } = "Dark";
+    public static BblRenderingMode RenderingMode { get; set; } = BblRenderingMode.ReducedGpu;
 
     /// <summary>Hide native Explorer taskbars. Opt-in by default for safer Start11 coexistence.</summary>
     public static bool HideNativeTaskbar { get; set; } = false;
@@ -77,6 +80,7 @@ public static class AppPrefs
     private class Model
     {
         public string Theme { get; set; } = "Dark";
+        public BblRenderingMode RenderingMode { get; set; } = BblRenderingMode.ReducedGpu;
         public bool HideNativeTaskbar { get; set; } = false;
         public bool CaptureWindowsKey { get; set; } = false;
         public bool Start11CompatibilityPatch { get; set; } = true;
@@ -108,6 +112,7 @@ public static class AppPrefs
             if (model != null)
             {
                 Theme = model.Theme;
+                RenderingMode = Enum.IsDefined(model.RenderingMode) ? model.RenderingMode : BblRenderingMode.ReducedGpu;
                 HideNativeTaskbar = model.HideNativeTaskbar;
                 CaptureWindowsKey = model.CaptureWindowsKey;
                 Start11CompatibilityPatch = model.Start11CompatibilityPatch;
@@ -151,6 +156,7 @@ public static class AppPrefs
                 new Model
                 {
                     Theme             = Theme,
+                    RenderingMode = RenderingMode,
                     HideNativeTaskbar = HideNativeTaskbar,
                     CaptureWindowsKey = CaptureWindowsKey,
                     Start11CompatibilityPatch = Start11CompatibilityPatch,

@@ -38,7 +38,10 @@ public sealed class FileSource : ISearchSource
     private readonly bool      _cascade;
     private readonly EntryKind _defaultKind;
     private readonly Regex?    _include;   // if set, only matching file names are indexed
-    private readonly Regex?    _exclude;   // if set, matching file names are dropped
+    private readonly Regex?    _exclude;
+
+    internal string SharedKey => System.Text.Json.JsonSerializer.Serialize(new object?[]
+        { SourceId, _root, _cascade, _defaultKind, _include?.ToString(), _exclude?.ToString() });   // if set, matching file names are dropped
 
     public FileSource(string sourceId, string displayName, string root, bool cascade,
                       EntryKind defaultKind, string? includeRegex = null, string? excludeRegex = null)

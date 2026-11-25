@@ -57,6 +57,33 @@
             <ui:ToggleSwitch x:Name="Start11CompatibilityToggle" Click="Start11Compatibility_Toggled"/>
         </ui:CardControl>
 
+        <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Rendering mode" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="12"
+                               Text="Reduced GPU uses half-resolution blur captures; Hardware uses full resolution. Software moves WPF rendering to the CPU and can increase CPU/RAM use or affect Start11. Restart to apply."/>
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel>
+                <ComboBox x:Name="RenderingModeCombo" SelectionChanged="RenderingMode_Changed" MinWidth="150">
+                    <ComboBoxItem Content="Hardware"/>
+                    <ComboBoxItem Content="Reduced GPU"/>
+                    <ComboBoxItem Content="Software (experimental)"/>
+                </ComboBox>
+                <ui:Button Content="Restart BBL" Click="RenderingRestart_Click" Margin="0,6,0,0"/>
+            </StackPanel>
+        </ui:CardControl>
+        <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Resource usage" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock x:Name="ResourceSummary" TextWrapping="Wrap" FontSize="12"/>
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:Button Content="Refresh" Click="Resources_Click"/>
+        </ui:CardControl>
+
         <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSwap24}">
             <ui:CardControl.Header>
                 <StackPanel>
