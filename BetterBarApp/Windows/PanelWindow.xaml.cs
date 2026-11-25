@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows.Media;
 using BetterBarApp.Controls;
@@ -37,6 +38,9 @@ public partial class PanelWindow : AppBarWindow
     private bool _normalCaptureInFlight;
     private int _blurGeneration;
     private PanelBackdropCapture.Workspace? _captureWorkspace;
+    private WriteableBitmap? _blurBitmap;
+    private ulong _lastBlurFingerprint;
+    private int _unchangedBlurFrames;
     private readonly TranslateTransform _blurScreenAnchor = new();
     private bool _autoHideBlurAnimating;
     private bool _autoHideFrameSyncAttached;
@@ -219,6 +223,8 @@ public partial class PanelWindow : AppBarWindow
         _blurSessionRunning = false;
         _captureWorkspace?.Dispose();
         _captureWorkspace = null;
+        _blurBitmap = null;
+        _unchangedBlurFrames = 0;
         StopAutoHideFrameSync();
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
@@ -320,8 +326,8 @@ public partial class PanelWindow : AppBarWindow
 
     // GDI screen sampling and bitmap allocation can block the UI thread.
     // For normal bars run at most one grab per bar off-thread; skip timer
-    // ticks while busy rather than queueing stale frames. Frozen BitmapSource
-    // instances can cross threads; all WPF drawing stays on the dispatcher.
+    // ticks while busy rather than queueing stale frames. The workspace buffer
+    // is consumed on the dispatcher before another capture can start.
     private async void CaptureNormalBackdropAsync(int generation)
     {
         _normalCaptureInFlight = true;
@@ -349,13 +355,13 @@ public partial class PanelWindow : AppBarWindow
             // Never clear an earlier good bitmap before its replacement is
             // ready. This avoids flicker during short compositor interruptions.
             if (!TryDrawCapturedBackdrop(frame)) return;
-            bool recovering = _blurRecovery.ConsecutiveFailures > 0;
             _blurRecovery.OnLiveFrameSucceeded();
-            if (recovering && !_panel.AutoHide) UpdateBlurCaptureInterval();
+            if (!_panel.AutoHide) UpdateBlurCaptureInterval();
             PanelBackdropCapture.SetStatus("Live desktop blur (screen sampling)");
             return;
         }
 
+        _unchangedBlurFrames = 0;
         if (_blurRecovery.OnLiveFrameFailed(nowMs))
         {
             // Temporarily revert exclusion and keep the last valid captured
@@ -453,7 +459,24 @@ public partial class PanelWindow : AppBarWindow
             (frame.Left - topLeft.X) * fromDevice.M11);
         Canvas.SetTop(BlurBackdropImage,
             (frame.Top - topLeft.Y) * fromDevice.M22);
-        BlurBackdropImage.Source = frame.Image;
+        // A single dispatcher-owned bitmap per bar. WritePixels copies synchronously;
+        // no frozen bitmap/texture allocation per capture. Geometry still updates
+        // even if the pixel content is identical (e.g. monitor move).
+        bool resized = _blurBitmap == null || _blurBitmap.PixelWidth != frame.PixelWidth ||
+            _blurBitmap.PixelHeight != frame.PixelHeight;
+        bool changed = resized || _lastBlurFingerprint != frame.Fingerprint;
+        if (resized)
+            _blurBitmap = new WriteableBitmap(frame.PixelWidth, frame.PixelHeight, 96, 96, PixelFormats.Bgr32, null);
+        if (changed)
+        {
+            _blurBitmap!.WritePixels(new Int32Rect(0, 0, frame.PixelWidth, frame.PixelHeight),
+                frame.Pixels, frame.PixelWidth * 4, 0);
+            _lastBlurFingerprint = frame.Fingerprint;
+            _unchangedBlurFrames = 0;
+        }
+        else _unchangedBlurFrames = Math.Min(100, _unchangedBlurFrames + 1);
+        if (BlurBackdropImage.Source != _blurBitmap) BlurBackdropImage.Source = _blurBitmap;
+        PanelBackdropCapture.RecordPresentation(changed);
         EnsureBlurEffect();
         BlurBackdropImage.Visibility = Visibility.Visible;
         AlignBlurImageToDesktop();
@@ -540,7 +563,8 @@ public partial class PanelWindow : AppBarWindow
             ? AutoHideBlurMotion.CaptureIntervalMs(true, _autoHideBlurAnimating,
                 AppPrefs.TaskbarSmoothAutoHideBlur)
             : _captureExcluded && _blurRecovery.ConsecutiveFailures == 0
-                ? AutoHideBlurMotion.NormalCaptureIntervalMs(AppPrefs.TaskbarNormalBlurFps)
+                ? AutoHideBlurMotion.AdaptiveNormalIntervalMs(AppPrefs.TaskbarNormalBlurFps, _unchangedBlurFrames,
+                    AppPrefs.RenderingMode != BblRenderingMode.Hardware)
                 : AutoHideBlurMotion.IdleCaptureMs;
         var value = TimeSpan.FromMilliseconds(interval);
         if (_blurCaptureTimer.Interval != value) _blurCaptureTimer.Interval = value;

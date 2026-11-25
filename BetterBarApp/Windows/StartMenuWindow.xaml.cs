@@ -83,7 +83,7 @@ public partial class StartMenuWindow : Window
     {
         ShowSignedInUser();
         BuildPowerRow();
-        AllApps.Warm();   // crawl now, in the background, so the All Applications pane opens instantly
+        // All Applications is loaded only when that pane is opened.
         Refresh();
         ShowPane(Pane.Favorites);   // Favorites is what the menu opens on
         SearchBox.Focus();
@@ -295,7 +295,9 @@ public partial class StartMenuWindow : Window
     {
         _closing = true;   // so a deactivation during close doesn't re-enter Close()
         _search.SnapshotChanged -= OnIndexReady;
+        _searchDebounce?.Stop();
         _iconCts?.Cancel();
+        _allAppsCts?.Cancel();
         base.OnClosing(e);
     }
 

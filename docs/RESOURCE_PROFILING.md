@@ -22,3 +22,7 @@ Follow-up: measure effect render-target allocations, icon retention and removed-
 ## Scripted capture
 
 From the repository root, run `powershell -ExecutionPolicy Bypass -File tools/Measure-BblResources.ps1 -Seconds 60 -OutputPath baseline.csv`. Repeat after switching rendering modes. WDDM counter availability depends on the OS/driver and English performance-counter names; unavailable GPU data is blank, not reported as zero. The script samples BBL and DWM separately and does not attribute DWM memory exclusively to BBL.
+
+## Second allocation pass
+
+Each active blur workspace now retains exact-size pixel storage and a reusable GDI surface. Reduced modes attempt direct HALFTONE StretchBlt into half-sized storage, falling back to full CopyFromScreen + reusable downsampling if the direct result is invalid. A dispatcher-owned WriteableBitmap is updated only when visible pixel hashes change. Normal reduced-mode bars back off to at most 10 FPS after eight identical captures and immediately restore configured cadence on change; auto-hide animation cadence is unchanged. Advanced diagnostics expose cumulative capture/upload/unchanged/fallback counts, GC commit and allocation totals. All Applications no longer preloads when the favorites pane opens.

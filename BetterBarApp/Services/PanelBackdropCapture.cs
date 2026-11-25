@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Buffers;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
 
@@ -14,7 +13,21 @@ namespace BetterBarApp.Services;
 /// </summary>
 public static class PanelBackdropCapture
 {
-    public sealed record Frame(BitmapSource Image, int Left, int Top, int Width, int Height);
+    // Pixel storage is owned by Workspace and valid until its next capture.
+    // PanelWindow consumes it synchronously on the dispatcher before requesting another frame.
+    public sealed record Frame(byte[] Pixels, int PixelWidth, int PixelHeight,
+        int Left, int Top, int Width, int Height, ulong Fingerprint);
+
+    private static long _captures, _uploads, _unchanged, _fallbacks;
+    public static (long Captures, long Uploads, long Unchanged, long Fallbacks) Counters =>
+        (Interlocked.Read(ref _captures), Interlocked.Read(ref _uploads),
+         Interlocked.Read(ref _unchanged), Interlocked.Read(ref _fallbacks));
+
+    public static void RecordPresentation(bool changed)
+    {
+        if (changed) Interlocked.Increment(ref _uploads);
+        else Interlocked.Increment(ref _unchanged);
+    }
 
     public static string Status { get; private set; } = "Blur is off";
     public static event Action? StatusChanged;
@@ -80,12 +93,13 @@ public static class PanelBackdropCapture
     {
         private readonly object _gate = new();
         private System.Drawing.Bitmap? _bitmap;
-        private bool _disposed;
+        private byte[]? _pixels, _small;
+        private bool _preferFullCapture, _disposed;
 
         public Frame? Capture(IntPtr hwnd, int padding = 40)
         {
             lock (_gate)
-                return _disposed ? null : CaptureCore(hwnd, padding, ref _bitmap);
+                return _disposed ? null : CaptureCore(hwnd, padding, ref _bitmap, ref _pixels, ref _small, ref _preferFullCapture);
         }
 
         public void Dispose()
@@ -95,6 +109,7 @@ public static class PanelBackdropCapture
                 _disposed = true;
                 _bitmap?.Dispose();
                 _bitmap = null;
+                _pixels = _small = null;
             }
         }
     }
@@ -108,71 +123,45 @@ public static class PanelBackdropCapture
     public static int CaptureDimension(int physical, bool reduced) =>
         reduced ? Math.Max(1, (physical + 1) / 2) : physical;
 
-    private static Frame? CaptureCore(IntPtr hwnd, int padding, ref System.Drawing.Bitmap? scratch)
+    private static Frame? CaptureCore(IntPtr hwnd, int padding, ref System.Drawing.Bitmap? scratch,
+        ref byte[]? pixels, ref byte[]? small, ref bool preferFullCapture)
     {
-        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT rect))
-            return null;
-
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT rect)) return null;
         var monitor = System.Windows.Forms.Screen.FromHandle(hwnd).Bounds;
         int left = Math.Max(monitor.Left, rect.Left - padding);
         int top = Math.Max(monitor.Top, rect.Top - padding);
         int right = Math.Min(monitor.Right, rect.Right + padding);
         int bottom = Math.Min(monitor.Bottom, rect.Bottom + padding);
         int width = right - left, height = bottom - top;
-        if (width < 2 || height < 2 || (long)width * height > 3_000_000)
-            return null;
+        if (width < 2 || height < 2 || (long)width * height > 3_000_000) return null;
 
+        bool reduced = AppPrefs.RenderingMode != BblRenderingMode.Hardware;
+        int w = CaptureDimension(width, reduced), h = CaptureDimension(height, reduced);
         try
         {
-            // GDI captures the *real screen*. With WDA_EXCLUDEFROMCAPTURE,
-            // DWM composites the desktop without BBL in this screenshot.
-            if (scratch == null || scratch.Width != width || scratch.Height != height)
+            bool direct = reduced && !preferFullCapture;
+            // In reduced mode the screen is scaled directly into a smaller GDI surface.
+            // If the driver cannot capture that way, retain the proven CopyFromScreen path.
+            bool valid = direct && Grab(ref scratch, ref pixels, left, top, width, height, w, h, true);
+            if (!valid)
             {
-                scratch?.Dispose();
-                scratch = null;
-                scratch = new System.Drawing.Bitmap(width, height,
-                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            }
-            var bmp = scratch;
-            using (var g = System.Drawing.Graphics.FromImage(bmp))
-            {
-                g.CopyFromScreen(left, top, 0, 0,
-                    new System.Drawing.Size(width, height),
-                    System.Drawing.CopyPixelOperation.SourceCopy);
-            }
-            var full = new System.Drawing.Rectangle(0, 0, width, height);
-            var bits = bmp.LockBits(full,
-                System.Drawing.Imaging.ImageLockMode.ReadOnly,
-                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            try
-            {
-                int stride = bits.Stride;
-                if (stride <= 0) return null;
-                int bytes = checked(stride * height);
-                var pixels = ArrayPool<byte>.Shared.Rent(bytes);
-                try
+                if (!Grab(ref scratch, ref pixels, left, top, width, height, width, height, false))
+                    return null;
+                if (direct)
                 {
-                    Marshal.Copy(bits.Scan0, pixels, 0, bytes);
-                    if (LooksLikeFailedBlackCapture(pixels, width, height, stride))
-                        return null;
-                    // Preserve physical bounds for DPI/layout; reduce only the image data.
-                    bool reduced = AppPrefs.RenderingMode != BblRenderingMode.Hardware;
-                    int w = CaptureDimension(width, reduced), h = CaptureDimension(height, reduced);
-                    BitmapSource source;
-                    if (reduced)
-                    {
-                        var small = Downsample(pixels, width, height, stride);
-                        source = CreateOpaqueDesktopBitmap(small, w, h, w * 4);
-                    }
-                    else
-                    {
-                        source = CreateOpaqueDesktopBitmap(pixels, width, height, stride);
-                    }
-                    return new Frame(source, left, top, width, height);
+                    preferFullCapture = true;
+                    Interlocked.Increment(ref _fallbacks);
                 }
-                finally { ArrayPool<byte>.Shared.Return(pixels, clearArray: true); }
+                if (reduced)
+                {
+                    int count = checked(w * h * 4);
+                    if (small == null || small.Length != count) small = new byte[count];
+                    DownsampleInto(pixels!, width, height, width * 4, small);
+                }
             }
-            finally { bmp.UnlockBits(bits); }
+            byte[] output = reduced && !valid ? small! : pixels!;
+            Interlocked.Increment(ref _captures);
+            return new Frame(output, w, h, left, top, width, height, Fingerprint(output));
         }
         catch (System.ComponentModel.Win32Exception) { return null; }
         catch (ExternalException) { return null; }
@@ -180,11 +169,90 @@ public static class PanelBackdropCapture
         catch (OutOfMemoryException) { return null; }
     }
 
+    private static bool Grab(ref System.Drawing.Bitmap? scratch, ref byte[]? pixels,
+        int left, int top, int sourceWidth, int sourceHeight, int width, int height, bool scaled)
+    {
+        if (scratch == null || scratch.Width != width || scratch.Height != height)
+        {
+            scratch?.Dispose();
+            scratch = null;
+            scratch = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        }
+        using (var graphics = System.Drawing.Graphics.FromImage(scratch))
+        {
+            if (scaled)
+            {
+                IntPtr screen = GetDC(IntPtr.Zero);
+                if (screen == IntPtr.Zero) return false;
+                try
+                {
+                    IntPtr target = graphics.GetHdc();
+                    try
+                    {
+                        SetStretchBltMode(target, 4); // HALFTONE
+                        SetBrushOrgEx(target, 0, 0, IntPtr.Zero);
+                        if (!StretchBlt(target, 0, 0, width, height, screen, left, top,
+                            sourceWidth, sourceHeight, 0x00CC0020)) return false; // SRCCOPY
+                    }
+                    finally { graphics.ReleaseHdc(target); }
+                }
+                finally { ReleaseDC(IntPtr.Zero, screen); }
+            }
+            else
+                graphics.CopyFromScreen(left, top, 0, 0, new System.Drawing.Size(width, height),
+                    System.Drawing.CopyPixelOperation.SourceCopy);
+        }
+
+        var bits = scratch.LockBits(new System.Drawing.Rectangle(0, 0, width, height),
+            System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            if (bits.Stride < width * 4) return false;
+            int count = checked(width * height * 4);
+            if (pixels == null || pixels.Length != count) pixels = new byte[count];
+            if (bits.Stride == width * 4) Marshal.Copy(bits.Scan0, pixels, 0, count);
+            else for (int y = 0; y < height; y++)
+                Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), pixels, y * width * 4, width * 4);
+            return !LooksLikeFailedBlackCapture(pixels, width, height, width * 4);
+        }
+        finally { scratch.UnlockBits(bits); }
+    }
+
+    // FNV-1a over visible channels; GDI's undefined alpha must not trigger uploads.
+    public static ulong Fingerprint(byte[] pixels)
+    {
+        ulong hash = 14695981039346656037UL;
+        unchecked
+        {
+            for (int i = 0; i + 3 < pixels.Length; i += 4)
+            {
+                hash = (hash ^ pixels[i]) * 1099511628211UL;
+                hash = (hash ^ pixels[i + 1]) * 1099511628211UL;
+                hash = (hash ^ pixels[i + 2]) * 1099511628211UL;
+            }
+        }
+        return hash;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr old);
+    [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr dest, int x, int y, int width, int height,
+        IntPtr src, int sx, int sy, int sw, int sh, uint rop);
+
     // Area-average each 2x2 block, including the final odd row/column.
     public static byte[] Downsample(byte[] pixels, int width, int height, int stride)
     {
         int w = CaptureDimension(width, true), h = CaptureDimension(height, true);
         var output = new byte[checked(w * h * 4)];
+        DownsampleInto(pixels, width, height, stride, output);
+        return output;
+    }
+
+    private static void DownsampleInto(byte[] pixels, int width, int height, int stride, byte[] output)
+    {
+        int w = CaptureDimension(width, true), h = CaptureDimension(height, true);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
@@ -201,7 +269,6 @@ public static class PanelBackdropCapture
                 }
                 output[dst + 3] = 255;
             }
-        return output;
     }
 
     public static BitmapSource CreateOpaqueDesktopBitmap(byte[] pixels,

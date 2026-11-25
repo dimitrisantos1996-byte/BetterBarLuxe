@@ -21,6 +21,14 @@ public static class AutoHideBlurMotion
             _ => 33,
         };
 
+    // Back off only after eight identical frames; resume the configured rate
+    // immediately on a visible change. Never override a slower user-selected rate.
+    public static int AdaptiveNormalIntervalMs(int fps, int unchangedFrames, bool enabled)
+    {
+        int normal = NormalCaptureIntervalMs(fps);
+        return enabled && unchangedFrames >= 8 ? Math.Max(normal, 100) : normal;
+    }
+
     public static int CaptureIntervalMs(bool autoHide, bool animating, bool smoothEnabled)
         => autoHide && animating && smoothEnabled
             ? MovingCaptureMs : IdleCaptureMs;

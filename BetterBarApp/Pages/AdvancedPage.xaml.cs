@@ -38,7 +38,10 @@ public partial class AdvancedPage : Page
         const double mib = 1024.0 * 1024;
         ResourceSummary.Text = $"Working set: {process.WorkingSet64 / mib:F1} MiB · Private commit: {process.PrivateMemorySize64 / mib:F1} MiB\n" +
             $"Managed heap: {GC.GetTotalMemory(false) / mib:F1} MiB · WPF tier: {System.Windows.Media.RenderCapability.Tier >> 16}\n" +
-            $"PID {process.Id} · GPU memory: see Task Manager Details (dedicated/shared GPU memory).";
+            $"PID {process.Id} · Handles: {process.HandleCount} · Threads: {process.Threads.Count}\n" +
+            $"GC committed: {GC.GetGCMemoryInfo().TotalCommittedBytes / mib:F1} MiB · Allocated lifetime: {GC.GetTotalAllocatedBytes(false) / mib:F1} MiB\n" +
+            $"Blur captures: {PanelBackdropCapture.Counters.Captures:N0} · Uploads: {PanelBackdropCapture.Counters.Uploads:N0} · Unchanged: {PanelBackdropCapture.Counters.Unchanged:N0} · Fallbacks: {PanelBackdropCapture.Counters.Fallbacks:N0}\n" +
+            "GPU memory: see Task Manager Details (dedicated/shared GPU memory).";
     }
 
     private void InitUpdateCard()
