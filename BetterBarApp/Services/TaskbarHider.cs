@@ -17,7 +17,7 @@ public static class TaskbarHider
     private static ExplorerHelper        _helper => ShellService.ExplorerHelper;
     private static NativeMethods.ABState _savedState;
     private static bool                  _hasSavedState;
-    private static bool                  _hiding;        // true between HideAll and ShowAll
+    private static volatile bool         _hiding;        // true between HideAll and ShowAll
 
     public static void HideAll()
     {
@@ -41,12 +41,18 @@ public static class TaskbarHider
     {
         _hiding = false;
         StopWatchdog();
+        lock (_visibilityLock)
+        {
         // Show the taskbar window, then restore the original auto-hide preference.
         // HideExplorerTaskbar=true internally sets AutoHide; without this, the
         // user's prior "never auto-hide" preference would be lost.
         _helper.HideExplorerTaskbar = false;
         if (_hasSavedState)
+        {
             _helper.SetTaskbarState(_savedState);
+            _hasSavedState = false;
+        }
+        }
     }
 
     // Non-starved re-hide watchdog. The pointer-over-bar reassert (PanelWindow) only fires while the
@@ -56,12 +62,13 @@ public static class TaskbarHider
     // the UI thread, BELOW WPF rendering, so the monitor graphs' per-frame repaint starves it.
     //
     // This watchdog runs on a dedicated BACKGROUND thread (a threadpool timer), so WPF rendering can't
-    // starve it, at a fast cadence — and it only re-hides when the cursor is actually near a monitor's
+    // starve it, at a fast cadence — and it re-hides at full cadence when the cursor is near a monitor's
     // bottom edge, exactly where an auto-hide reveal triggers. That squashes the reveal within a frame
-    // even when the taskbar has stolen the pointer, while leaving the taskbar untouched when the mouse is
-    // anywhere else. Re-hiding is a plain cross-thread SetWindowPos (safe off the UI thread). Runs only
+    // even when the taskbar has stolen the pointer, with a slower unconditional check elsewhere. Re-hiding is a plain cross-thread SetWindowPos (safe off the UI thread). Runs only
     // while we're hiding the taskbar.
     private static System.Threading.Timer? _watchdog;
+    private static readonly object _visibilityLock = new();
+    private static long _nextFullCheck;
     private static int _watchdogBusy;   // 0/1 re-entrancy guard for overlapping threadpool callbacks
 
     // How far above a monitor's bottom edge (physical px) counts as "about to reveal the taskbar".
@@ -71,6 +78,7 @@ public static class TaskbarHider
     private static void StartWatchdog()
     {
         if (_watchdog != null) return;
+        _nextFullCheck = 0;
         _watchdog = new System.Threading.Timer(_ => WatchdogTick(), null, dueTime: 0, period: 20);
     }
 
@@ -89,7 +97,14 @@ public static class TaskbarHider
         {
             var p   = System.Windows.Forms.Cursor.Position;        // physical px, any thread
             var scr = System.Windows.Forms.Screen.FromPoint(p);
-            if (p.Y >= scr.Bounds.Bottom - BottomHotZonePx)
+            long now = System.Environment.TickCount64;
+            // Recover unsolicited Explorer reveals even when the pointer is far from the edge.
+            if (now >= _nextFullCheck)
+            {
+                _nextFullCheck = now + 250;
+                Reassert();
+            }
+            else if (p.Y >= scr.Bounds.Bottom - BottomHotZonePx)
                 Reassert();
         }
         catch { /* best-effort; ManagedShell's timer remains the backstop */ }
@@ -108,7 +123,10 @@ public static class TaskbarHider
     /// </summary>
     public static void Reassert()
     {
-        if (!_hiding) return;   // never re-hide after ShowAll (e.g. a stray watchdog tick on exit)
+        if (!_hiding) return;
+        lock (_visibilityLock)
+        {
+        if (!_hiding) return; // recheck after acquiring lock; ShowAll may have run
         try
         {
             int hide = (int)NativeMethods.SetWindowPosFlags.SWP_HIDEWINDOW;
@@ -116,5 +134,6 @@ public static class TaskbarHider
             _helper.SetSecondaryTaskbarVisibility(hide);
         }
         catch { /* best-effort; ManagedShell's timer remains the backstop */ }
+        }
     }
 }
