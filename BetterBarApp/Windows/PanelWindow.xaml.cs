@@ -73,7 +73,9 @@ public partial class PanelWindow : AppBarWindow
         // counter-translate *inside* its moving clip Canvas to remain aligned
         // with the stationary desktop, rather than sliding with the icons.
         BlurBackdropImage.RenderTransform = _blurScreenAnchor;
-        if (panel.AutoHide) AutoHideShowMargin = 2;
+        // Slide one extra DIP beyond the edge to cover fractional DPI rounding.
+        // The edge detector below replaces ManagedShell's visible hover strip.
+        if (panel.AutoHide) AutoHideShowMargin = -1;
 
         Closed += (_, _) => StopCaptureBackdrop();
         ContentRendered += (_, _) =>
@@ -461,6 +463,8 @@ public partial class PanelWindow : AppBarWindow
     protected override void OnAutoHideAnimationBegin(bool isHiding)
     {
         base.OnAutoHideAnimationBegin(isHiding);
+        if (_panel.AutoHide)
+            OuterGrid.Opacity = 1; // restore before the first reveal frame
         if (!_blurSessionRunning || !_panel.AutoHide ||
             !AppPrefs.TaskbarSmoothAutoHideBlur) return;
 
@@ -479,6 +483,10 @@ public partial class PanelWindow : AppBarWindow
     protected override void OnAutoHideAnimationComplete(bool isHiding)
     {
         base.OnAutoHideAnimationComplete(isHiding);
+        // Fully transparent after the slide: no residual pixels or hit-test
+        // strip, even with mixed-DPI rounding. A fresh reveal restores opacity.
+        if (_panel.AutoHide && isHiding && AllowAutoHide)
+            OuterGrid.Opacity = 0;
         StopAutoHideFrameSync();
         AlignBlurImageToDesktop();
     }
@@ -581,9 +589,45 @@ public partial class PanelWindow : AppBarWindow
             OnPropertyChanged("AllowAutoHide");
     }
 
+    private DispatcherTimer? _edgeHoverTimer;
+    private bool _edgeHover;
+
+    private void StartEdgeHover()
+    {
+        if (!_panel.AutoHide || _edgeHoverTimer != null) return;
+        _edgeHoverTimer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromMilliseconds(40),
+        };
+        _edgeHoverTimer.Tick += (_, _) => UpdateEdgeHover();
+        _edgeHoverTimer.Start();
+        UpdateEdgeHover();
+    }
+
+    private void UpdateEdgeHover()
+    {
+        if (AllowClose || !IsLoaded || !IsVisible || _hwnd == IntPtr.Zero) return;
+        var cursor = System.Windows.Forms.Cursor.Position;
+        var rect = System.Drawing.Rectangle.FromLTRB(WindowRect.Left, WindowRect.Top,
+            WindowRect.Right, WindowRect.Bottom);
+        bool hover = Topmost && AutoHideEdgeTrigger.IsAtEdge(rect, cursor, _panel.Position);
+        if (hover == _edgeHover) return;
+        bool previous = AllowAutoHide;
+        _edgeHover = hover;
+        if (previous != AllowAutoHide)
+            OnPropertyChanged("AllowAutoHide");
+    }
+
+    private void StopEdgeHover()
+    {
+        _edgeHoverTimer?.Stop();
+        _edgeHoverTimer = null;
+        _edgeHover = false;
+    }
+
     protected override bool ShouldAllowAutoHide()
     {
-        if (!base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);
@@ -610,6 +654,7 @@ public partial class PanelWindow : AppBarWindow
         // empty and the pump is free, THEN fill the bar.
         EnsureReserved();
         ApplyBackdrop();
+        StartEdgeHover();
 
         // Build items STAGGERED — one per Background-priority dispatcher pass — so heavy item creation
         // never competes with the reservation handshake or the other bars coming up. This is the
@@ -798,6 +843,7 @@ public partial class PanelWindow : AppBarWindow
     protected override void CustomClosing()
     {
         StopReservationChecks();
+        StopEdgeHover();
         UnregisterNativeDropTarget();
     }
 
