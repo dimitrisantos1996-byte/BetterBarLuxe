@@ -24,6 +24,8 @@ public partial class PanelWindow : AppBarWindow
     private readonly BarDefinition _def;     // content: height + items
     private IntPtr _hwnd;
     private DispatcherTimer? _blurCaptureTimer;
+    private DispatcherTimer? _blurHealthTimer;
+    private long _lastGoodBlurFrameMs;
     private bool _blurSessionRunning;
     private bool _captureExcluded;
     private readonly BlurCaptureRecoveryPolicy _blurRecovery = new();
@@ -71,9 +73,17 @@ public partial class PanelWindow : AppBarWindow
         // counter-translate *inside* its moving clip Canvas to remain aligned
         // with the stationary desktop, rather than sliding with the icons.
         BlurBackdropImage.RenderTransform = _blurScreenAnchor;
-        if (panel.AutoHide) AutoHideShowMargin = 2;
+        // Slide one extra DIP beyond the edge to cover fractional DPI rounding.
+        // The edge detector below replaces ManagedShell's visible hover strip.
+        if (panel.AutoHide) AutoHideShowMargin = -1;
 
         Closed += (_, _) => StopCaptureBackdrop();
+        ContentRendered += (_, _) =>
+        {
+            // WPF's first composited frame can arrive after Loaded. Reassert
+            // the saved visual settings at that point, just as a slider would.
+            if (!AllowClose) ApplyBackdrop();
+        };
         LocationChanged += (_, _) => QueueBackdropSync();
         SizeChanged += (_, _) => QueueBackdropSync();
         IsVisibleChanged += (_, _) => QueueBackdropSync();
@@ -110,11 +120,7 @@ public partial class PanelWindow : AppBarWindow
                     AppPrefs.TaskbarBlurTint,
                     AppPrefs.TaskbarOpacity));
             BlurColourOverlay.Visibility = Visibility.Visible;
-            BlurBackdropImage.Effect = new BlurEffect
-            {
-                Radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility),
-                RenderingBias = RenderingBias.Performance,
-            };
+            EnsureBlurEffect();
             StartCaptureBackdrop();
             UpdateBlurMotionSetting();
             return;
@@ -126,6 +132,18 @@ public partial class PanelWindow : AppBarWindow
         surface.Freeze();
         Background = _layeredForBackdrop ? Brushes.Transparent : surface;
         OuterGrid.Background = surface;
+    }
+
+    private void EnsureBlurEffect()
+    {
+        double radius = PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility);
+        if (BlurBackdropImage.Effect is BlurEffect current && current.Radius == radius &&
+            current.RenderingBias == RenderingBias.Performance) return;
+        BlurBackdropImage.Effect = new BlurEffect
+        {
+            Radius = radius,
+            RenderingBias = RenderingBias.Performance,
+        };
     }
 
     private void StartCaptureBackdrop()
@@ -146,6 +164,7 @@ public partial class PanelWindow : AppBarWindow
         _nextStaticRetryAtMs = 0;
         _liveAffinityChecks = 0;
         _nextNormalAffinityCheckMs = 0;
+        _lastGoodBlurFrameMs = 0;
         int generation = ++_blurGeneration;
 
         // This timer stays alive whether Windows allows exclusion or not.
@@ -157,9 +176,39 @@ public partial class PanelWindow : AppBarWindow
         };
         _blurCaptureTimer.Tick += (_, _) => MaintainCaptureBackdrop(generation);
         _blurCaptureTimer.Start();
-        Dispatcher.BeginInvoke(DispatcherPriority.Background,
+        // Low-frequency Normal-priority watchdog independent of the capture
+        // timer. Busy WPF rendering can starve Background-priority work,
+        // particularly immediately after rebuilding widgets or at startup.
+        _blurHealthTimer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _blurHealthTimer.Tick += (_, _) => CheckBlurHealth(generation);
+        _blurHealthTimer.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
             new Action(() => MaintainCaptureBackdrop(generation)));
         PanelBackdropCapture.SetStatus("Preparing persistent desktop blur…");
+    }
+
+    private void CheckBlurHealth(int generation)
+    {
+        if (generation != _blurGeneration || !_blurSessionRunning ||
+            AllowClose || !IsLoaded || !IsVisible) return;
+
+        if (BlurBackdropImage.Source != null)
+        {
+            // Reconcile the existing frame after unrelated settings/layout
+            // edits without throwing it away or restarting capture.
+            BlurBackdropImage.Visibility = Visibility.Visible;
+            EnsureBlurEffect();
+        }
+        long now = Environment.TickCount64;
+        if (!BlurCaptureRecoveryPolicy.NeedsHealthCapture(now, _lastGoodBlurFrameMs,
+                BlurBackdropImage.Source != null, _captureExcluded))
+            return;
+        // MaintainCaptureBackdrop honours exclusion backoff and in-flight
+        // guards. Don't restart a healthy timer or reset the retry schedule.
+        MaintainCaptureBackdrop(generation);
     }
 
     private void StopCaptureBackdrop()
@@ -169,6 +218,9 @@ public partial class PanelWindow : AppBarWindow
         StopAutoHideFrameSync();
         _blurCaptureTimer?.Stop();
         _blurCaptureTimer = null;
+        _blurHealthTimer?.Stop();
+        _blurHealthTimer = null;
+        _lastGoodBlurFrameMs = 0;
         _blurSyncQueued = false;
         if (_captureExcluded)
             PanelBackdropCapture.RestoreWindow(_hwnd);
@@ -229,6 +281,7 @@ public partial class PanelWindow : AppBarWindow
 
         if (_captureExcluded)
         {
+            if (_staticCaptureInProgress) return;
             if (_panel.AutoHide)
                 CaptureLiveBackdrop(generation, now);
             else if (!_normalCaptureInFlight && !_staticCaptureInProgress)
@@ -289,7 +342,7 @@ public partial class PanelWindow : AppBarWindow
         {
             // Never clear an earlier good bitmap before its replacement is
             // ready. This avoids flicker during short compositor interruptions.
-            DrawCapturedBackdrop(frame);
+            if (!TryDrawCapturedBackdrop(frame)) return;
             bool recovering = _blurRecovery.ConsecutiveFailures > 0;
             _blurRecovery.OnLiveFrameSucceeded();
             if (recovering && !_panel.AutoHide) UpdateBlurCaptureInterval();
@@ -343,9 +396,9 @@ public partial class PanelWindow : AppBarWindow
             var frame = PanelBackdropCapture.Capture(_hwnd);
             if (frame != null)
             {
-                DrawCapturedBackdrop(frame);
-                PanelBackdropCapture.SetStatus(
-                    "Static desktop blur; retrying live capture automatically");
+                if (TryDrawCapturedBackdrop(frame))
+                    PanelBackdropCapture.SetStatus(
+                        "Static desktop blur; retrying live capture automatically");
             }
             else if (BlurBackdropImage.Source == null)
                 PanelBackdropCapture.SetStatus(
@@ -362,6 +415,20 @@ public partial class PanelWindow : AppBarWindow
             Opacity = previousOpacity;
             _staticCaptureInProgress = false;
         }
+    }
+
+    private bool TryDrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
+    {
+        // A normal capture completes asynchronously; a monitor move or HWND
+        // resize may have happened in the meantime. A failed visual update
+        // is not a successful frame and must never escape the dispatcher.
+        try
+        {
+            DrawCapturedBackdrop(frame);
+            _lastGoodBlurFrameMs = Environment.TickCount64;
+            return true;
+        }
+        catch { return false; }
     }
 
     private void DrawCapturedBackdrop(PanelBackdropCapture.Frame frame)
@@ -381,6 +448,7 @@ public partial class PanelWindow : AppBarWindow
         Canvas.SetTop(BlurBackdropImage,
             (frame.Top - topLeft.Y) * fromDevice.M22);
         BlurBackdropImage.Source = frame.Image;
+        EnsureBlurEffect();
         BlurBackdropImage.Visibility = Visibility.Visible;
         AlignBlurImageToDesktop();
     }
@@ -395,6 +463,8 @@ public partial class PanelWindow : AppBarWindow
     protected override void OnAutoHideAnimationBegin(bool isHiding)
     {
         base.OnAutoHideAnimationBegin(isHiding);
+        if (_panel.AutoHide)
+            OuterGrid.Opacity = 1; // restore before the first reveal frame
         if (!_blurSessionRunning || !_panel.AutoHide ||
             !AppPrefs.TaskbarSmoothAutoHideBlur) return;
 
@@ -413,6 +483,10 @@ public partial class PanelWindow : AppBarWindow
     protected override void OnAutoHideAnimationComplete(bool isHiding)
     {
         base.OnAutoHideAnimationComplete(isHiding);
+        // Fully transparent after the slide: no residual pixels or hit-test
+        // strip, even with mixed-DPI rounding. A fresh reveal restores opacity.
+        if (_panel.AutoHide && isHiding && AllowAutoHide)
+            OuterGrid.Opacity = 0;
         StopAutoHideFrameSync();
         AlignBlurImageToDesktop();
     }
@@ -515,9 +589,45 @@ public partial class PanelWindow : AppBarWindow
             OnPropertyChanged("AllowAutoHide");
     }
 
+    private DispatcherTimer? _edgeHoverTimer;
+    private bool _edgeHover;
+
+    private void StartEdgeHover()
+    {
+        if (!_panel.AutoHide || _edgeHoverTimer != null) return;
+        _edgeHoverTimer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromMilliseconds(40),
+        };
+        _edgeHoverTimer.Tick += (_, _) => UpdateEdgeHover();
+        _edgeHoverTimer.Start();
+        UpdateEdgeHover();
+    }
+
+    private void UpdateEdgeHover()
+    {
+        if (AllowClose || !IsLoaded || !IsVisible || _hwnd == IntPtr.Zero) return;
+        var cursor = System.Windows.Forms.Cursor.Position;
+        var rect = System.Drawing.Rectangle.FromLTRB(WindowRect.Left, WindowRect.Top,
+            WindowRect.Right, WindowRect.Bottom);
+        bool hover = Topmost && AutoHideEdgeTrigger.IsAtEdge(rect, cursor, _panel.Position);
+        if (hover == _edgeHover) return;
+        bool previous = AllowAutoHide;
+        _edgeHover = hover;
+        if (previous != AllowAutoHide)
+            OnPropertyChanged("AllowAutoHide");
+    }
+
+    private void StopEdgeHover()
+    {
+        _edgeHoverTimer?.Stop();
+        _edgeHoverTimer = null;
+        _edgeHover = false;
+    }
+
     protected override bool ShouldAllowAutoHide()
     {
-        if (!base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);
@@ -544,6 +654,7 @@ public partial class PanelWindow : AppBarWindow
         // empty and the pump is free, THEN fill the bar.
         EnsureReserved();
         ApplyBackdrop();
+        StartEdgeHover();
 
         // Build items STAGGERED — one per Background-priority dispatcher pass — so heavy item creation
         // never competes with the reservation handshake or the other bars coming up. This is the
@@ -568,84 +679,99 @@ public partial class PanelWindow : AppBarWindow
         TaskbarHider.Reassert();
     }
 
-    /// <summary>
-    /// Re-assert our AppBar work-area reservation when the OS work area changes. ManagedShell's base
-    /// AppBarWindow only re-reserves via the AppBar protocol (when the shell moves our window) — it does
-    /// NOT react to a raw <c>SPI_SETWORKAREA</c>. Hiding the Explorer taskbar expands the work area
-    /// ASYNCHRONOUSLY, and if that expansion lands after our bar reserved it silently wipes the
-    /// reservation: the bar stays visible but maximized windows extend underneath it. Both RetroBar
-    /// (Taskbar.WndProc) and Cairo Shell (CairoAppBarWindow.WndProc) handle exactly this message the
-    /// same way. <see cref="UpdatePosition"/> re-runs ABSetPos; it's convergent (ABM_SETPOS only
-    /// re-broadcasts SPI_SETWORKAREA when the work area actually changes), so this does not loop.
-    /// </summary>
+    // Explorer may reset the work area when its taskbar is hidden, a monitor
+    // changes, or Explorer restarts. Check after the message has finished
+    // rather than calling ABM_SETPOS re-entrantly from WM_SETTINGCHANGE.
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
-
-        if (AppBarMode == AppBarMode.Normal && ProcessScreenChanges && !AllowClose
-            && msg == (int)NativeMethods.WM.SETTINGCHANGE
-            && wParam == (IntPtr)NativeMethods.SPI.SETWORKAREA)
+        if (AppBarMode == AppBarMode.Normal && ProcessScreenChanges && !AllowClose)
         {
-            try { UpdatePosition(); } catch { }
+            if (msg == AppBarWorkArea.TaskbarCreatedMessage && msg != 0)
+            {
+                _restoreAppBarRegistration = true;
+                QueueReservationCheck();
+            }
+            else if ((msg == (int)NativeMethods.WM.SETTINGCHANGE &&
+                      wParam == (IntPtr)NativeMethods.SPI.SETWORKAREA) ||
+                     msg is 0x007E or 0x02E0) // WM_DISPLAYCHANGE / WM_DPICHANGED
+                QueueReservationCheck();
         }
-
         return result;
     }
 
-    // ── Reservation reliability ──────────────────────────────────────────────────────────────────────
-    // The registration-time ABM_SETPOS (in the base's OnSourceInitialized) often fails to actually
-    // shrink the OS work area on this app: at startup the UI thread is saturated (all bars register in
-    // one synchronous loop, and live widgets like the CPU graph drive per-frame work), so the appbar
-    // handshake doesn't settle, and the asynchronous taskbar-hide work-area change can wipe a fresh
-    // reservation. RetroBar/Cairo re-assert via UpdatePosition after load; we go one step further and
-    // re-assert until the work area has ACTUALLY shrunk by our height, then stop. Bounded + self-
-    // terminating, so unlike the old blind timer it cannot cycle.
-    private System.Windows.Threading.DispatcherTimer? _reserveTimer;
+    // Normal taskbars reserve work area via Explorer's AppBar protocol, NOT
+    // by moving/resizing other apps or modifying their window styles.
+    // A cheap native monitor query stays active so a late reset is recoverable.
+    private DispatcherTimer? _reserveTimer;
+    private bool _reservationCheckQueued;
+    private bool _restoreAppBarRegistration;
     private int _reserveAttempts;
+    private long _nextReserveAttemptMs;
 
     private void EnsureReserved()
     {
-        if (AppBarMode != AppBarMode.Normal) return; // auto-hide bars must not reserve work area
-        _reserveTimer?.Stop();          // re-entrant safe (also called from Refresh after a layout change)
-        _reserveTimer = null;
-        _reserveAttempts = 0;
-        if (IsReserved()) return;
-        _reserveTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal)
+        if (AppBarMode != AppBarMode.Normal || AllowClose) return;
+        if (_reserveTimer == null)
         {
-            Interval = TimeSpan.FromMilliseconds(300),
-        };
-        _reserveTimer.Tick += (_, _) =>
-        {
-            if (AllowClose || IsReserved() || ++_reserveAttempts > 12)
+            _reserveTimer = new DispatcherTimer(DispatcherPriority.Normal)
             {
-                _reserveTimer?.Stop();
-                _reserveTimer = null;
-                return;
-            }
-            try { UpdatePosition(); } catch { }
-        };
-        _reserveTimer.Start();
+                Interval = TimeSpan.FromSeconds(1),
+            };
+            _reserveTimer.Tick += (_, _) => CheckReservation();
+            _reserveTimer.Start();
+        }
+        QueueReservationCheck();
     }
 
-    /// <summary>True once the OS work area on our monitor has actually shrunk by ~our bar height.</summary>
-    private bool IsReserved()
+    private void QueueReservationCheck()
     {
+        if (_reservationCheckQueued || _hwnd == IntPtr.Zero || AllowClose) return;
+        _reservationCheckQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+        {
+            _reservationCheckQueued = false;
+            CheckReservation();
+        }));
+    }
+
+    private void CheckReservation()
+    {
+        if (AllowClose || !IsLoaded || _hwnd == IntPtr.Zero ||
+            AppBarMode != AppBarMode.Normal) return;
+
+        if (!_restoreAppBarRegistration &&
+            AppBarWorkArea.IsReserved(_hwnd, _panel.Position))
+        {
+            _reserveAttempts = 0;
+            _nextReserveAttemptMs = 0;
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (!_restoreAppBarRegistration && now < _nextReserveAttemptMs) return;
+        bool register = _restoreAppBarRegistration || _reserveAttempts == 2 ||
+                        (_reserveAttempts > 2 && _reserveAttempts % 5 == 0);
+        _restoreAppBarRegistration = false;
+        _reserveAttempts++;
+        _nextReserveAttemptMs = now + (_reserveAttempts <= 3 ? 1000 : 5000);
         try
         {
-            var sc = System.Windows.Forms.Screen.FromHandle(_hwnd == IntPtr.Zero ? Handle : _hwnd);
-            bool vertical = IsVertical(_panel.Position);
-            int expected = (int)Math.Round((vertical ? DesiredWidth : DesiredHeight) * DpiScale) - 2;
-            int actual = _panel.Position switch
-            {
-                PanelPosition.Bottom => sc.Bounds.Bottom - sc.WorkingArea.Bottom,
-                PanelPosition.Top => sc.WorkingArea.Top - sc.Bounds.Top,
-                PanelPosition.Left => sc.WorkingArea.Left - sc.Bounds.Left,
-                PanelPosition.Right => sc.Bounds.Right - sc.WorkingArea.Right,
-                _ => 0,
-            };
-            return actual >= expected;
+            // ManagedShell tracks registered HWNDs in memory. After Explorer
+            // restarts this list can be stale even though UpdatePosition runs.
+            // ABM_NEW on the SAME HWND repairs missing shell-side registration;
+            // if still registered, Explorer simply rejects the duplicate.
+            if (register) AppBarWorkArea.TryRestoreRegistration(_hwnd);
+            UpdatePosition();
         }
-        catch { return false; }
+        catch { /* retry with bounded cadence; never alter global work area */ }
+    }
+
+    private void StopReservationChecks()
+    {
+        _reserveTimer?.Stop();
+        _reserveTimer = null;
+        _restoreAppBarRegistration = false;
     }
 
     /// <summary>The leftmost Start Button control on this bar, if any (items are built left-to-right).</summary>
@@ -714,7 +840,12 @@ public partial class PanelWindow : AppBarWindow
     }
 
     // Called by the base when the window is actually closing (AllowClose set).
-    protected override void CustomClosing() => UnregisterNativeDropTarget();
+    protected override void CustomClosing()
+    {
+        StopReservationChecks();
+        StopEdgeHover();
+        UnregisterNativeDropTarget();
+    }
 
     private void UnregisterNativeDropTarget()
     {
@@ -933,6 +1064,9 @@ public partial class PanelWindow : AppBarWindow
 
         // A live edit is a discrete user action on one bar — build synchronously for an immediate result.
         BuildItemControls(staggered: false);
+        // Item-only edits must reapply the same saved blur visual state as
+        // Appearance sliders, without tearing down the existing capture.
+        ApplyBackdrop();
     }
 
     // ── Context menu / commands ──────────────────────────────────────────────────

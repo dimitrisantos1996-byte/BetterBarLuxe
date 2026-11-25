@@ -76,6 +76,17 @@ public class BlurCaptureRecoveryTests
         Assert.True(policy.CanRetry(100));
     }
 
+    [Theory]
+    [InlineData(1000, 0, false, true, true)]
+    [InlineData(1000, 900, true, true, false)]
+    [InlineData(3000, 1000, true, true, true)]
+    [InlineData(1000, 900, true, false, true)]
+    public void Watchdog_retries_missing_stale_or_static_frames_but_not_healthy_live_frames(
+        long now, long lastGood, bool hasFrame, bool live, bool expected)
+    {
+        Assert.Equal(expected, BlurCaptureRecoveryPolicy.NeedsHealthCapture(now, lastGood, hasFrame, live));
+    }
+
     [Fact]
     public void New_blur_session_resets_failed_capture_state()
     {

@@ -80,6 +80,16 @@ public class PanelBlurModelTests
     }
 
     [Fact]
+    public void Desktop_capture_ignores_undefined_GDI_alpha_bytes()
+    {
+        // Identical RGB with two different high bytes must display identically.
+        byte[] pixels = [20, 40, 80, 0, 20, 40, 80, 255];
+        var image = PanelBackdropCapture.CreateOpaqueDesktopBitmap(pixels, 2, 1, 8);
+        Assert.Equal(System.Windows.Media.PixelFormats.Bgr32, image.Format);
+        Assert.True(image.IsFrozen);
+    }
+
+    [Fact]
     public void Invalid_or_short_capture_buffers_are_rejected()
     {
         Assert.True(PanelBackdropCapture.LooksLikeFailedBlackCapture([], 10, 10, 40));

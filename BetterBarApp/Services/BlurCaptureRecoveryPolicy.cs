@@ -43,6 +43,15 @@ public sealed class BlurCaptureRecoveryPolicy
 
     public bool CanRetry(long nowMs) => nowMs >= NextRetryAtMs;
 
+    public static bool NeedsHealthCapture(long nowMs, long lastGoodFrameMs,
+        bool hasFrame, bool liveExcluded)
+    {
+        // A retained static snapshot still needs periodic recovery attempts;
+        // a healthy live session need not run extra screen grabs.
+        return !hasFrame || !liveExcluded ||
+               nowMs - lastGoodFrameMs >= 2000;
+    }
+
     public void Reset()
     {
         ConsecutiveFailures = 0;
