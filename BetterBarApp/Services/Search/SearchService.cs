@@ -93,6 +93,12 @@ public sealed class StartSearchService : IDisposable
 
     private volatile IndexSnapshot? _snapshot;
     private long _version;
+    private volatile bool _disposed;
+    private readonly CancellationTokenSource _lifetime = new();
+    private long _lastUsed = Environment.TickCount64;
+    public void Touch() => Interlocked.Exchange(ref _lastUsed, Environment.TickCount64);
+    internal bool CanEvict(long now) => SnapshotChanged == null && now - Interlocked.Read(ref _lastUsed) >= 120_000;
+
     private int  _buildStarted;   // 0/1 guard so we build at most once on demand
 
     private readonly object _gate = new();
@@ -107,6 +113,8 @@ public sealed class StartSearchService : IDisposable
     /// <summary>Kicks off the one-time background build (and starts live watching).</summary>
     public void EnsureBuilding()
     {
+        if (_disposed) return;
+        Touch();
         if (Interlocked.Exchange(ref _buildStarted, 1) == 0)
         {
             _watcher.Start();
@@ -117,6 +125,8 @@ public sealed class StartSearchService : IDisposable
     /// <summary>Full re-enumeration of every source (manual reload / config change).</summary>
     public void Reload()
     {
+        if (_disposed) return;
+        Touch();
         // If we were never built (button never opened), a build does the same job.
         if (Interlocked.Exchange(ref _buildStarted, 1) == 0) _watcher.Start();
         _ = BuildAsync();
@@ -128,7 +138,13 @@ public sealed class StartSearchService : IDisposable
     /// Documents cached. Used when a folder's name / cascade / include-exclude regex
     /// changes so only that folder's source reloads.
     /// </summary>
-    public void ReloadLocations() => _ = ReloadLocationsAsync();
+    public void ReloadLocations()
+    {
+        if (_disposed) return;
+        Touch();
+        if (Volatile.Read(ref _buildStarted) == 0) { EnsureBuilding(); return; }
+        _ = ReloadLocationsAsync();
+    }
 
     private async Task ReloadLocationsAsync()
     {
@@ -136,6 +152,7 @@ public sealed class StartSearchService : IDisposable
         List<ISearchSource> locSources;
         lock (_gate)
         {
+            if (_disposed) return;
             var nonLoc = _sources.Where(s => !s.SourceId.StartsWith("loc:", StringComparison.Ordinal)).ToList();
             locSources = BuildLocationSources();
             newSources = nonLoc.Concat(locSources).ToList();
@@ -150,7 +167,7 @@ public sealed class StartSearchService : IDisposable
             var entries = await EnumerateSafe(s).ConfigureAwait(false);
             lock (_gate)
             {
-                if (!_sources.Contains(s)) continue;            // superseded by another reload
+                if (_disposed || !_sources.Contains(s)) continue;            // superseded by another reload
                 _cache[s.SourceId] = entries ?? Array.Empty<SearchEntry>();
             }
         }
@@ -163,11 +180,15 @@ public sealed class StartSearchService : IDisposable
         var sources = BuildSources();
         var results = new Dictionary<string, IReadOnlyList<SearchEntry>>();
         foreach (var source in sources)
+        {
+            if (_disposed) return;
             results[source.SourceId] = await EnumerateSafe(source, reuseRecent).ConfigureAwait(false)
                                        ?? Array.Empty<SearchEntry>();
+        }
 
         lock (_gate)
         {
+            if (_disposed) return;
             _sources = sources;
             _cache.Clear();
             foreach (var kv in results) _cache[kv.Key] = kv.Value;
@@ -186,7 +207,7 @@ public sealed class StartSearchService : IDisposable
         if (entries == null) return;   // transient failure → keep the previous cache
         lock (_gate)
         {
-            if (!_sources.Contains(source)) return;   // superseded by a full rebuild
+            if (_disposed || !_sources.Contains(source)) return;   // superseded by a full rebuild
             _cache[source.SourceId] = entries;
         }
         Publish();
@@ -197,12 +218,14 @@ public sealed class StartSearchService : IDisposable
     // empty (non-null) list means "enumerated, genuinely 0". An OFFLINE source (a configured
     // folder whose drive/share is currently gone) returns empty — it is dropped from results,
     // without throwing, until the watcher's availability poll sees it return.
-    private static async Task<IReadOnlyList<SearchEntry>?> EnumerateSafe(ISearchSource source, bool reuseRecent = false)
+    private async Task<IReadOnlyList<SearchEntry>?> EnumerateSafe(ISearchSource source, bool reuseRecent = false)
     {
+        if (_disposed) return null;
         if (!source.IsAvailable) return Array.Empty<SearchEntry>();
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            cts.CancelAfter(TimeSpan.FromSeconds(30));
             return await SharedSearchData.EnumerateAsync(source, cts.Token, reuseRecent).ConfigureAwait(false);
         }
         catch { return null; }
@@ -216,12 +239,13 @@ public sealed class StartSearchService : IDisposable
         var all = new List<SearchEntry>();
         lock (_gate)
         {
+            if (_disposed) return;
             sources = _sources.ToList();
             foreach (var s in sources)
                 if (_cache.TryGetValue(s.SourceId, out var entries)) all.AddRange(entries);
+            _snapshot = new IndexSnapshot(all, sources, Interlocked.Increment(ref _version));
         }
-        _snapshot = new IndexSnapshot(all, sources, Interlocked.Increment(ref _version));
-        SnapshotChanged?.Invoke();
+        if (!_disposed) SnapshotChanged?.Invoke();
     }
 
     /// <summary>
@@ -231,6 +255,7 @@ public sealed class StartSearchService : IDisposable
     /// </summary>
     public IReadOnlyList<SearchSection>? Search(string query, int maxPerSection, int maxGlobal)
     {
+        Touch();
         var snap = _snapshot;
         if (snap == null) return null;
         var enabled = snap.Sources.Select(s => s.SourceId).ToHashSet(StringComparer.Ordinal);
@@ -264,7 +289,19 @@ public sealed class StartSearchService : IDisposable
             return _cache.TryGetValue(sourceId, out var entries) ? entries.Count : null;
     }
 
-    public void Dispose() => _watcher.Dispose();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _snapshot = null;
+            _cache.Clear();
+            _sources.Clear();
+        }
+        _lifetime.Cancel();
+        _watcher.Dispose();
+    }
 }
 
 /// <summary>
@@ -284,8 +321,26 @@ public static class StartSearch
         {
             if (!_engines.TryGetValue(item.Id, out var svc))
                 _engines[item.Id] = svc = new StartSearchService(item);
+            svc.Touch();
             return svc;
         }
+    }
+
+    public static int TrimIdle()
+    {
+        List<StartSearchService> retired = new();
+        lock (_gate)
+        {
+            long now = Environment.TickCount64;
+            foreach (var pair in _engines.ToArray())
+                if (pair.Value.CanEvict(now))
+                {
+                    _engines.Remove(pair.Key);
+                    retired.Add(pair.Value);
+                }
+        }
+        foreach (var service in retired) service.Dispose();
+        return retired.Count;
     }
 
     /// <summary>Creates (if needed) and starts building the engine for a button.</summary>

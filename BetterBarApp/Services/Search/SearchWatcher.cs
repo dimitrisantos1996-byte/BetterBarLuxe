@@ -27,13 +27,14 @@ internal sealed class SearchWatcher : IDisposable
     private System.Timers.Timer? _flush;
     private System.Timers.Timer? _availability;
     private Action<ISearchSource>? _refresh;
+    private bool _disposed;
     private List<ISearchSource> _sources = new();
     // Last-seen availability per source, so the poll only re-enumerates on a transition.
     private readonly Dictionary<ISearchSource, bool> _available = new();
 
     public void Start()
     {
-        if (_flush != null) return;
+        if (_disposed || _flush != null) return;
         _flush = new System.Timers.Timer(FlushSeconds * 1000) { AutoReset = true };
         _flush.Elapsed += (_, _) => Flush();
         _flush.Start();
@@ -50,6 +51,7 @@ internal sealed class SearchWatcher : IDisposable
     {
         lock (_gate)
         {
+            if (_disposed) return;
             _refresh = refresh;
             _sources = sources.ToList();
             _available.Clear();
@@ -126,6 +128,7 @@ internal sealed class SearchWatcher : IDisposable
         Action<ISearchSource>? refresh;
         lock (_gate)
         {
+            if (_disposed) return;
             RebuildWatchers();   // attach watchers to roots that reappeared / drop vanished ones
             refresh = _refresh;
         }
@@ -135,7 +138,7 @@ internal sealed class SearchWatcher : IDisposable
 
     private void MarkDirty(ISearchSource source)
     {
-        lock (_gate) _dirty.Add(source);
+        lock (_gate) if (!_disposed) _dirty.Add(source);
     }
 
     private void Flush()
@@ -157,6 +160,10 @@ internal sealed class SearchWatcher : IDisposable
     {
         lock (_gate)
         {
+            _disposed = true;
+            _dirty.Clear();
+            _sources.Clear();
+            _available.Clear();
             _flush?.Stop();
             _flush?.Dispose();
             _flush = null;

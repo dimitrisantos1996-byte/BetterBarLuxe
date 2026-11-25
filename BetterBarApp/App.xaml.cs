@@ -54,9 +54,8 @@ namespace BetterBarApp
             // Cheap create-only poll: bring up bars for monitors that connect after launch (RDP). It
             // never closes a live bar, so it can't disturb existing reservations.
             PanelManager.StartScreenPolling();
-            // Search config is now per start button; migrate any old global config and
-            // start each button's private engine warming in the background (spec §10.1).
-            MigrateAndWarmStartButtons();
+            // Migrate saved search preferences; build indexes only when BBL's menu is used.
+            MigrateStartButtons();
 
             // BBL deliberately does not install a global keyboard hook. This leaves
             // the physical Windows key and all Win+ shortcuts to Start11 / Explorer.
@@ -95,7 +94,7 @@ namespace BetterBarApp
 
         // One-time upgrade: copy the old global search folders / recency flags onto every
         // existing start button, then warm each button's own engine.
-        private static void MigrateAndWarmStartButtons()
+        private static void MigrateStartButtons()
         {
             var buttons = PanelManager.Definitions
                 .SelectMany(d => d.Items)
@@ -133,8 +132,7 @@ namespace BetterBarApp
             }
             if (bumped) SettingsService.Save();
 
-            foreach (var b in buttons.Where(b => b.MenuMode != StartMenuMode.WindowsKey))
-                StartSearch.EnsureBuilt(b);
+            // No startup indexing. The built-in menu starts its own search on open.
         }
 
         protected override void OnExit(ExitEventArgs e)

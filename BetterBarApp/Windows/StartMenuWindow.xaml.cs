@@ -271,20 +271,13 @@ public partial class StartMenuWindow : Window
         SettingsService.Save();
     }
 
+    private readonly CancellationTokenSource _menuIconLifetime = new();
+
     private void LoadIconSta(IconEntry entry, string path)
     {
-        var dispatcher = Dispatcher;
-        var sizePx     = Math.Max(16, _item.IconSize * 2); // request crisp icons for HiDPI
-        var thread     = new Thread(() =>
-        {
-            BitmapSource? icon = null;
-            try { icon = ShellIconService.GetIcon(path, sizePx); } catch { }
-            if (icon != null)
-                dispatcher.BeginInvoke(() => entry.Icon = icon);
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.IsBackground = true;
-        thread.Start();
+        int sizePx = Math.Max(16, _item.IconSize * 2);
+        IconLoader.Queue(() => ShellIconService.GetIcon(path, sizePx), Dispatcher,
+            icon => entry.Icon = icon, _menuIconLifetime.Token);
     }
 
     // ── Window dismissal ─────────────────────────────────────────────────────────
@@ -298,6 +291,10 @@ public partial class StartMenuWindow : Window
         _searchDebounce?.Stop();
         _iconCts?.Cancel();
         _allAppsCts?.Cancel();
+        _pathCts?.Cancel();
+        _menuIconLifetime.Cancel();
+        if (_allAppsLoaded) AllApps.Invalidate();
+        _search.Touch();
         base.OnClosing(e);
     }
 
@@ -334,12 +331,13 @@ public partial class StartMenuWindow : Window
     // Index finished building (raised off-thread): re-run if we're showing "loading".
     private void OnIndexReady() => Dispatcher.BeginInvoke(() =>
     {
-        if (LoadingText.Visibility == Visibility.Visible && SearchBox.Text.Trim().Length > 0)
+        if (!_closing && LoadingText.Visibility == Visibility.Visible && SearchBox.Text.Trim().Length > 0)
             RunSearch();
     });
 
     private void RunSearch()
     {
+        if (_closing) return;
         if (string.IsNullOrWhiteSpace(SearchBox.Text)) { ShowBrowse(); return; }
 
         int max = Math.Max(1, _item.SearchMaxResults);
@@ -654,29 +652,13 @@ public partial class StartMenuWindow : Window
     // image factory. ms-settings: URIs return null and keep the category glyph.
     private void LoadResultIconSta(SearchRow row, CancellationToken ct)
     {
-        var entry = row.Entry;
-        if (entry == null) return;
-
-        var target     = entry.LaunchTarget;
-        var viaPidl    = entry.LaunchVia == LaunchKind.ShellItem;
-        var dispatcher = Dispatcher;
-        var thread = new Thread(() =>
-        {
-            if (ct.IsCancellationRequested) return;
-            BitmapSource? icon = null;
-            try
-            {
-                icon = viaPidl
-                    ? ShellIconService.GetIconFromIdList(Convert.FromBase64String(target), 32)
-                    : ShellIconService.GetIcon(target, 32);
-            }
-            catch { }
-            if (icon == null || ct.IsCancellationRequested) return;
-            dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) row.Icon = icon; });
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.IsBackground = true;
-        thread.Start();
+        if (row.Entry is not { } entry) return;
+        var target = entry.LaunchTarget;
+        bool viaPidl = entry.LaunchVia == LaunchKind.ShellItem;
+        IconLoader.Queue(() => viaPidl
+            ? ShellIconService.GetIconFromIdList(Convert.FromBase64String(target), 32)
+            : ShellIconService.GetIcon(target, 32),
+            Dispatcher, icon => row.Icon = icon, ct);
     }
 
     public sealed class SearchRow : INotifyPropertyChanged

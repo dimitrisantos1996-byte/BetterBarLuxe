@@ -18,7 +18,7 @@ namespace BetterBarApp.Services;
 /// </summary>
 public static class IconLoader
 {
-    private sealed record Job(string Path, int SizePixels, Dispatcher Dispatcher, Action<BitmapSource> OnLoaded);
+    private sealed record Job(Func<BitmapSource?> Load, Dispatcher Dispatcher, Action<BitmapSource> OnLoaded, CancellationToken Cancellation);
 
     private static readonly BlockingCollection<Job> _queue = new();
     private static readonly Lazy<Thread> _worker = new(StartWorker);
@@ -29,8 +29,15 @@ public static class IconLoader
     /// </summary>
     public static void Queue(string path, int sizePixels, Dispatcher dispatcher, Action<BitmapSource> onLoaded)
     {
-        _ = _worker.Value;   // ensure the worker is running
-        _queue.Add(new Job(path, sizePixels, dispatcher, onLoaded));
+        Queue(() => LoadWithRetry(path, sizePixels), dispatcher, onLoaded, CancellationToken.None);
+    }
+
+    public static void Queue(Func<BitmapSource?> load, Dispatcher dispatcher,
+        Action<BitmapSource> onLoaded, CancellationToken cancellation)
+    {
+        if (cancellation.IsCancellationRequested) return;
+        _ = _worker.Value;
+        _queue.Add(new Job(load, dispatcher, onLoaded, cancellation));
     }
 
     private static Thread StartWorker()
@@ -45,9 +52,18 @@ public static class IconLoader
     {
         foreach (var job in _queue.GetConsumingEnumerable())
         {
-            var icon = LoadWithRetry(job.Path, job.SizePixels);
-            if (icon != null)
-                job.Dispatcher.BeginInvoke(() => job.OnLoaded(icon));
+            if (job.Cancellation.IsCancellationRequested) continue;
+            try
+            {
+                var icon = job.Load();
+                if (icon != null && !job.Cancellation.IsCancellationRequested &&
+                    !job.Dispatcher.HasShutdownStarted)
+                    job.Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!job.Cancellation.IsCancellationRequested) job.OnLoaded(icon);
+                    });
+            }
+            catch { /* isolate shell extraction or dispatcher shutdown */ }
         }
     }
 

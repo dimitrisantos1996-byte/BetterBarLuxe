@@ -182,6 +182,7 @@ public static class PanelManager
 
     // ── Late-appearing monitors (RDP / hot-plug): a cheap, CREATE-ONLY poll ──────
     private static System.Windows.Threading.DispatcherTimer? _screenPollTimer;
+    private static long _nextSearchTrim;
 
     /// <summary>
     /// Periodically bring up bars for enabled panels whose monitor has appeared since launch (common
@@ -197,7 +198,16 @@ public static class PanelManager
         {
             Interval = TimeSpan.FromSeconds(5),
         };
-        _screenPollTimer.Tick += (_, _) => CreateMissingBars();
+        _screenPollTimer.Tick += (_, _) =>
+        {
+            CreateMissingBars();
+            long now = Environment.TickCount64;
+            if (now >= _nextSearchTrim)
+            {
+                _nextSearchTrim = now + 30_000;
+                Search.StartSearch.TrimIdle();
+            }
+        };
         _screenPollTimer.Start();
     }
 

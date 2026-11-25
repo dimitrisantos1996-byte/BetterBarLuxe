@@ -26,3 +26,7 @@ From the repository root, run `powershell -ExecutionPolicy Bypass -File tools/Me
 ## Second allocation pass
 
 Each active blur workspace now retains exact-size pixel storage and a reusable GDI surface. Reduced modes attempt direct HALFTONE StretchBlt into half-sized storage, falling back to full CopyFromScreen + reusable downsampling if the direct result is invalid. A dispatcher-owned WriteableBitmap is updated only when visible pixel hashes change. Normal reduced-mode bars back off to at most 10 FPS after eight identical captures and immediately restore configured cadence on change; auto-hide animation cadence is unchanged. Advanced diagnostics expose cumulative capture/upload/unchanged/fallback counts, GC commit and allocation totals. All Applications no longer preloads when the favorites pane opens.
+
+## Menu and search lifetime
+
+Start menu shell icon work now uses the existing single STA worker, with cancellation on close and on search result replacement; no per-icon thread storm. All Apps data is dropped when its menu closes. Search indexes are built on demand, kept warm while a menu/settings page subscribes, and evicted after two minutes without a subscriber or use (checked every 30 seconds on the existing monitor poll). First opening a cold built-in menu may show its existing indexing/loading state. Disposal clears snapshots and stops filesystem watchers. No forced GC or working set trimming.
