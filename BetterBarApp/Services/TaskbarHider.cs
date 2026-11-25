@@ -1,139 +1,268 @@
-using ManagedShell.AppBar;
-using ManagedShell.Interop;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace BetterBarApp.Services;
 
 /// <summary>
-/// Hides Explorer taskbars while BetterBar runs and restores them on shutdown,
-/// preserving the user's original AppBar state (auto-hide / always-on-top).
+/// Maintains native Explorer taskbar suppression while BBL is running.
+/// ManagedShell still owns the shared AppBar integration, but its class-only
+/// lookup is not authoritative: BBL's tray host also uses Shell_TrayWnd.
 /// </summary>
 public static class TaskbarHider
 {
-    // RetroBar uses ONE ExplorerHelper — the very one its AppBarManager holds. That matters: when our
-    // AppBars register/change, the Windows taskbar "likes to pop up" (ManagedShell's words), and the
-    // AppBarManager only re-suppresses it when ITS OWN helper has HideExplorerTaskbar==true. A separate
-    // helper here would leave the manager's copy false, so the taskbar reclaims the edge and our bars
-    // never get their reservation. So we drive the shared ShellService.ExplorerHelper.
-    private static ExplorerHelper        _helper => ShellService.ExplorerHelper;
-    private static NativeMethods.ABState _savedState;
-    private static bool                  _hasSavedState;
-    private static volatile bool         _hiding;        // true between HideAll and ShowAll
+    private const string PrimaryClass = "Shell_TrayWnd";
+    private const string SecondaryClass = "Shell_SecondaryTrayWnd";
+    private const uint AutoHide = 1;
+    private const uint AbmGetState = 4;
+    private const uint AbmSetState = 10;
+    private const uint EventObjectCreate = 0x8000;
+    private const uint EventObjectShow = 0x8002;
+    private const uint WinEventSkipOwnProcess = 2; // out-of-context delivery is zero
+    private const uint SwpNoSize = 1, SwpNoMove = 2, SwpNoZOrder = 4,
+        SwpNoActivate = 0x10, SwpShowWindow = 0x40, SwpHideWindow = 0x80;
+
+    private static readonly object VisibilityLock = new();
+    private static readonly uint OwnPid = (uint)Environment.ProcessId;
+    private static readonly WinEventProc EventCallback = OnWindowEvent;
+    private static volatile bool _hiding;
+    private static uint? _savedState;
+    private static IntPtr _eventHook;
+    private static System.Threading.Timer? _watchdog;
+    private static int _verificationBusy;
+    private static long _lastVerification;
+    private static long _nextWarning;
+
+    // Pure ownership policy: the class alone is insufficient, because the
+    // notification-area host creates a window with the primary taskbar class.
+    public static bool IsNativeTaskbar(string className, uint ownerPid, uint shellPid, uint ownPid) =>
+        shellPid != 0 && ownerPid == shellPid && ownerPid != ownPid &&
+        (className == PrimaryClass || className == SecondaryClass);
 
     public static void HideAll()
     {
-        // Touch the AppBarManager first so it exists (sharing this helper) BEFORE we flip HideExplorerTaskbar,
-        // exactly as RetroBar's ShellManager is fully built before WindowManager hides the taskbar.
-        _ = ShellService.AppBarManager;
-
-        // Snapshot the user's current taskbar state BEFORE forcing AutoHide,
-        // so we can put it back exactly as we found it on exit.
-        if (!_hasSavedState)
+        lock (VisibilityLock)
         {
-            _savedState    = _helper.GetTaskbarState();
-            _hasSavedState = true;
+            if (_hiding) return;
+            // The shared AppBar manager must see the hide preference before panels register.
+            _ = ShellService.AppBarManager;
+            uint shellPid = ShellPid();
+            IntPtr primary = FindPrimary(shellPid);
+            _savedState = primary == IntPtr.Zero ? null : ReadState(primary);
+            ShellService.ExplorerHelper.HideExplorerTaskbar = true;
+            _hiding = true;
+            // Hook from the WPF thread (which pumps out-of-context WinEvents).
+            _eventHook = SetWinEventHook(EventObjectCreate, EventObjectShow, IntPtr.Zero,
+                EventCallback, 0, 0, WinEventSkipOwnProcess);
+            if (_eventHook == IntPtr.Zero)
+                Warn("WinEvent hook unavailable; periodic verification remains active.");
+            // Synchronously suppress before initial AppBar positioning; subsequent checks
+            // are performed on workers, independent of WPF render/dispatcher load.
+            VerifyNative();
+            _watchdog = new System.Threading.Timer(_ => QueueVerification(), null, 500, 500);
         }
-        _helper.HideExplorerTaskbar = true;
-        _hiding = true;
-        StartWatchdog();
     }
 
     public static void ShowAll()
     {
-        _hiding = false;
-        StopWatchdog();
-        lock (_visibilityLock)
+        lock (VisibilityLock)
         {
-        // Show the taskbar window, then restore the original auto-hide preference.
-        // HideExplorerTaskbar=true internally sets AutoHide; without this, the
-        // user's prior "never auto-hide" preference would be lost.
-        _helper.HideExplorerTaskbar = false;
-        if (_hasSavedState)
-        {
-            _helper.SetTaskbarState(_savedState);
-            _hasSavedState = false;
-        }
-        }
-    }
-
-    // Non-starved re-hide watchdog. The pointer-over-bar reassert (PanelWindow) only fires while the
-    // BARS receive mouse moves — but the instant the auto-hidden taskbar slides up over the edge it
-    // captures the hover, so the bar stops getting MouseMove and the reveal lingers until ManagedShell's
-    // own re-hide finally runs. ManagedShell's backstop is a DispatcherTimer at *Background* priority on
-    // the UI thread, BELOW WPF rendering, so the monitor graphs' per-frame repaint starves it.
-    //
-    // This watchdog runs on a dedicated BACKGROUND thread (a threadpool timer), so WPF rendering can't
-    // starve it, at a fast cadence — and it re-hides at full cadence when the cursor is near a monitor's
-    // bottom edge, exactly where an auto-hide reveal triggers. That squashes the reveal within a frame
-    // even when the taskbar has stolen the pointer, with a slower unconditional check elsewhere. Re-hiding is a plain cross-thread SetWindowPos (safe off the UI thread). Runs only
-    // while we're hiding the taskbar.
-    private static System.Threading.Timer? _watchdog;
-    private static readonly object _visibilityLock = new();
-    private static long _nextFullCheck;
-    private static int _watchdogBusy;   // 0/1 re-entrancy guard for overlapping threadpool callbacks
-
-    // How far above a monitor's bottom edge (physical px) counts as "about to reveal the taskbar".
-    // Generous so it covers tall bars and high-DPI scaling; acting here costs one SetWindowPos.
-    private const int BottomHotZonePx = 120;
-
-    private static void StartWatchdog()
-    {
-        if (_watchdog != null) return;
-        _nextFullCheck = 0;
-        _watchdog = new System.Threading.Timer(_ => WatchdogTick(), null, dueTime: 0, period: 20);
-    }
-
-    private static void StopWatchdog()
-    {
-        _watchdog?.Dispose();
-        _watchdog = null;
-    }
-
-    private static void WatchdogTick()
-    {
-        if (!_hiding) return;
-        // Skip if a previous tick is still running (they run on threadpool threads and could overlap).
-        if (System.Threading.Interlocked.Exchange(ref _watchdogBusy, 1) == 1) return;
-        try
-        {
-            var p   = System.Windows.Forms.Cursor.Position;        // physical px, any thread
-            var scr = System.Windows.Forms.Screen.FromPoint(p);
-            long now = System.Environment.TickCount64;
-            // Recover unsolicited Explorer reveals even when the pointer is far from the edge.
-            if (now >= _nextFullCheck)
+            if (!_hiding) return;
+            _hiding = false;
+            _watchdog?.Dispose();
+            _watchdog = null;
+            if (_eventHook != IntPtr.Zero)
             {
-                _nextFullCheck = now + 250;
-                Reassert();
+                UnhookWinEvent(_eventHook);
+                _eventHook = IntPtr.Zero;
             }
-            else if (p.Y >= scr.Bounds.Bottom - BottomHotZonePx)
-                Reassert();
+
+            try { ShellService.ExplorerHelper.HideExplorerTaskbar = false; }
+            finally
+            {
+                // The helper may have selected the BBL tray host or retained a stale
+                // startup preference. Restore the actual Explorer windows and our snapshot.
+                uint shellPid = ShellPid();
+                IntPtr primary = FindPrimary(shellPid);
+                try
+                {
+                    foreach (IntPtr hwnd in NativeWindows(shellPid))
+                        SetVisibility(hwnd, shellPid, show: true);
+                    if (primary != IntPtr.Zero && _savedState is uint state)
+                        WriteState(primary, state);
+                }
+                finally { _savedState = null; }
+            }
         }
-        catch { /* best-effort; ManagedShell's timer remains the backstop */ }
-        finally { System.Threading.Interlocked.Exchange(ref _watchdogBusy, 0); }
     }
 
-    /// <summary>
-    /// Re-hides the (auto-hidden) Explorer taskbar right now. ManagedShell already re-hides it, but the
-    /// PRIMARY taskbar is covered only by ExplorerHelper's internal DispatcherTimer, which runs at
-    /// Background priority on the UI thread — and BetterBar's UI thread can be busy enough (live audio
-    /// meters, the CPU graph's per-frame rendering) to starve it, so an auto-hide reveal lingers. The
-    /// AppBarManager's reliable, event-driven re-suppression only fires on appbar activate / position
-    /// change (which is why clicking a bar dismisses a stuck reveal). This lets the bars drive that same
-    /// re-hide from a non-starved input event (pointer over the bar) using ManagedShell's own public
-    /// calls — automating that click. No-op unless we're actually hiding the taskbar.
-    /// </summary>
+    // Existing panel pointer notifications are a supplemental recovery path,
+    // not a 50 Hz polling loop. WinEvents can bypass this input throttle.
     public static void Reassert()
     {
-        if (!_hiding) return;
-        lock (_visibilityLock)
+        if (Environment.TickCount64 - Interlocked.Read(ref _lastVerification) >= 250)
+            QueueVerification();
+    }
+
+    private static void OnWindowEvent(IntPtr hook, uint eventType, IntPtr hwnd,
+        int objectId, int childId, uint eventThread, uint eventTime)
+    {
+        if (!_hiding || hwnd == IntPtr.Zero || objectId != 0 || childId != 0 ||
+            (eventType != EventObjectCreate && eventType != EventObjectShow)) return;
+
+        // Never enqueue work for our own tray, children or arbitrary applications.
+        uint shellPid = ShellPid();
+        if (OwnsNativeWindow(hwnd, shellPid))
+            QueueVerification();
+    }
+
+    private static void QueueVerification()
+    {
+        if (!_hiding || Interlocked.CompareExchange(ref _verificationBusy, 1, 0) != 0) return;
+        if (!ThreadPool.QueueUserWorkItem(_ =>
         {
-        if (!_hiding) return; // recheck after acquiring lock; ShowAll may have run
-        try
+            try
+            {
+                lock (VisibilityLock)
+                {
+                    if (_hiding) VerifyNative();
+                }
+            }
+            catch (Exception ex) { Warn(ex.Message); }
+            finally { Interlocked.Exchange(ref _verificationBusy, 0); }
+        }))
+            Interlocked.Exchange(ref _verificationBusy, 0);
+    }
+
+    private static void VerifyNative()
+    {
+        Interlocked.Exchange(ref _lastVerification, Environment.TickCount64);
+        uint shellPid = ShellPid();
+        IntPtr primary = FindPrimary(shellPid);
+        // Re-discover windows on every check: Explorer can restart or recreate
+        // a taskbar even when its PID is unchanged. No stale HWND is retained.
+        if (primary != IntPtr.Zero)
         {
-            int hide = (int)NativeMethods.SetWindowPosFlags.SWP_HIDEWINDOW;
-            _helper.SetTaskbarVisibility(hide);
-            _helper.SetSecondaryTaskbarVisibility(hide);
+            uint state = ReadState(primary);
+            _savedState ??= state;
+            // Auto-hide releases Explorer's work-area reservation. Reapply it
+            // only if lost; simply hiding a window does not release that area.
+            if ((state & AutoHide) == 0 && OwnsNativeWindow(primary, shellPid))
+                WriteState(primary, AutoHide);
         }
-        catch { /* best-effort; ManagedShell's timer remains the backstop */ }
+
+        foreach (IntPtr hwnd in NativeWindows(shellPid))
+            SetVisibility(hwnd, shellPid, show: false);
+    }
+
+    private static uint ShellPid()
+    {
+        IntPtr shell = GetShellWindow();
+        return shell != IntPtr.Zero && GetWindowThreadProcessId(shell, out uint pid) != 0 ? pid : 0;
+    }
+
+    private static IntPtr FindPrimary(uint shellPid)
+    {
+        foreach (IntPtr hwnd in WindowsOfClass(PrimaryClass, shellPid))
+            return hwnd;
+        return IntPtr.Zero;
+    }
+
+    private static IEnumerable<IntPtr> NativeWindows(uint shellPid)
+    {
+        foreach (IntPtr hwnd in WindowsOfClass(PrimaryClass, shellPid)) yield return hwnd;
+        foreach (IntPtr hwnd in WindowsOfClass(SecondaryClass, shellPid)) yield return hwnd;
+    }
+
+    private static IEnumerable<IntPtr> WindowsOfClass(string className, uint shellPid)
+    {
+        if (shellPid == 0 || shellPid == OwnPid) yield break;
+        IntPtr hwnd = IntPtr.Zero;
+        while ((hwnd = FindWindowEx(IntPtr.Zero, hwnd, className, null)) != IntPtr.Zero)
+        {
+            if (GetWindowThreadProcessId(hwnd, out uint ownerPid) != 0 &&
+                IsNativeTaskbar(className, ownerPid, shellPid, OwnPid))
+                yield return hwnd;
         }
     }
+
+    private static bool OwnsNativeWindow(IntPtr hwnd, uint shellPid)
+    {
+        if (shellPid == 0 || GetWindowThreadProcessId(hwnd, out uint ownerPid) == 0 ||
+            ownerPid != shellPid || ownerPid == OwnPid) return false;
+        var name = new StringBuilder(64);
+        return GetClassName(hwnd, name, name.Capacity) != 0 &&
+            IsNativeTaskbar(name.ToString(), ownerPid, shellPid, OwnPid);
+    }
+
+    private static void SetVisibility(IntPtr hwnd, uint shellPid, bool show)
+    {
+        if (IsWindowVisible(hwnd) == show || !OwnsNativeWindow(hwnd, shellPid)) return;
+        // Synchronous hide/show is serialized with shutdown. Do not move, activate,
+        // resize or change the z-order of another application's window.
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            SwpNoSize | SwpNoMove | SwpNoZOrder | SwpNoActivate |
+            (show ? SwpShowWindow : SwpHideWindow)))
+            Warn($"SetWindowPos failed ({Marshal.GetLastWin32Error()}); will retry while enabled.");
+        else if (IsWindowVisible(hwnd) != show)
+            Warn("Explorer taskbar visibility did not match the requested state.");
+    }
+
+    private static uint ReadState(IntPtr hwnd)
+    {
+        var data = AppBarData.ForWindow(hwnd);
+        return (uint)SHAppBarMessage(AbmGetState, ref data).ToUInt64();
+    }
+
+    private static void WriteState(IntPtr hwnd, uint state)
+    {
+        var data = AppBarData.ForWindow(hwnd);
+        data.Param = new IntPtr((long)state);
+        SHAppBarMessage(AbmSetState, ref data);
+    }
+
+    private static void Warn(string message)
+    {
+        long now = Environment.TickCount64;
+        long next = Interlocked.Read(ref _nextWarning);
+        if (now >= next && Interlocked.CompareExchange(ref _nextWarning, now + 10000, next) == next)
+            Trace.TraceWarning("BBL TaskbarHider: " + message);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AppBarData
+    {
+        public uint Size;
+        public IntPtr Window;
+        public uint Callback;
+        public uint Edge;
+        public int Left, Top, Right, Bottom;
+        public IntPtr Param;
+        public static AppBarData ForWindow(IntPtr hwnd) =>
+            new() { Size = (uint)Marshal.SizeOf<AppBarData>(), Window = hwnd };
+    }
+
+    private delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd,
+        int objectId, int childId, uint eventThread, uint eventTime);
+
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int capacity);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module,
+        WinEventProc callback, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("shell32.dll")]
+    private static extern UIntPtr SHAppBarMessage(uint message, ref AppBarData data);
 }
