@@ -352,6 +352,7 @@ public partial class LauncherControl : UserControl
             var hideRunning = BarItemMenu.MakeItem(this, "Hide while running");
             hideRunning.IsCheckable = true;
             hideRunning.IsChecked = meta.HideWhileRunning;
+            if (meta.HideWhileRunning) hideRunning.Icon = new TextBlock { Text = "✓", TextAlignment = TextAlignment.Center };
             hideRunning.IsEnabled = hideRunning.IsChecked || target != null;
             hideRunning.ToolTip = target ?? "Choose a matching running app below";
             hideRunning.Click += (_, _) =>
@@ -363,22 +364,8 @@ public partial class LauncherControl : UserControl
                 }
             };
             menu.Items.Add(hideRunning);
-            var match = BarItemMenu.MakeItem(this, "Match running app…");
-            var auto = BarItemMenu.MakeItem(this, "Automatic (shortcut target)");
-            auto.IsCheckable = true;
-            auto.IsChecked = meta.RunningExecutable == null;
-            auto.Click += (_, _) => { if (!IconSidecar.SetRunningExecutable(path, null)) ShowPreferenceWriteError(); };
-            match.Items.Add(auto);
-            foreach (var executable in RunningShortcutWindows.GetPaths().OrderBy(Path.GetFileName))
-            {
-                var choice = BarItemMenu.MakeItem(this, Path.GetFileName(executable));
-                choice.ToolTip = executable;
-                choice.IsCheckable = true;
-                choice.IsChecked = string.Equals(meta.RunningExecutable, executable, StringComparison.OrdinalIgnoreCase);
-                choice.Click += (_, _) => { if (!IconSidecar.SetRunningExecutable(path, executable)) ShowPreferenceWriteError(); };
-                match.Items.Add(choice);
-            }
-            menu.Items.Add(match);
+            BarItemMenu.AddCommand(this, menu, "Match running app…",
+                () => Dispatcher.BeginInvoke(() => ShowRunningMatchMenu(path, placementTarget)));
         }
 
         menu.IsOpen = true;
@@ -387,6 +374,30 @@ public partial class LauncherControl : UserControl
     // "Add Item": pick an app / setting / document (or browse for any file) and drop a shortcut to it
     // into this launcher's folder. Deferred off the menu's click callstack — opening a modal dialog
     // while the context menu is still tearing down leaves the dialog behind the bar.
+    // SystemMenuItem's flat template has no submenu popup. Open a second flat
+    // themed menu after the first closes instead of creating an unreachable submenu.
+    private void ShowRunningMatchMenu(string path, UIElement placementTarget)
+    {
+        if (!IsLoaded) return;
+        var meta = IconSidecar.Read(path);
+        var menu = BarItemMenu.Create(this, placementTarget);
+        var auto = BarItemMenu.AddCommand(this, menu, "Automatic (shortcut target)",
+            () => { if (!IconSidecar.SetRunningExecutable(path, null)) ShowPreferenceWriteError(); });
+        if (meta.RunningExecutable == null) auto.Icon = new TextBlock { Text = "✓", TextAlignment = TextAlignment.Center };
+        var paths = RunningShortcutWindows.GetPaths();
+        if (paths.Count == 0)
+            menu.Items.Add(BarItemMenu.MakeItem(this, "No matching executable windows currently listed", false));
+        foreach (var executable in paths.OrderBy(Path.GetFileName))
+        {
+            var choice = BarItemMenu.AddCommand(this, menu, Path.GetFileName(executable),
+                () => { if (!IconSidecar.SetRunningExecutable(path, executable)) ShowPreferenceWriteError(); });
+            choice.ToolTip = executable;
+            if (string.Equals(meta.RunningExecutable, executable, StringComparison.OrdinalIgnoreCase))
+                choice.Icon = new TextBlock { Text = "✓", TextAlignment = TextAlignment.Center };
+        }
+        menu.IsOpen = true;
+    }
+
     private void ShowPreferenceWriteError() => MessageBox.Show(Window.GetWindow(this),
         "BBL could not save the shortcut preference in its source folder. Check that the folder is writable.",
         "App Shortcuts", MessageBoxButton.OK, MessageBoxImage.Warning);
