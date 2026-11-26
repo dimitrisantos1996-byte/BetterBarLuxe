@@ -60,6 +60,26 @@ public sealed class Start11MenuPolicyTests
         Assert.False(Start11MenuPolicy.Eligible("Shell_TrayWnd",explorer,0x94000001u,bounds,0x00080088u,true));
     }
 
+    [Theory]
+    [InlineData("secondary","primary","primary","secondary")]
+    [InlineData("disconnected","secondary","primary","secondary")]
+    [InlineData(null,"disconnected","primary","primary")]
+    [InlineData(null,"disconnected","disconnected",null)]
+    public void KeyboardAnchorPrefersActiveMonitorThenMenuThenCursor(string? active,string? menu,string? cursor,string? expected)
+    {
+        Assert.Equal(expected,Start11MenuPolicy.ChooseDevice(new[] { "primary","secondary" },active,menu,cursor));
+    }
+
+    [Theory]
+    [InlineData(true,false,true,true)]
+    [InlineData(false,false,true,false)]
+    [InlineData(true,true,true,false)]
+    [InlineData(true,false,false,false)]
+    public void ShowOnlyOpeningNeverMovesAfterForegroundLeaves(bool show,bool wasForeground,bool same,bool expected)
+    {
+        Assert.Equal(expected,Start11MenuPolicy.CanUseShowEvent(show,wasForeground,same));
+    }
+
     [Fact]
     public void AllowsDistinctiveStart11PopupForExplicitCalibration() =>
         Assert.True(Start11MenuPolicy.Eligible("ExampleStart11Menu",@"C:\Program Files\Stardock\Start11\Start11.exe",

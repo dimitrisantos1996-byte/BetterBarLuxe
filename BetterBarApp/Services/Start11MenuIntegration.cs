@@ -16,20 +16,31 @@ namespace BetterBarApp.Services;
 /// <summary>Opt-in, calibrated Start11 positioning. Never intercepts input or manipulates arbitrary shell windows.</summary>
 public static class Start11MenuIntegration
 {
-    private const uint EventForeground = 3, GaRoot = 2;
+    private const uint EventForeground = 3, EventShow = 0x8002, EventHide = 0x8003, GaRoot = 2;
     private const uint SwpNoSize = 1, SwpNoZOrder = 4, SwpNoActivate = 0x10, SwpAsync = 0x4000;
     private const uint RdwInvalidate = 1, RdwAllChildren = 0x80;
-    private static readonly WinEventProc Callback = ForegroundChanged;
+    private static readonly WinEventProc Callback = WindowEvent;
     private static readonly List<WeakReference<StartButtonControl>> Buttons = new();
     private static readonly Queue<string> Log = new();
-    private static IntPtr _hook;
+    private static IntPtr _hook, _visibilityHook;
     private static bool _enabled;
     private static DispatcherTimer? _captureTimer, _moveTimer, _verifyTimer;
     private static WindowInfo? _candidate;
     private static WeakReference<StartButtonControl>? _clicked;
     private static long _clickAt;
     private static string _status = "Not calibrated. Capture the actual Start11 menu first.";
-    private static IntPtr _lastForeground;
+    private static string? _lastAppDevice;
+    private static Opening? _opening;
+    private sealed class Opening(IntPtr hwnd, IntPtr initialForeground, bool showEvent, string? preferredDevice, StartButtonControl? clicked)
+    {
+        public IntPtr Hwnd { get; } = hwnd;
+        public IntPtr InitialForeground { get; } = initialForeground;
+        public bool ShowEvent { get; set; } = showEvent;
+        public bool WasForeground { get; set; } = initialForeground == hwnd;
+        public string? PreferredDevice { get; } = preferredDevice;
+        public StartButtonControl? Clicked { get; } = clicked;
+        public Anchor? Target { get; set; }
+    }
 
     public static string Status => _status;
     public static string? CandidateDescription => _candidate is { } c ? $"{c.Class} | {c.Executable}" : null;
@@ -59,13 +70,19 @@ public static class Start11MenuIntegration
         {
             Start11CompatibilityOverlay.Disable();
             if (_hook == IntPtr.Zero)
+            {
+                RememberAppMonitor(Root(GetForegroundWindow()));
                 _hook = SetWinEventHook(EventForeground, EventForeground, IntPtr.Zero, Callback, 0, 0, 0);
+            }
+            if (_visibilityHook == IntPtr.Zero)
+                _visibilityHook = SetWinEventHook(EventShow, EventHide, IntPtr.Zero, Callback, 0, 0, 0);
             if (_hook == IntPtr.Zero)
             {
                 _status = "Foreground hook unavailable; pixel fallback active.";
                 Start11CompatibilityOverlay.Enable();
             }
             else _status = $"Calibrated: {AppPrefs.Start11MenuClass}. Open Start11 to test.";
+            AddLog($"hooks: foreground={_hook != IntPtr.Zero}; show/hide={_visibilityHook != IntPtr.Zero}");
         }
         else
         {
@@ -80,8 +97,9 @@ public static class Start11MenuIntegration
         _captureTimer?.Stop(); _captureTimer = null;
         _moveTimer?.Stop(); _moveTimer = null;
         _verifyTimer?.Stop(); _verifyTimer = null;
-        _candidate = null; _clicked = null; _lastForeground = IntPtr.Zero;
+        _candidate = null; _clicked = null; _opening = null; _lastAppDevice = null;
         if (_hook != IntPtr.Zero) { UnhookWinEvent(_hook); _hook = IntPtr.Zero; }
+        if (_visibilityHook != IntPtr.Zero) { UnhookWinEvent(_visibilityHook); _visibilityHook = IntPtr.Zero; }
         Start11CompatibilityOverlay.Disable();
         _status = "Compatibility disabled.";
     }
@@ -135,69 +153,160 @@ public static class Start11MenuIntegration
         if (AppPrefs.Start11CompatibilityPatch) Enable();
     }
 
-    private static void ForegroundChanged(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
+    private static bool IsMenuClass(IntPtr hwnd) => hwnd != IntPtr.Zero &&
+        string.Equals(ClassOf(hwnd), AppPrefs.Start11MenuClass, StringComparison.Ordinal);
+
+    private static void RememberAppMonitor(IntPtr hwnd)
     {
-        if (!_enabled || !Calibrated) return;
-        hwnd = Root(hwnd);
-        if (hwnd == _lastForeground) return;
-        _lastForeground = hwnd;
+        if (hwnd == IntPtr.Zero || IsMenuClass(hwnd)) return;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        // Desktop and taskbar activation have no useful app anchor; use the pointer instead.
+        if (pid == (uint)Environment.ProcessId || ClassOf(hwnd) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            _lastAppDevice = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).DeviceName;
+        else if (pid != 0)
+            _lastAppDevice = System.Windows.Forms.Screen.FromHandle(hwnd).DeviceName;
+    }
+
+    private static void WindowEvent(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
+    {
+        // WinEvent out-of-context callbacks run on the installing dispatcher thread.
+        // Only top-level window show/hide notifications, never child accessibility events.
+        if (!_enabled || !Calibrated || obj != 0 || child != 0 || hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (evt == EventHide)
+            {
+                if (_opening?.Hwnd == hwnd)
+                {
+                    CancelOpening();
+                    AddLog("menu hide; opening reset");
+                }
+                return;
+            }
+            if (evt == EventShow && Root(hwnd) != hwnd) return;
+            hwnd = Root(hwnd);
+            if (evt == EventForeground && !IsMenuClass(hwnd))
+            {
+                if (_opening is { } old && (old.WasForeground || old.InitialForeground != hwnd))
+                    CancelOpening();
+                RememberAppMonitor(hwnd);
+                return;
+            }
+            if (!IsMenuClass(hwnd)) return;
+            var foreground = Root(GetForegroundWindow());
+            if (_opening is { } current && current.Hwnd == hwnd)
+            {
+                if (evt == EventShow) current.ShowEvent = true;
+                if (evt == EventForeground || foreground == hwnd) current.WasForeground = true;
+                return;
+            }
+            CancelOpening();
+            StartButtonControl? clicked = null;
+            if (Environment.TickCount64 - _clickAt <= 1500)
+                _clicked?.TryGetTarget(out clicked);
+            _clicked = null;
+            if (foreground != hwnd) RememberAppMonitor(foreground);
+            var preferred = _lastAppDevice ?? System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).DeviceName;
+            var opening = new Opening(hwnd, foreground, evt == EventShow, preferred, clicked);
+            if (evt == EventForeground) opening.WasForeground = true;
+            _opening = opening;
+            AddLog($"opening: event={(evt == EventShow ? "show" : "foreground")}; click={clicked != null}; preferred={preferred}");
+            // Earlier than the previous 120ms delay; one bounded settling pass covers
+            // late geometry, delayed activation and Start11 overwriting its initial placement.
+            ScheduleAttempt(opening, 35, false);
+        }
+        catch (Exception ex) { AddLog("event error: " + ex.GetType().Name); }
+    }
+
+    private static void CancelOpening()
+    {
         _moveTimer?.Stop(); _moveTimer = null;
-        // Check the class before looking up process metadata. Ignore every other app.
-        if (hwnd == IntPtr.Zero || !string.Equals(ClassOf(hwnd), AppPrefs.Start11MenuClass, StringComparison.Ordinal)) return;
-        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(120) };
+        _verifyTimer?.Stop(); _verifyTimer = null;
+        _opening = null;
+    }
+
+    private static void ScheduleAttempt(Opening opening, int delay, bool followUp)
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(delay) };
         _moveTimer = timer;
         timer.Tick += (_, _) =>
         {
             timer.Stop(); _moveTimer = null;
-            if (_enabled && Root(GetForegroundWindow()) == hwnd) TryMove(hwnd);
+            if (!_enabled || !ReferenceEquals(_opening, opening)) return;
+            TryMove(opening, followUp);
+            if (!followUp && ReferenceEquals(_opening, opening))
+                ScheduleAttempt(opening, 120, true);
         };
         timer.Start();
     }
 
-    private static void TryMove(IntPtr hwnd)
+    private static bool MayMove(Opening opening)
+    {
+        if (!_enabled || !ReferenceEquals(_opening, opening) || !IsWindowVisible(opening.Hwnd)) return false;
+        var foreground = Root(GetForegroundWindow());
+        if (foreground == opening.Hwnd) { opening.WasForeground = true; return true; }
+        // A show-only opening can be real even if Start11 did not receive a foreground
+        // event. Never act after focus has left the menu or switched to another app.
+        return Start11MenuPolicy.CanUseShowEvent(opening.ShowEvent, opening.WasForeground,
+            foreground == opening.InitialForeground);
+    }
+
+    private static bool Matches(WindowInfo i) =>
+        i.Visible && Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds, i.ExStyle, i.ShellOwner) &&
+        string.Equals(i.Class, AppPrefs.Start11MenuClass, StringComparison.Ordinal) &&
+        string.Equals(i.Executable, AppPrefs.Start11MenuExecutable, StringComparison.OrdinalIgnoreCase);
+
+    private static void TryMove(Opening opening, bool followUp)
     {
         try
         {
-            var info = Inspect(hwnd);
-            if (info is not { } i || !Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds, i.ExStyle, i.ShellOwner) ||
-                !string.Equals(i.Class, AppPrefs.Start11MenuClass, StringComparison.Ordinal) ||
-                !string.Equals(i.Executable, AppPrefs.Start11MenuExecutable, StringComparison.OrdinalIgnoreCase)) return;
-            Record("before", i);
+            var hwnd = opening.Hwnd;
+            if (!MayMove(opening)) { AddLog("attempt skipped: menu hidden or foreground changed"); return; }
+            if (Inspect(hwnd) is not { } i || !Matches(i))
+            { AddLog("attempt skipped: calibrated identity/style not ready"); return; }
+            Record(followUp ? "settle" : "before", i);
             var screen = System.Windows.Forms.Screen.FromRectangle(i.Bounds);
-            Anchor? anchor = null;
-            if (Environment.TickCount64 - _clickAt <= 1500 && _clicked?.TryGetTarget(out var clicked) == true)
-                anchor = GetAnchor(clicked);
-            _clicked = null;
-            if (anchor == null)
+            // Preserve the original clicked anchor for both attempts. For keyboard
+            // openings prefer the previous active app monitor, not stale menu geometry.
+            if (opening.Target == null)
             {
-                foreach (var reference in Buttons.ToArray())
-                    if (reference.TryGetTarget(out var button) && GetAnchor(button) is { } a &&
-                        string.Equals(a.Device, screen.DeviceName, StringComparison.OrdinalIgnoreCase))
-                    { anchor = a; break; }
+                var anchor = opening.Clicked is { } clicked ? GetAnchor(clicked) : null;
+                if (anchor == null)
+                {
+                    var anchors = Buttons.ToArray().Select(w => w.TryGetTarget(out var b) ? GetAnchor(b) : null)
+                        .OfType<Anchor>().ToArray();
+                    var device = Start11MenuPolicy.ChooseDevice(anchors.Select(a => a.Device),
+                        opening.PreferredDevice, screen.DeviceName,
+                        System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).DeviceName);
+                    anchor = anchors.FirstOrDefault(a => string.Equals(a.Device, device, StringComparison.OrdinalIgnoreCase));
+                }
+                opening.Target = anchor;
             }
-            if (anchor is not { } target) { _status = "Menu matched; no usable BBL Start button on its monitor."; return; }
-            var pos = Start11MenuPolicy.Position(i.Bounds.Size, target.Button, target.Bar, target.Work, target.Edge);
-            // Revalidate the exact foreground root and process identity immediately before moving.
-            var latest = Inspect(hwnd);
-            if (Root(GetForegroundWindow()) != hwnd || latest is not { } live || live.Pid != i.Pid ||
-                live.Class != i.Class || !string.Equals(live.Executable, i.Executable, StringComparison.OrdinalIgnoreCase) ||
-                !Start11MenuPolicy.Eligible(live.Class, live.Executable, live.Style, live.Bounds, live.ExStyle, live.ShellOwner)) return;
-            bool moved = (i.Bounds.Location == pos) ||
+            if (opening.Target is not { } target)
+            { _status = "Menu matched; no usable BBL Start button."; AddLog(_status); return; }
+            // Revalidate immediately before moving; don't use the stale rectangle if
+            // Start11 changed size during initialization.
+            if (!MayMove(opening) || Inspect(hwnd) is not { } live || live.Pid != i.Pid || !Matches(live)) return;
+            var pos = Start11MenuPolicy.Position(live.Bounds.Size, target.Button, target.Bar, target.Work, target.Edge);
+            bool needsMove = live.Bounds.Location != pos;
+            bool moved = !needsMove ||
                 SetWindowPos(hwnd, IntPtr.Zero, pos.X, pos.Y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsync);
             int error = moved ? 0 : Marshal.GetLastWin32Error();
-            bool redraw = RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren);
+            // For keyboard/show-only openings a second invalidate can help a late
+            // compositor update even when coordinates already match. Don't repaint a
+            // successful settled button click unnecessarily.
+            bool requestRedraw = !followUp || needsMove || opening.Clicked == null;
+            bool redraw = requestRedraw && RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren);
             _status = $"Menu matched on {target.Device}; move accepted={moved}, repaint requested={redraw}.";
-            AddLog($"target={pos.X},{pos.Y}; moveAccepted={moved}; error={error}; redrawRequested={redraw}");
-            // Observe the actual result after the async request, without retrying or forcing visibility.
+            AddLog($"target={pos.X},{pos.Y}; attempt={(followUp ? "settle" : "early")}; needsMove={needsMove}; moveAccepted={moved}; error={error}; redrawRequested={redraw}");
+            if (!followUp) return;
             _verifyTimer?.Stop();
-            var verify = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
+            var verify = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(200) };
             _verifyTimer = verify;
             verify.Tick += (_, _) =>
             {
                 verify.Stop(); _verifyTimer = null;
-                if (_enabled && Root(GetForegroundWindow()) == hwnd && Inspect(hwnd) is { } after &&
-                    after.Pid == i.Pid && after.Class == i.Class &&
-                    string.Equals(after.Executable, i.Executable, StringComparison.OrdinalIgnoreCase))
+                if (MayMove(opening) && Inspect(hwnd) is { } after && after.Pid == i.Pid && Matches(after))
                     Record("after", after);
             };
             verify.Start();
@@ -303,6 +412,18 @@ internal static class Start11MenuPolicy
         // Explorer-hosted windows additionally need a distinctive Start-related class.
         return stardock || (explorer && (cls.Contains("Start",StringComparison.OrdinalIgnoreCase) ||
             cls.Contains("Stardock",StringComparison.OrdinalIgnoreCase)));
+    }
+
+    internal static bool CanUseShowEvent(bool sawShow, bool wasForeground, bool sameForeground) =>
+        sawShow && !wasForeground && sameForeground;
+
+    internal static string? ChooseDevice(IEnumerable<string> available, string? active, string? menu, string? cursor)
+    {
+        var devices = available.ToArray();
+        foreach (var candidate in new[] { active, menu, cursor })
+            if (candidate != null && devices.Any(d => string.Equals(d, candidate, StringComparison.OrdinalIgnoreCase)))
+                return candidate;
+        return null;
     }
 
     internal static Point Position(Size menu, Rectangle button, Rectangle bar, Rectangle work, PanelPosition edge)
