@@ -24,6 +24,11 @@ public static class QuickSettingsPositioning
     private static WindowInfo? _candidate;
     private static readonly Queue<string> Log = new();
     private static string? _status;
+    // Per-session original host geometries, never overwritten by BBL's own resize.
+    private static readonly Dictionary<string, Size> NativeSizes = new(StringComparer.OrdinalIgnoreCase);
+    private static IntPtr _lastResizedHwnd;
+    private static uint _lastResizedPid;
+    private static Size _lastRequestedSize;
     private static bool Calibrated => !string.IsNullOrWhiteSpace(AppPrefs.QuickSettingsClass) &&
         !string.IsNullOrWhiteSpace(AppPrefs.QuickSettingsExecutable);
 
@@ -84,6 +89,10 @@ public static class QuickSettingsPositioning
         CancelPending();
         _capture?.Stop(); _capture = null;
         _candidate = null;
+        NativeSizes.Clear();
+        _lastResizedHwnd = IntPtr.Zero;
+        _lastResizedPid = 0;
+        _lastRequestedSize = Size.Empty;
     }
 
     internal static void CancelPending()
@@ -171,10 +180,18 @@ public static class QuickSettingsPositioning
                     matched = hwnd; matchedPid = info.Pid; first = Environment.TickCount64;
                     Record("before", info);
                     uint sourceDpi = GetDpiForWindow(hwnd);
-                    bool crossMonitor = !string.Equals(System.Windows.Forms.Screen.FromRectangle(info.Bounds).DeviceName,
-                        screen.DeviceName, StringComparison.OrdinalIgnoreCase);
-                    requestedSize = QuickSettingsPolicy.FitSize(info.Bounds.Size, work.Size, sourceDpi, targetDpi, crossMonitor);
-                    AddLog($"size plan: original={info.Bounds.Size}; sourceDpi={sourceDpi}; targetDpi={targetDpi}; crossMonitor={crossMonitor}; requested={requestedSize}");
+                    var sourceScreen = System.Windows.Forms.Screen.FromRectangle(info.Bounds);
+                    bool crossMonitor = !string.Equals(sourceScreen.DeviceName, screen.DeviceName, StringComparison.OrdinalIgnoreCase);
+                    bool carriedResize = _lastResizedHwnd == hwnd && _lastResizedPid == info.Pid &&
+                        _lastRequestedSize == info.Bounds.Size;
+                    // Keep the first unmodified native-sized host for each monitor.
+                    // A compacted secondary window must not become the primary baseline.
+                    if (!carriedResize && QuickSettingsPolicy.IsFullHeightHost(info.Bounds.Size, sourceScreen.WorkingArea.Size))
+                        NativeSizes.TryAdd(sourceScreen.DeviceName, info.Bounds.Size);
+                    NativeSizes.TryGetValue(screen.DeviceName, out var nativeSize);
+                    requestedSize = QuickSettingsPolicy.FitHostSize(info.Class, info.Bounds.Size, work.Size,
+                        sourceDpi, targetDpi, crossMonitor, nativeSize, screen.Primary);
+                    AddLog($"size plan: original={info.Bounds.Size}; sourceDpi={sourceDpi}; targetDpi={targetDpi}; crossMonitor={crossMonitor}; carriedResize={carriedResize}; nativeReference={nativeSize}; requested={requestedSize}");
                     Move(hwnd, info, button, bar, work, edge, requestedSize);
                 }
                 catch (Exception ex) { AddLog("positioning error: " + ex.GetType().Name); Stop(); }
@@ -200,6 +217,12 @@ public static class QuickSettingsPositioning
         bool accepted = (!needsMove && !needsResize) || SetWindowPos(hwnd, IntPtr.Zero, target.X, target.Y,
             size.Width, size.Height, (needsResize ? 0u : NoSize) | NoZOrder | NoActivate | Async);
         int error = accepted ? 0 : Marshal.GetLastWin32Error();
+        if (accepted && needsResize)
+        {
+            _lastResizedHwnd = hwnd;
+            _lastResizedPid = live.Pid;
+            _lastRequestedSize = size;
+        }
         _status = $"Matched {live.Class}; position/size request accepted={accepted}.";
         AddLog($"target={target.X},{target.Y}; size={size}; fromDevice={System.Windows.Forms.Screen.FromRectangle(live.Bounds).DeviceName}; needsMove={needsMove}; needsResize={needsResize}; accepted={accepted}; error={error}");
     }
@@ -297,6 +320,27 @@ internal static class QuickSettingsPolicy
         double ratio = crossMonitor && sourceDpi > 0 && targetDpi > 0 ? (double)targetDpi/sourceDpi : 1;
         return new Size(Math.Clamp((int)Math.Round(original.Width*ratio),1,Math.Max(1,available.Width)),
             Math.Clamp((int)Math.Round(original.Height*ratio),1,Math.Max(1,available.Height)));
+    }
+
+    internal static bool IsFullHeightHost(Size size, Size work) =>
+        work.Height > 0 && size.Height >= work.Height * 0.80 && size.Height <= work.Height &&
+        size.Width > 0 && size.Width <= work.Width;
+
+    internal static Size FitHostSize(string cls, Size original, Size work, uint sourceDpi,
+        uint targetDpi, bool crossMonitor, Size nativeReference, bool targetPrimary)
+    {
+        if (cls != "ControlCenterWindow")
+            return FitSize(original, work, sourceDpi, targetDpi, crossMonitor);
+        if (!nativeReference.IsEmpty && IsFullHeightHost(nativeReference, work))
+            return nativeReference;
+        var fitted = FitSize(original, work, sourceDpi, targetDpi, crossMonitor);
+        // The modern ControlCenterWindow on the owner's system is a tall
+        // transparent host, not just the visible tile card. A previous monitor's
+        // clipped height cannot be reused when returning to the larger primary.
+        // Do not change the working smaller-monitor sizing or legacy flyouts.
+        if (targetPrimary && fitted.Height < work.Height * 0.80)
+            return new Size(fitted.Width, Math.Max(1, work.Height));
+        return fitted;
     }
 
     internal static Point Position(Size menu, Rectangle button, Rectangle bar, Rectangle work, PanelPosition edge)

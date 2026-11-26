@@ -37,6 +37,29 @@ public sealed class QuickSettingsPolicyTests
     }
 
     [Fact]
+    public void ReturningToPrimaryRestoresKnownNativeHostSize()
+    {
+        Assert.Equal(new Size(768,2064),QuickSettingsPolicy.FitHostSize("ControlCenterWindow",
+            new Size(576,1024),new Size(3840,2160),144,192,true,new Size(768,2064),true));
+    }
+
+    [Fact]
+    public void ReturningToPrimaryWithoutReferenceExpandsCompactedHost()
+    {
+        Assert.Equal(new Size(768,2160),QuickSettingsPolicy.FitHostSize("ControlCenterWindow",
+            new Size(576,1024),new Size(3840,2160),144,192,true,Size.Empty,true));
+        Assert.Equal(new Size(576,1024),QuickSettingsPolicy.FitHostSize("ControlCenterWindow",
+            new Size(768,2064),new Size(1920,1024),192,144,true,Size.Empty,false));
+    }
+
+    [Fact]
+    public void LegacyFlyoutDoesNotGetFullHeightExpansion()
+    {
+        Assert.Equal(new Size(400,600),QuickSettingsPolicy.FitHostSize("Windows.UI.Core.CoreWindow",
+            new Size(400,600),new Size(3840,2160),192,192,false,Size.Empty,true));
+    }
+
+    [Fact]
     public void PrimarySizeUnchangedWhenAlreadyFits()
     {
         Assert.Equal(new Size(768,2064),QuickSettingsPolicy.FitSize(new Size(768,2064),new Size(3840,2160),192,192,false));

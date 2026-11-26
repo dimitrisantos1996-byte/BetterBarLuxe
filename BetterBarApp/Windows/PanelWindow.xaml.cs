@@ -1033,6 +1033,33 @@ public partial class PanelWindow : AppBarWindow
 
     /// <summary>Read a separator's currently arranged slot in local
     /// coordinates, to anchor it before editing rebuilds the controls.</summary>
+    // Read-only snapshot: no UpdateLayout, no model writes or panel recreation.
+    internal string DescribeLayout()
+    {
+        var sb = new System.Text.StringBuilder();
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var configured = ScreenService.ForNumber(_panel.MonitorNumber);
+        sb.AppendLine($"panel={_panel.Id}; definition={_def.Id}; name={_def.Name}; monitor={_panel.MonitorNumber}; configuredDevice={configured?.DeviceName}; edge={_panel.Position}; autoHide={_panel.AutoHide}");
+        sb.AppendLine($"savedThickness={_def.HeightPx}; registeredThickness={_registeredHeight}; desired={DesiredWidth:F2}x{DesiredHeight:F2}; actualDIP={ActualWidth:F2}x{ActualHeight:F2}; dpi={dpi.DpiScaleX*96:F0}x{dpi.DpiScaleY*96:F0}; itemsHostDIP={ItemsHost.ActualWidth:F2}x{ItemsHost.ActualHeight:F2}");
+        try
+        {
+            var origin = PointToScreen(new Point(0,0));
+            var end = PointToScreen(new Point(ActualWidth,ActualHeight));
+            sb.AppendLine($"physicalBounds=({origin.X:F0},{origin.Y:F0})-({end.X:F0},{end.Y:F0})");
+        }
+        catch { sb.AppendLine("physicalBounds unavailable"); }
+        foreach (var child in ItemsHost.Children.OfType<FrameworkElement>())
+        {
+            if (GetItem(child) is not { } item) continue;
+            var pos = VisualTreeHelper.GetOffset(child);
+            string detail = item is SeparatorItem sep
+                ? $"; locked={sep.LockPosition}; savedOffset={sep.LockedPositionPx:F2}; margin={sep.Margin}; grow={sep.GrowToFill}"
+                : "";
+            sb.AppendLine($"  {item.TypeKey}; positionDIP={pos.X:F2},{pos.Y:F2}; sizeDIP={child.ActualWidth:F2}x{child.ActualHeight:F2}{detail}");
+        }
+        return sb.ToString();
+    }
+
     public bool TryGetSeparatorPosition(SeparatorItem item, out double offset)
     {
         offset = 0;

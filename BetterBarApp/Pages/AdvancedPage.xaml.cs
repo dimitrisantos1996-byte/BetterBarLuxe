@@ -189,6 +189,23 @@ public partial class AdvancedPage : Page
         RefreshQuickSettingsStatus();
     }
 
+    private void LayoutDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder("BBL read-only layout diagnostics\r\n");
+            foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+                sb.AppendLine($"display={screen.DeviceName}; primary={screen.Primary}; bounds={screen.Bounds}; work={screen.WorkingArea}");
+            foreach (var panel in PanelManager.LivePanels())
+                sb.AppendLine(panel.DescribeLayout());
+            System.Windows.Clipboard.SetText(sb.ToString());
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Could not copy layout diagnostics: " + ex.Message, "BBL");
+        }
+    }
+
     private void Export_Click(object sender, RoutedEventArgs e)
     {
         new ExportConfigWindow { Owner = Window.GetWindow(this) }.ShowDialog();
