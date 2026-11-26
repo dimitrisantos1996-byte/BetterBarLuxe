@@ -68,7 +68,7 @@ namespace BetterBarApp
             // staged update surfaces non-intrusively on the Advanced settings page ("restart to apply").
             _ = UpdateService.CheckAndDownloadAsync();
 
-            // Keep the startup delay, but use a separate native 1px overlay service.
+            // Keep the startup delay for the calibrated Start11 integration or fallback overlay.
             // Monitor identification windows are now owned only by Settings.
             if (AppPrefs.Start11CompatibilityPatch)
             {
@@ -81,7 +81,7 @@ namespace BetterBarApp
                 {
                     timer.Stop();
                     if (AppPrefs.Start11CompatibilityPatch)
-                        Start11CompatibilityOverlay.Enable();
+                        Start11MenuIntegration.Enable();
                 };
                 timer.Start();
             }
@@ -133,7 +133,7 @@ namespace BetterBarApp
         protected override void OnExit(ExitEventArgs e)
         {
             try { WinKeyHook.Uninstall(); } catch { }
-            try { Start11CompatibilityOverlay.Disable(); } catch { }
+            try { Start11MenuIntegration.Disable(); } catch { }
             try { ScreenIdentifyOverlay.Shared.Hide(); } catch { }
             try { TrayHostService.Shutdown(); } catch { }
             // Restore the Explorer taskbar first — if Save() ever throws,

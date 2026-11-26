@@ -19,6 +19,7 @@ public partial class AdvancedPage : Page
         RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
         _renderModeReady = true;
         RefreshResources();
+        RefreshStart11Status();
         InitUpdateCard();
     }
 
@@ -121,9 +122,40 @@ public partial class AdvancedPage : Page
         AppPrefs.Save();
         // The patch is independent of Settings' visible monitor-identification labels.
         if (enabled)
-            Start11CompatibilityOverlay.Enable();
+            Start11MenuIntegration.Enable();
         else
-            Start11CompatibilityOverlay.Disable();
+            Start11MenuIntegration.Disable();
+        RefreshStart11Status();
+    }
+
+    private void RefreshStart11Status() => Start11Status.Text = Start11MenuIntegration.Status;
+
+    private void Start11Capture_Click(object sender, RoutedEventArgs e)
+    {
+        Start11MenuIntegration.Capture(() => RefreshStart11Status());
+        RefreshStart11Status();
+    }
+
+    private void Start11Approve_Click(object sender, RoutedEventArgs e)
+    {
+        var candidate = Start11MenuIntegration.CandidateDescription;
+        if (candidate != null && MessageBox.Show(Window.GetWindow(this)!,
+            "Only approve if the actual Start11 menu was open during capture.\n\n" + candidate,
+            "Confirm Start11 menu", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            Start11MenuIntegration.ApproveCapture();
+        RefreshStart11Status();
+    }
+
+    private void Start11Reset_Click(object sender, RoutedEventArgs e)
+    {
+        Start11MenuIntegration.ResetCalibration();
+        RefreshStart11Status();
+    }
+
+    private void Start11Diagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Windows.Clipboard.SetText(Start11MenuIntegration.Diagnostics); } catch { }
+        RefreshStart11Status();
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

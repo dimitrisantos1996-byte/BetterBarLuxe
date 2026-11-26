@@ -51,11 +51,25 @@
                     <TextBlock Text="Start11 compatibility patch (experimental)" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Uses a nearly invisible 1-pixel native overlay on each monitor to encourage desktop composition when Start11 opens invisibly. No keyboard interception or WPF compatibility surfaces. Close Settings to test; monitor labels can independently affect Start11. Experimental: disable if it affects graphics performance." />
+                               Text="After capturing and confirming your Start11 menu, BBL attempts to anchor it to the appropriate Start button and request a repaint. Until calibrated, the original 1-pixel fallback remains. No keyboard interception. Close Settings before testing." />
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="Start11CompatibilityToggle" Click="Start11Compatibility_Toggled"/>
         </ui:CardControl>
+        <Border Margin="0,0,0,8" Padding="12" BorderThickness="1" CornerRadius="6"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
+                <TextBlock Text="Start11 menu positioning (experimental)" FontWeight="SemiBold"/>
+                <TextBlock TextWrapping="Wrap" FontSize="12" Text="Enable the compatibility patch, click Capture, then immediately open Start11 with Win and leave it open for 5 seconds. Close the menu, return here, and confirm the captured identity. Reset restores the pixel fallback."/>
+                <TextBlock x:Name="Start11Status" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,8"/>
+                <WrapPanel>
+                    <ui:Button Content="Capture (5 seconds)" Click="Start11Capture_Click" Margin="0,0,6,6"/>
+                    <ui:Button Content="Confirm captured menu" Click="Start11Approve_Click" Margin="0,0,6,6"/>
+                    <ui:Button Content="Reset calibration" Click="Start11Reset_Click" Margin="0,0,6,6"/>
+                    <ui:Button Content="Copy diagnostics" Click="Start11Diagnostics_Click" Margin="0,0,6,6"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
 
         <ui:CardControl Margin="0,0,0,8">
             <ui:CardControl.Header>

@@ -33,13 +33,17 @@ public partial class StartButtonControl : UserControl
             IconTintService.SettingsChanged += RefreshIconTint;
         }
         Rebuild();
+        Start11MenuIntegration.Register(this);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        Start11MenuIntegration.Unregister(this);
         SizeChanged -= OnSizeChanged;
         IconTintService.SettingsChanged -= RefreshIconTint;
     }
+
+    internal bool IsNativeStart => _item.MenuMode != StartMenuMode.BetterBarMenu;
 
     private void RefreshIconTint()
     {
@@ -87,6 +91,7 @@ public partial class StartButtonControl : UserControl
     {
         if (_item.MenuMode != StartMenuMode.BetterBarMenu)
         {
+            Start11MenuIntegration.NoteClick(this);
             NativeStartMenu.Open(_item.MenuMode);
             return;
         }

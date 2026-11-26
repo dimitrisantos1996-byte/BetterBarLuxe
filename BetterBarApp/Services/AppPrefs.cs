@@ -34,6 +34,8 @@ public static class AppPrefs
     /// <summary>Experimental Start11 menu visibility workaround: keep a near-transparent
     /// native pixel per monitor. Existing preference/default retained for compatibility.</summary>
     public static bool Start11CompatibilityPatch { get; set; } = true;
+    public static string? Start11MenuClass { get; set; }
+    public static string? Start11MenuExecutable { get; set; }
 
     /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
     /// colours so a theme can be recoloured without losing the user's translucency.</summary>
@@ -83,6 +85,8 @@ public static class AppPrefs
         public bool HideNativeTaskbar { get; set; } = false;
         public bool CaptureWindowsKey { get; set; } = false;
         public bool Start11CompatibilityPatch { get; set; } = true;
+        public string? Start11MenuClass { get; set; }
+        public string? Start11MenuExecutable { get; set; }
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
@@ -115,6 +119,8 @@ public static class AppPrefs
                 HideNativeTaskbar = model.HideNativeTaskbar;
                 CaptureWindowsKey = model.CaptureWindowsKey;
                 Start11CompatibilityPatch = model.Start11CompatibilityPatch;
+                Start11MenuClass = model.Start11MenuClass;
+                Start11MenuExecutable = model.Start11MenuExecutable;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
@@ -159,6 +165,8 @@ public static class AppPrefs
                     HideNativeTaskbar = HideNativeTaskbar,
                     CaptureWindowsKey = CaptureWindowsKey,
                     Start11CompatibilityPatch = Start11CompatibilityPatch,
+                    Start11MenuClass = Start11MenuClass,
+                    Start11MenuExecutable = Start11MenuExecutable,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
