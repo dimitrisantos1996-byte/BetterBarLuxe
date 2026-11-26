@@ -173,6 +173,7 @@ public partial class TaskButtonsControl : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        RunningShortcutWindows.Remove(this);
         _monitorRecheck.Stop();
         _monitorRecheck.Tick -= OnMonitorRecheck;
         TaskPreview.DismissFor(this);
@@ -310,6 +311,7 @@ public partial class TaskButtonsControl : UserControl
     // ── Structural sync: add/remove/reorder buttons without recreating survivors ──
     private void Sync()
     {
+        if (!IsLoaded) return;
         var desired = ComputeOrderedWindows();
 
         // The watchdog may run while nothing moved; don't redraw the taskbar.
@@ -325,6 +327,8 @@ public partial class TaskButtonsControl : UserControl
             if (!_buttons.ContainsKey(w)) { AddButton(w); changed = true; }
 
         _order = desired;
+        if (changed && Window.GetWindow(this) is PanelWindow panel)
+            RunningShortcutWindows.Publish(this, panel.Panel.MonitorNumber, _order);
         // Button count → natural width changed. Invalidate the PANEL (not just ourselves): re-measuring
         // ourselves hits BarItemsPanel's cached finite constraint and reports the stale width, so the
         // bar never reflows until a settings change recreates us. See BarItemsPanel.InvalidateForChild.

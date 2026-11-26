@@ -86,6 +86,9 @@
                     <controls:NumericBox x:Name="TooltipDelayBox" Minimum="0" Maximum="5000" Step="100"
                                   MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>
+                <TextBlock Text="Hide individual shortcuts while running" FontWeight="SemiBold" Margin="0,16,0,4"/>
+                <TextBlock Text="Hide matching executable shortcuts when Running Apps on this monitor lists the app. Restore the option here even when an icon is hidden." TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <StackPanel x:Name="RunningShortcutOptions"/>
             </StackPanel>
         </ScrollViewer>
     </Grid>

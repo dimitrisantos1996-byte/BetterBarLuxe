@@ -14,7 +14,13 @@ public partial class LauncherControl : UserControl
 {
     private readonly LauncherItem _item;
     private readonly bool _verticalBar;
-    private readonly List<string> _orderedPaths = [];
+    private readonly List<string> _orderedPaths = []; // visible order only
+    private readonly List<string> _allOrderedPaths = []; // stable order, including dynamically hidden
+    private readonly Dictionary<string, string> _runningTargets = new(StringComparer.OrdinalIgnoreCase);
+    private bool _watchingRunning;
+    private bool _runningUpdateQueued;
+    private bool _preferenceUpdateQueued;
+    private double _layoutMargin;
     private readonly Dictionary<string, Button> _buttons = [];
 
     private string? _dragSource;
@@ -42,6 +48,7 @@ public partial class LauncherControl : UserControl
     {
         SizeChanged += OnSizeChanged;
         IconTintService.SettingsChanged += OnIconTintChanged;
+        IconSidecar.RunningPreferenceChanged += OnRunningPreferenceChanged;
         Rebuild();
     }
 
@@ -49,6 +56,8 @@ public partial class LauncherControl : UserControl
     {
         SizeChanged -= OnSizeChanged;
         IconTintService.SettingsChanged -= OnIconTintChanged;
+        IconSidecar.RunningPreferenceChanged -= OnRunningPreferenceChanged;
+        SetRunningSubscription(false);
     }
 
     private void OnIconTintChanged()
@@ -91,10 +100,13 @@ public partial class LauncherControl : UserControl
         _cellSize       = Math.Floor(availH / _rows);
         double iconSize = Math.Max(minIcon, _cellSize - spacing);
 
+        _layoutMargin = margin;
         OuterBorder.Padding = new Thickness(margin);
 
         // Resolve ordered file list: stored order first, then alphabetical remainder.
+        _allOrderedPaths.Clear();
         _orderedPaths.Clear();
+        _runningTargets.Clear();
         if (Directory.Exists(_item.SourceDirectory))
         {
             // Skip companion .bbr files and anything hidden via its sidecar.
@@ -103,11 +115,15 @@ public partial class LauncherControl : UserControl
                 .ToList();
             var inOrder   = _item.IconOrder.Where(allFiles.Contains).ToList();
             var remainder = allFiles.Except(inOrder).OrderBy(Path.GetFileName).ToList();
-            _orderedPaths.AddRange(inOrder);
-            _orderedPaths.AddRange(remainder);
+            _allOrderedPaths.AddRange(inOrder);
+            _allOrderedPaths.AddRange(remainder);
+            foreach (var path in _allOrderedPaths)
+                if (IconSidecar.Read(path).HideWhileRunning && ShortcutRunningPolicy.ResolveShortcut(path) is { } target)
+                    _runningTargets[path] = target;
         }
 
-        int numFiles = _orderedPaths.Count;
+        SetRunningSubscription(IsLoaded && _runningTargets.Count != 0);
+        int numFiles = _allOrderedPaths.Count;
 
         IconPanel.Children.Clear();
         _buttons.Clear();
@@ -131,21 +147,10 @@ public partial class LauncherControl : UserControl
             return;
         }
 
-        // Row-major: fill row 0 left→right, then row 1, etc.
-        _numCols = _verticalBar ? 1 : (int)Math.Ceiling((double)numFiles / _rows);
-
-        double innerW = _numCols * _cellSize;
-        double innerH = (_verticalBar ? numFiles : _rows) * _cellSize;
-
-        if (_verticalBar) { Height = 2 * margin + innerH; Width = double.NaN; }
-        else Width = 2 * margin + innerW;
-        IconPanel.Width  = innerW;
-        IconPanel.Height = innerH;
-
         var dpi        = VisualTreeHelper.GetDpi(this);
         int sizePixels = Math.Max(16, (int)Math.Round(iconSize * dpi.DpiScaleX));
 
-        foreach (var path in _orderedPaths)
+        foreach (var path in _allOrderedPaths)
         {
             var btn = BuildIconButton(path, _cellSize, iconSize);
             _buttons[path] = btn;
@@ -153,8 +158,67 @@ public partial class LauncherControl : UserControl
             LoadIcon(btn, path, sizePixels);
         }
 
+        ApplyRunningVisibility(force: true);
+    }
+
+    private void SetRunningSubscription(bool enabled)
+    {
+        if (_watchingRunning == enabled) return;
+        _watchingRunning = enabled;
+        if (enabled) RunningShortcutWindows.Changed += QueueRunningUpdate;
+        else RunningShortcutWindows.Changed -= QueueRunningUpdate;
+    }
+
+    private void OnRunningPreferenceChanged(string path)
+    {
+        if (!string.Equals(Path.GetDirectoryName(path), _item.SourceDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                           StringComparison.OrdinalIgnoreCase) && !_allOrderedPaths.Contains(path)) return;
+        if (_preferenceUpdateQueued) return;
+        _preferenceUpdateQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _preferenceUpdateQueued = false;
+            if (IsLoaded) Rebuild();
+        });
+    }
+
+    private void QueueRunningUpdate()
+    {
+        if (_runningUpdateQueued) return;
+        _runningUpdateQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _runningUpdateQueued = false;
+            if (IsLoaded && !_reordering) ApplyRunningVisibility();
+        });
+    }
+
+    private void ApplyRunningVisibility(bool force = false)
+    {
+        if (_allOrderedPaths.Count == 0) return; // keep the real empty-folder Add tile
+        var running = _runningTargets.Count != 0 && Window.GetWindow(this) is PanelWindow panel
+            ? RunningShortcutWindows.GetPaths(panel.Panel.MonitorNumber)
+            : null;
+        var visible = _allOrderedPaths.Where(path => running == null ||
+            !_runningTargets.TryGetValue(path, out var target) || !running.Contains(target)).ToList();
+        if (!force && _orderedPaths.SequenceEqual(visible)) return;
+        _orderedPaths.Clear();
+        _orderedPaths.AddRange(visible);
+        var shown = new HashSet<string>(visible, StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, button) in _buttons)
+            button.Visibility = shown.Contains(path) ? Visibility.Visible : Visibility.Collapsed;
+
+        int count = visible.Count;
+        _numCols = _verticalBar ? 1 : Math.Max(1, (int)Math.Ceiling((double)count / _rows));
+        double innerW = count == 0 ? 0 : _numCols * _cellSize;
+        double innerH = (_verticalBar ? count : _rows) * _cellSize;
+        // If all shortcuts are temporarily hidden, reclaim the entire launcher footprint.
+        // Settings still exposes every shortcut's preference.
+        if (_verticalBar) { Height = count == 0 ? 0 : 2 * _layoutMargin + innerH; Width = double.NaN; }
+        else Width = count == 0 ? 0 : 2 * _layoutMargin + innerW;
+        IconPanel.Width = innerW;
+        IconPanel.Height = innerH;
         LayoutButtons();
-        // Our Width changed in place; make the owning panel re-discover it (see BarItemsPanel.InvalidateForChild).
         BarItemsPanel.InvalidateForChild(this);
     }
 
@@ -280,6 +344,12 @@ public partial class LauncherControl : UserControl
 
             menu.Items.Add(BarItemMenu.MakeSeparator(this));
             BarItemMenu.AddCommand(this, menu, "Hide", () => { IconSidecar.SetHide(path, true); Rebuild(); });
+            var hideRunning = BarItemMenu.MakeItem(this, "Hide while running");
+            hideRunning.IsCheckable = true;
+            hideRunning.IsChecked = IconSidecar.Read(path).HideWhileRunning;
+            hideRunning.IsEnabled = hideRunning.IsChecked || ShortcutRunningPolicy.ResolveShortcut(path) != null;
+            hideRunning.Click += (_, _) => IconSidecar.SetHideWhileRunning(path, hideRunning.IsChecked);
+            menu.Items.Add(hideRunning);
         }
 
         menu.IsOpen = true;
@@ -418,6 +488,7 @@ public partial class LauncherControl : UserControl
         }
         _reordering = false;
         _dragSource = null;
+        if (_runningTargets.Count != 0) QueueRunningUpdate();
         base.OnPreviewMouseLeftButtonUp(e);
     }
 
@@ -430,8 +501,11 @@ public partial class LauncherControl : UserControl
 
     private void PersistOrder()
     {
+        var merged = ShortcutRunningPolicy.MergeVisibleOrder(_allOrderedPaths, _orderedPaths);
+        _allOrderedPaths.Clear();
+        _allOrderedPaths.AddRange(merged);
         _item.IconOrder.Clear();
-        foreach (var p in _orderedPaths) _item.IconOrder.Add(p);
+        foreach (var p in _allOrderedPaths) _item.IconOrder.Add(p);
         // Persist to disk immediately so the custom order survives a restart.
         SettingsService.Save();
     }

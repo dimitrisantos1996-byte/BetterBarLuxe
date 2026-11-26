@@ -48,14 +48,24 @@ public static class ShellLink
     /// The file a .lnk points at, or null when it has no file target (a PIDL-only shortcut to a Store
     /// app) or cannot be read.
     /// </summary>
-    public static string? ReadTargetPath(string linkPath)
+    public static string? ReadTargetPath(string linkPath) => ReadTargetPath(linkPath, false);
+
+    // Argument-bearing links may identify a document, browser PWA or launcher instead
+    // of the executable's ordinary app. Fail open for automatic shortcut hiding.
+    public static string? ReadTargetPath(string linkPath, bool rejectArguments)
     {
         object? com = null;
         try
         {
             com = new ShellLinkCoClass();
             ((IPersistFile)com).Load(linkPath, 0);
-            var sb = new StringBuilder(260);
+            if (rejectArguments)
+            {
+                var args = new StringBuilder(32768);
+                ((IShellLinkW)com).GetArguments(args, args.Capacity);
+                if (!string.IsNullOrWhiteSpace(args.ToString())) return null;
+            }
+            var sb = new StringBuilder(32768);
             // SLGP_RAWPATH (0x4): don't expand environment strings or resolve to the current install,
             // so the comparison is against exactly what was stored.
             ((IShellLinkW)com).GetPath(sb, sb.Capacity, IntPtr.Zero, 0x4);

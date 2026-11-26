@@ -13,6 +13,7 @@ namespace BetterBarApp.Services;
 /// Format: simple, human-editable "key=value" lines. Recognised keys:
 ///   name=Friendly Name      (display-name override; omit/blank to use the filename)
 ///   hide=true               (exclude the file from icon lists)
+///   hidewhilerunning=true   (temporarily hide matching launcher shortcuts)
 /// Blank lines and lines starting with '#' are ignored; unknown keys are preserved.
 /// NOTE: ordering is NOT stored here — it stays per-item (IconOrder).
 /// </summary>
@@ -20,6 +21,8 @@ public sealed class IconSidecar
 {
     public string? Name { get; set; }
     public bool    Hide { get; set; }
+    public bool HideWhileRunning { get; set; }
+    public static event Action<string>? RunningPreferenceChanged;
 
     // Unknown keys, preserved across rewrites so hand edits aren't lost.
     private readonly List<KeyValuePair<string, string>> _other = [];
@@ -54,6 +57,8 @@ public sealed class IconSidecar
                     case "hide": result.Hide = val.Equals("true", StringComparison.OrdinalIgnoreCase)
                                               || val == "1"
                                               || val.Equals("yes", StringComparison.OrdinalIgnoreCase); break;
+                    case "hidewhilerunning": result.HideWhileRunning = val.Equals("true", StringComparison.OrdinalIgnoreCase)
+                                              || val == "1" || val.Equals("yes", StringComparison.OrdinalIgnoreCase); break;
                     default:     result._other.Add(new(key, val)); break;
                 }
             }
@@ -69,7 +74,7 @@ public sealed class IconSidecar
         {
             bool hasName = !string.IsNullOrEmpty(Name);
             // Nothing to record → don't litter the directory with an empty file.
-            if (!hasName && !Hide && _other.Count == 0)
+            if (!hasName && !Hide && !HideWhileRunning && _other.Count == 0)
             {
                 if (File.Exists(sidecar)) File.Delete(sidecar);
                 return;
@@ -78,6 +83,7 @@ public sealed class IconSidecar
             var sb = new StringBuilder();
             if (hasName) sb.AppendLine($"name={Name}");
             if (Hide)    sb.AppendLine("hide=true");
+            if (HideWhileRunning) sb.AppendLine("hidewhilerunning=true");
             foreach (var kv in _other) sb.AppendLine($"{kv.Key}={kv.Value}");
             File.WriteAllText(sidecar, sb.ToString());
         }
@@ -93,6 +99,15 @@ public sealed class IconSidecar
         var s = Read(filePath);
         s.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         s.Save(filePath);
+    }
+
+    public static void SetHideWhileRunning(string filePath, bool enabled)
+    {
+        var s = Read(filePath);
+        if (s.HideWhileRunning == enabled) return;
+        s.HideWhileRunning = enabled;
+        s.Save(filePath);
+        RunningPreferenceChanged?.Invoke(filePath);
     }
 
     public static void SetHide(string filePath, bool hide)

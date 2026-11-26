@@ -39,7 +39,12 @@ public static class TaskIconService
     public static bool HasInsufficientPixels(int width, int height, int targetPixels) =>
         width < Math.Max(1, targetPixels) || height < Math.Max(1, targetPixels);
 
-    public static string? TryResolveExecutablePath(IntPtr hwnd)
+    public static string? TryResolveExecutablePath(IntPtr hwnd) => ResolveExecutablePath(hwnd, false);
+
+    // Matching is distinct from icon selection: ordinary browser EXEs are valid identities.
+    internal static string? TryResolveExecutablePathForMatching(IntPtr hwnd) => ResolveExecutablePath(hwnd, true);
+
+    private static string? ResolveExecutablePath(IntPtr hwnd, bool forMatching)
     {
         if (hwnd == IntPtr.Zero) return null;
         IntPtr handle = IntPtr.Zero;
@@ -54,6 +59,7 @@ public static class TaskIconService
             if (!QueryFullProcessImageName(handle, 0, name, ref length) ||
                 length <= 0) return null;
             var path = name.ToString();
+            if (forMatching) return ShortcutRunningPolicy.NormalizeExecutable(path);
             if (!File.Exists(path) || IsGenericHost(path)) return null;
             return path;
         }

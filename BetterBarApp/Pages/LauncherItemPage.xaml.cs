@@ -35,6 +35,7 @@ public partial class LauncherItemPage : Page
             TooltipDelayBox.Value = _item.TooltipDelayMs;
         }
         _loaded = true;
+        PopulateRunningOptions();
     }
 
     private void Browse_Click(object sender, RoutedEventArgs e)
@@ -86,9 +87,34 @@ public partial class LauncherItemPage : Page
         }
         _item.SourceDirectory = path;
         _item.IconOrder.Clear(); // Old ordering belongs to the previous folder.
+        PopulateRunningOptions();
         DirectoryBox.Text = path;
         SettingsService.Save();
         if (_def != null) PanelManager.RefreshDefinition(_def);
+    }
+
+    private void PopulateRunningOptions()
+    {
+        RunningShortcutOptions.Children.Clear();
+        if (_item == null || !Directory.Exists(_item.SourceDirectory)) return;
+        string[] paths;
+        try { paths = Directory.GetFiles(_item.SourceDirectory); }
+        catch { return; }
+        foreach (var path in paths.Where(p => !IconSidecar.IsSidecar(p)).OrderBy(Path.GetFileName))
+        {
+            var meta = IconSidecar.Read(path);
+            if (meta.Hide && !meta.HideWhileRunning) continue;
+            var check = new CheckBox
+            {
+                Content = Path.GetFileNameWithoutExtension(path),
+                IsChecked = meta.HideWhileRunning,
+                IsEnabled = meta.HideWhileRunning || ShortcutRunningPolicy.ResolveShortcut(path) != null,
+                Margin = new Thickness(0, 2, 0, 2),
+            };
+            if (!check.IsEnabled) check.ToolTip = "No unambiguous executable target";
+            check.Click += (_, _) => IconSidecar.SetHideWhileRunning(path, check.IsChecked == true);
+            RunningShortcutOptions.Children.Add(check);
+        }
     }
 
     private void Changed(object sender, RoutedEventArgs e)
