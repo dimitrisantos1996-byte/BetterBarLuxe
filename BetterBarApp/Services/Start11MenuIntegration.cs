@@ -39,10 +39,6 @@ public static class Start11MenuIntegration
     private static DispatcherTimer? _shortcutTrace;
     private static long _traceUntil;
     private static IntPtr _lastTraceForeground;
-    private static bool _runTracking;
-    private static IntPtr _runDialog;
-    private static uint _runPid;
-    private static long _runDeadline;
     private sealed class Opening(IntPtr hwnd, IntPtr initialForeground, bool showEvent, string? preferredDevice, StartButtonControl? clicked)
     {
         public IntPtr Hwnd { get; } = hwnd;
@@ -71,7 +67,6 @@ public static class Start11MenuIntegration
     internal static void NoteClick(StartButtonControl button)
     {
         if (!_enabled || !Calibrated) return;
-        CancelRunRecovery();
         _clicked = new(button);
         if (GetAnchor(button) is { } anchor) LastClickedAnchors[anchor.Device] = anchor;
         _clickAt = Environment.TickCount64;
@@ -118,7 +113,6 @@ public static class Start11MenuIntegration
         _deferredWinShow = null;
         _shortcutTrace?.Stop(); _shortcutTrace = null;
         _traceUntil = 0; _lastTraceForeground = IntPtr.Zero;
-        CancelRunRecovery();
         _captureTimer?.Stop(); _captureTimer = null;
         _moveTimer?.Stop(); _moveTimer = null;
         _verifyTimer?.Stop(); _verifyTimer = null;
@@ -200,32 +194,18 @@ public static class Start11MenuIntegration
     private static void OnKeyboardIntent(Start11KeyIntent intent)
     {
         if (!_enabled || !Calibrated) return;
-        if (intent is Start11KeyIntent.Shortcut or Start11KeyIntent.RunChord or Start11KeyIntent.RunReleased)
+        if (intent == Start11KeyIntent.Shortcut)
         {
-            if (intent == Start11KeyIntent.RunChord)
-            {
-                CancelRunRecovery();
-                _runTracking = true;
-                _runDeadline = long.MaxValue; // until the physical Win key is released
-                ObserveRunFocus(Root(GetForegroundWindow()));
-            }
-            else if (intent == Start11KeyIntent.RunReleased && _runTracking)
-            {
-                _runDeadline = Environment.TickCount64 + 650;
-                ObserveRunFocus(Root(GetForegroundWindow()));
-            }
-            else CancelRunRecovery();
             _shortcutUntil = Environment.TickCount64 + 1200;
             _deferredWinShow = null;
             _keyboardIntentUntil = 0;
             _clicked = null;
             _keyboardProbe?.Stop(); _keyboardProbe = null;
             CancelOpening();
-            AddLog($"{intent}: cancelled Start11 correction");
+            AddLog("Win shortcut: cancelled Start11 correction");
             BeginShortcutTrace();
             return;
         }
-        CancelRunRecovery();
         if (Start11KeyboardObserver.CorrectionBlocked) return;
         _shortcutUntil = 0;
         _keyboardIntentUntil = Environment.TickCount64 + 650;
@@ -270,14 +250,10 @@ public static class Start11MenuIntegration
         if (!_enabled || !Calibrated || obj != 0 || child != 0 || hwnd == IntPtr.Zero) return;
         try
         {
-            if (evt == EventForeground)
-            {
-                if (Environment.TickCount64 < _traceUntil) TraceShortcutFocus("foreground event", Root(hwnd));
-                ObserveRunFocus(Root(hwnd));
-            }
+            if (evt == EventForeground && Environment.TickCount64 < _traceUntil)
+                TraceShortcutFocus("foreground event", Root(hwnd));
             if (evt == EventHide)
             {
-                if (_runDialog == hwnd) CancelRunRecovery();
                 if (_deferredWinShow?.Menu == hwnd) _deferredWinShow = null;
                 if (_opening?.Hwnd == hwnd)
                 {
@@ -355,9 +331,7 @@ public static class Start11MenuIntegration
                 timer.Stop(); _shortcutTrace = null;
                 return;
             }
-            var foreground = Root(GetForegroundWindow());
-            TraceShortcutFocus("sample", foreground);
-            ObserveRunFocus(foreground);
+            TraceShortcutFocus("sample", Root(GetForegroundWindow()));
         };
         timer.Start();
     }
@@ -368,55 +342,6 @@ public static class Start11MenuIntegration
         _lastTraceForeground = foreground;
         GetWindowThreadProcessId(foreground, out uint pid);
         AddLog($"shortcut focus ({reason}): hwnd={foreground.ToInt64():X}; class={ClassOf(foreground)}; pid={pid}; own={pid == (uint)Environment.ProcessId}; calibratedMenu={IsMenuClass(foreground)}");
-    }
-
-    private static void CancelRunRecovery()
-    {
-        _runTracking = false; _runDialog = IntPtr.Zero; _runPid = 0; _runDeadline = 0;
-    }
-
-    // The real Run dialog is a shell-owned #32770 with its distinctive command
-    // entry control (12298). Read the class/ID only, never the command contents.
-    private static bool IsRunDialog(IntPtr hwnd, out uint pid)
-    {
-        GetWindowThreadProcessId(hwnd, out pid);
-        GetWindowThreadProcessId(GetShellWindow(), out uint shellPid);
-        if (pid == 0 || pid != shellPid || !IsWindowVisible(hwnd) || ClassOf(hwnd) != "#32770") return false;
-        var combo = GetDlgItem(hwnd, 12298);
-        return combo != IntPtr.Zero && ClassOf(combo) is "ComboBox" or "ComboBoxEx32" or "Edit";
-    }
-
-    private static void ObserveRunFocus(IntPtr hwnd)
-    {
-        if (!_runTracking) return;
-        if (Environment.TickCount64 >= _runDeadline) { CancelRunRecovery(); return; }
-        if (_runDialog == IntPtr.Zero)
-        {
-            if (IsRunDialog(hwnd, out uint pid))
-            {
-                _runDialog = hwnd; _runPid = pid;
-                AddLog("Win+R: verified Run dialog captured");
-            }
-            return;
-        }
-        if (hwnd == _runDialog) return;
-        GetWindowThreadProcessId(hwnd, out uint foregroundPid);
-        var cls = ClassOf(hwnd);
-        // The trace shows the taskbar is an intermediate foreground window.
-        // Do not restore from it: wait for the calibrated menu itself.
-        if (foregroundPid == _runPid && cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return;
-        if (!IsMenuClass(hwnd) || Inspect(hwnd) is not { } menu || !Matches(menu))
-        { CancelRunRecovery(); return; }
-        if (Start11KeyboardObserver.WinHeld) return;
-        if (!Start11KeyboardObserver.RunReleaseReady)
-        { CancelRunRecovery(); return; }
-        var target = _runDialog;
-        uint expectedPid = _runPid;
-        CancelRunRecovery(); // one attempt only, never fight a later user action
-        if (Root(GetForegroundWindow()) != hwnd || !IsRunDialog(target, out uint targetPid) ||
-            targetPid != expectedPid || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0) return;
-        bool accepted = SetForegroundWindow(target);
-        AddLog($"Win+R: restore captured Run foreground accepted={accepted}; nowRun={Root(GetForegroundWindow()) == target}");
     }
 
     private static void CancelOpening()
@@ -623,9 +548,6 @@ public static class Start11MenuIntegration
     [DllImport("user32.dll",SetLastError=true)] private static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint pid,uint thread,uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr hwnd,int id);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
