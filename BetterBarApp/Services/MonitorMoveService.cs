@@ -619,7 +619,7 @@ internal static class MonitorMovePolicy
     {
         var row = Rectangle.Intersect(caption,visible);
         if (row.Width < 12 || row.Height < 12) return Rectangle.Empty;
-        int size = Math.Min(preferredSize,row.Height);
+        int size = Math.Max(1,Math.Min(preferredSize,row.Height)-2); // two physical pixels smaller on each axis
         int gap = Math.Max(2,size/8);
         var bounds = new Rectangle(caption.Left-size-gap,row.Top+(row.Height-size)/2,size,size);
         return visible.Contains(bounds) && !caption.IntersectsWith(bounds) ? bounds : Rectangle.Empty;

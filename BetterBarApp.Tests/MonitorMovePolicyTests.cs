@@ -9,14 +9,14 @@ public sealed class MonitorMovePolicyTests
     [Fact]
     public void MaximisedCaptionPartlyAboveVisibleScreenStillGetsButton()
     {
-        Assert.Equal(new Rectangle(3584,0,36,36),MonitorMovePolicy.ButtonBounds(
+        Assert.Equal(new Rectangle(3586,1,34,34),MonitorMovePolicy.ButtonBounds(
             new Rectangle(3624,-8,216,44),new Rectangle(80,0,3760,2160),44));
     }
 
     [Fact]
     public void SecondaryCaptionUsesDesktopCoordinatesAndVisibleHeight()
     {
-        Assert.Equal(new Rectangle(5080,2160,20,20),MonitorMovePolicy.ButtonBounds(
+        Assert.Equal(new Rectangle(5082,2161,18,18),MonitorMovePolicy.ButtonBounds(
             new Rectangle(5102,2154,147,26),new Rectangle(3329,2160,1920,1024),22));
     }
 
