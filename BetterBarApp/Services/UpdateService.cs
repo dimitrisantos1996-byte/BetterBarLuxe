@@ -1,91 +1,89 @@
+using System.Net;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Velopack;
 using Velopack.Sources;
 
 namespace BetterBarApp.Services;
 
-/// <summary>
-/// Wraps Velopack's <see cref="UpdateManager"/> against this app's GitHub Releases feed so the
-/// installed app can update itself. Velopack only does real work when the app was actually installed
-/// (the <c>Setup.exe</c> path); during development (<c>dotnet run</c>) <see cref="UpdateManager.IsInstalled"/>
-/// is false and every method here no-ops, so it is always safe to call.
-///
-/// Release flow that feeds this: <c>./pack.ps1 -Version x.y.z</c> builds the packages, then
-/// <c>vpk upload github</c> publishes them as a GitHub Release. This manager reads that same repo's
-/// releases and offers the newest one. See RELEASING.md.
-/// </summary>
+public sealed record UpdateCheckResult(string? Version,string Message);
+
+/// <summary>Single public GitHub Releases feed; no credentials in the app.
+/// Portable development builds never participate in installed updates.</summary>
 public static class UpdateService
 {
-    // The public GitHub repository whose Releases hold BetterBar's update packages.
     private const string RepoUrl = "https://github.com/dimitrisantos1996-byte/BetterBarLuxe";
+    private const string LatestUrl = "https://api.github.com/repos/dimitrisantos1996-byte/BetterBarLuxe/releases/latest";
+    private static readonly Lazy<UpdateManager?> Locator = new(() =>
+    {
+        try { return new UpdateManager(new GithubSource(RepoUrl,null,prerelease:false)); }
+        catch { return null; }
+    });
+    private static UpdateManager? Manager => Locator.Value;
+    private static readonly SemaphoreSlim Gate = new(1,1);
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static volatile UpdateInfo? _pending;
 
-    private static UpdateManager? _manager;
-    private static UpdateInfo? _pending;   // set once an update has been downloaded and is ready to apply
-
-    /// <summary>True when running as an installed Velopack app (so updating is possible).</summary>
     public static bool IsInstalled => Manager?.IsInstalled == true;
-
-    /// <summary>The currently running version, or null when not running as an installed app.</summary>
     public static string? CurrentVersion => Manager?.CurrentVersion?.ToString();
 
-    /// <summary>True once <see cref="CheckAndDownloadAsync"/> has staged an update awaiting a restart.</summary>
-    public static bool UpdateReady => _pending != null;
-
-    /// <summary>The version that will be applied on the next restart, if an update is staged.</summary>
-    public static string? ReadyVersion => _pending?.TargetFullRelease?.Version?.ToString();
-
-    private static UpdateManager? Manager
+    private static VelopackAsset? PendingAsset
     {
         get
         {
-            if (_manager != null) return _manager;
-            try
-            {
-                _manager = new UpdateManager(new GithubSource(RepoUrl, null, prerelease: false));
-            }
-            catch
-            {
-                // Constructing the locator can throw in odd environments; treat as "not updatable".
-                _manager = null;
-            }
-            return _manager;
+            try { return _pending?.TargetFullRelease ?? (IsInstalled ? Manager?.UpdatePendingRestart : null); }
+            catch { return null; }
         }
     }
 
-    /// <summary>
-    /// Checks GitHub for a newer release and, if found, downloads it and stages it for the next
-    /// restart (sets <see cref="UpdateReady"/>). Does <b>not</b> restart the app. Returns the new
-    /// version string if one was downloaded, otherwise null. Never throws.
-    /// </summary>
-    public static async Task<string?> CheckAndDownloadAsync()
+    public static bool UpdateReady => PendingAsset != null;
+    public static string? ReadyVersion => PendingAsset?.Version?.ToString();
+
+    public static async Task<UpdateCheckResult> CheckAndDownloadAsync()
     {
         var mgr = Manager;
-        if (mgr is not { IsInstalled: true }) return null;
-
+        if (mgr is not { IsInstalled: true })
+            return new(null,"Updates require an installed copy of BBL.");
+        await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (PendingAsset is { } ready)
+                return new(ready.Version.ToString(),"Update ready.");
+            // Distinguish no publicly accessible release (private or not yet
+            // published) from a successful check reporting no newer version.
+            using var request = new HttpRequestMessage(HttpMethod.Get,LatestUrl);
+            request.Headers.UserAgent.ParseAdd("BetterBarLuxe/1.0");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var response = await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return new(null,"No publicly accessible release yet. If the repository is private, download its installer from GitHub while signed in.");
+            if (!response.IsSuccessStatusCode)
+                return new(null,$"Update check unavailable (GitHub HTTP {(int)response.StatusCode}). Try again later.");
             var info = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
-            if (info == null) return null;
-
+            if (info == null) return new(null,"You're on the latest version.");
             await mgr.DownloadUpdatesAsync(info).ConfigureAwait(false);
             _pending = info;
-            return info.TargetFullRelease?.Version?.ToString();
+            return new(info.TargetFullRelease?.Version?.ToString(),"Update ready.");
         }
-        catch
+        catch (Exception ex)
         {
-            // Offline, rate-limited, no releases yet, etc. — silently leave the app as-is.
-            return null;
+            return new(null,$"Could not check or download updates ({ex.GetType().Name}). Try again later.");
         }
+        finally { Gate.Release(); }
     }
 
-    /// <summary>
-    /// Applies a previously-downloaded update and restarts the app. No-op unless
-    /// <see cref="UpdateReady"/> is true. Does not return on success (the process is replaced).
-    /// </summary>
-    public static void ApplyAndRestart()
+    /// <summary>Let the updater wait for a normal WPF shutdown, so AppBars,
+    /// Explorer taskbar and preferences are restored/saved before replacement.</summary>
+    public static bool ApplyAndRestart()
     {
-        var mgr = Manager;
-        if (mgr == null || _pending?.TargetFullRelease == null) return;
-        mgr.ApplyUpdatesAndRestart(_pending.TargetFullRelease);
+        var mgr=Manager;
+        var asset=PendingAsset;
+        if (mgr==null || asset==null) return false;
+        try { mgr.WaitExitThenApplyUpdates(asset,silent:false,restart:true); }
+        catch { return false; }
+        PanelManager.ShutdownAll();
+        System.Windows.Application.Current.Shutdown();
+        return true;
     }
 }

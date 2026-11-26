@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   build-and-test:
+    # Never intentionally send a public-repository job to the owner's PC.
+    # Remove the runner registration before changing visibility (see RELEASING.md).
+    if: github.event.repository.private == true && github.ref == 'refs/heads/develop'
     runs-on: [self-hosted, Windows, bblbuild]
     steps:
       - name: Checkout
@@ -44,11 +47,11 @@ jobs:
             throw "Published executable not found in $stage"
           }
 
-      - name: Move BBL builds and test reports into Dimit Downloads
+      - name: Move BBL builds and test reports into owner Downloads
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $downloads = 'C:\Users\Dimit\Downloads'
+          $downloads = Join-Path $env:USERPROFILE 'Downloads'
           if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
             throw "Expected Downloads directory does not exist: $downloads"
           }

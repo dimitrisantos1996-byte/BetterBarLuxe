@@ -1,0 +1,113 @@
+name: BBL installer and releases
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only main publishes. Develop runs a packaging smoke build when release
+# infrastructure changes; existing local development workflow stays separate.
+concurrency:
+  group: bbl-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/develop' && (github.event_name == 'workflow_dispatch' || github.event.repository.private == false || contains(github.event.head_commit.message, 'release pipeline')))
+    runs-on: windows-2022
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Assign monotonic version
+        id: version
+        shell: pwsh
+        run: |
+          $version = "0.9.$env:GITHUB_RUN_NUMBER"
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Restore, build and test
+        shell: pwsh
+        run: |
+          dotnet restore BetterBar.sln
+          if ($LASTEXITCODE) { throw 'Restore failed' }
+          dotnet build BetterBar.sln -c Release --no-restore
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          dotnet test BetterBarApp.Tests/BetterBarApp.Tests.csproj -c Release --no-build --logger "trx;LogFileName=bbl-release.trx"
+          if ($LASTEXITCODE) { throw 'Tests failed' }
+      - name: Package self-contained Windows installer
+        shell: pwsh
+        env:
+          BBL_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./pack.ps1 -Version $env:BBL_VERSION -OutputDir "$env:RUNNER_TEMP/BBL-Releases"
+      - name: Save installer and update feed
+        uses: actions/upload-artifact@v4
+        with:
+          name: BBL-${{ steps.version.outputs.version }}-windows-x64
+          path: ${{ runner.temp }}/BBL-Releases/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Save tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BBL-release-tests
+          path: BetterBarApp.Tests/TestResults/*.trx
+          if-no-files-found: ignore
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BBL-${{ needs.package.outputs.version }}-windows-x64
+          path: packages
+      - name: Publish validated assets as a GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Never let a stale queued job replace the most recent release.
+          $main = gh api "repos/$env:GITHUB_REPOSITORY/branches/main" --jq '.commit.sha'
+          if ($LASTEXITCODE) { throw 'Cannot verify main' }
+          if ($main -ne $env:GITHUB_SHA) { Write-Host 'Main advanced; skipping superseded release'; exit 0 }
+          $tag = "v$env:VERSION"
+          $assets = @(Get-ChildItem packages -File)
+          if (-not ($assets | Where-Object Name -like '*-Setup.exe') -or
+              -not ($assets | Where-Object Name -like '*-full.nupkg') -or
+              -not ($assets | Where-Object Name -eq 'releases.win.json')) {
+            throw 'Incomplete Velopack release'
+          }
+          # A retry must never silently replace a published version. A failed
+          # draft can be inspected/deleted by the owner before rerunning.
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists; inspect it before retrying" }
+          $notes = "BetterBarLuxe $env:VERSION. Windows x64 beta build from approved main commit $env:GITHUB_SHA. Install using Setup.exe; existing installed copies can update in Settings > Advanced. Unsigned installer. Corresponding GPL source is the source archive for this tag."
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "BetterBarLuxe $env:VERSION" --notes $notes --draft
+          if ($LASTEXITCODE) { throw 'Draft creation failed' }
+          foreach ($asset in $assets) {
+            gh release upload $tag $asset.FullName --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE) { throw "Upload failed: $($asset.Name). Draft remains unpublished." }
+          }
+          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if ($LASTEXITCODE) { throw 'Release publish failed' }
+          "### Published $tag" >> $env:GITHUB_STEP_SUMMARY
+          "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$tag" >> $env:GITHUB_STEP_SUMMARY

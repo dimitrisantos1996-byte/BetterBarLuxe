@@ -77,7 +77,7 @@ You decide:
 
 ## Project status
 
-BBL is in **active development**, in its **early public releases**. Most items are fully
+BBL is in **active development**, approaching its **public beta**. Most items are fully
 functional; a few actions are still being finished. Expect rough edges and configuration changes
 between releases.
 
@@ -91,11 +91,10 @@ between releases.
 
 ### Install (recommended)
 
-Download the latest **`BBL-win-Setup.exe`** from the
+Download the latest **`BetterBarLuxe-win-Setup.exe`** from the
 [Releases](https://github.com/dimitrisantos1996-byte/BetterBarLuxe/releases) page and run it. BBL installs
 per-user and afterwards updates itself from GitHub Releases — use **Settings → Advanced → Check for
-updates**, or let the automatic background check stage the next version for you. Builds are currently
-**unsigned**, so Windows SmartScreen may warn on first run; choose *More info → Run anyway*.
+updates**, or let the automatic background check stage the next version for you. Builds are currently **unsigned**, so Windows SmartScreen may warn on first run. Only install builds from the official release page after checking their provenance. The repository's releases are accessible only to authorised users while private; in-app checks require public releases.
 
 ### Run from source
 
@@ -111,7 +110,7 @@ Or open `BetterBar.sln` in Visual Studio 2022 and press F5.
 
 On first launch BBL opens a short **setup wizard** that asks a few quick questions and then
 places a bar along the bottom of your primary monitor; its settings are written to
-`%APPDATA%\BBL`. Right-click a bar (or use the tray/start entry point) to open **Settings**,
+`%APPDATA%\BetterBarLuxe`. Right-click a bar (or use the tray/start entry point) to open **Settings**,
 where everything is configured. The wizard can also be re-run as a testing aid — see
 [Re-run the setup wizard](#re-run-the-setup-wizard-testing-aid).
 
@@ -376,7 +375,7 @@ start while one is already running.
 
 ## Where your settings live
 
-Everything BBL stores lives under `%APPDATA%\BBL`:
+Everything BBL stores lives under `%APPDATA%\BetterBarLuxe`:
 
 - `settings.json` — bar definitions and panels.
 - `app.json` — app-wide preferences (active theme, etc.).

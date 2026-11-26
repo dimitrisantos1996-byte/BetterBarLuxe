@@ -290,3 +290,6 @@ Appearance and Advanced long cards use full-width stacked controls rather than n
 
 ### Calibration and display-name polish
 Screen Manager reads active Windows display paths using QueryDisplayConfig and DisplayConfigGetDeviceInfo to show monitor friendly names and original DISPLAY identifier, with hardware-ID/GDI fallback. Read only; saved device mappings unchanged. Calibration cards use numbered steps; three non-layout diagnostics buttons use compact accent-text styling. Layout diagnostics remains unchanged.
+
+### Release preparation
+Added main-only GitHub-hosted packaging/release pipeline with pinned Velopack 1.2.0, automatic 0.9.run-number version, full package and licence inclusion. Develop can smoke-package without publishing; existing private Downloads build remains guarded. Updater distinguishes inaccessible release/errors, serializes requests, supports pending restart, and uses graceful shutdown. See RELEASING.md for mandatory runner removal, privacy/licensing audit and end-to-end install/update tests before public launch. No repository visibility or main changes in this commit.

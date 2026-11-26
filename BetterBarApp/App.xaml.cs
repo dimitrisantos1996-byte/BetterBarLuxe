@@ -67,6 +67,8 @@ namespace BetterBarApp
             // Check GitHub for a newer release in the background and stage it for the next restart.
             // No-ops cleanly when not running as an installed Velopack app (e.g. `dotnet run`). The
             // staged update surfaces non-intrusively on the Advanced settings page ("restart to apply").
+            // An installed copy supersedes a previous portable startup path.
+            if (UpdateService.IsInstalled && StartupService.IsEnabled) StartupService.SetEnabled(true);
             _ = UpdateService.CheckAndDownloadAsync();
 
             // Keep the startup delay for the calibrated Start11 integration or fallback overlay.

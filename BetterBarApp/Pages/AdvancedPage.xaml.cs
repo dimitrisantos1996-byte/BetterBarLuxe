@@ -84,22 +84,23 @@ public partial class AdvancedPage : Page
         // If an update is already staged (from this click or the startup check), apply + restart.
         if (UpdateService.UpdateReady)
         {
-            UpdateService.ApplyAndRestart();
+            if (!UpdateService.ApplyAndRestart())
+                UpdateStatus.Text = "Could not start the updater. BBL is still running; try again.";
             return;
         }
 
         UpdateButton.IsEnabled = false;
         UpdateStatus.Text = "Checking for updates…";
 
-        var version = await UpdateService.CheckAndDownloadAsync();
+        var result = await UpdateService.CheckAndDownloadAsync();
 
-        if (version != null)
+        if (result.Version != null)
         {
-            ShowReady(version);
+            ShowReady(result.Version);
         }
         else
         {
-            UpdateStatus.Text = "You're on the latest version.";
+            UpdateStatus.Text = result.Message;
             UpdateButton.IsEnabled = true;
         }
     }
