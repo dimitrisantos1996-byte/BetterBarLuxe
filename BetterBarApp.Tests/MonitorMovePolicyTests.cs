@@ -28,15 +28,6 @@ public sealed class MonitorMovePolicyTests
     }
 
     [Fact]
-    public void OnlyExposedCaptionButtonsAreShown()
-    {
-        var button = new Rectangle(100,20,24,24);
-        Assert.True(MonitorMovePolicy.Exposed(button,new[] { new Rectangle(200,0,100,100) }));
-        Assert.False(MonitorMovePolicy.Exposed(button,new[] { new Rectangle(120,0,100,100) }));
-        Assert.False(MonitorMovePolicy.Exposed(button,new[] { new Rectangle(0,0,500,500) }));
-    }
-
-    [Fact]
     public void ScalesWindowFrom4KTo1080pAndBack()
     {
         var primary = new Rectangle(0,0,3840,2160);
