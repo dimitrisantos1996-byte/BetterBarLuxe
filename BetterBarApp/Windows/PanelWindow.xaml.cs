@@ -805,6 +805,9 @@ public partial class PanelWindow : AppBarWindow
     }
 
     /// <summary>The leftmost Start Button control on this bar, if any (items are built left-to-right).</summary>
+    internal IEnumerable<StartButtonControl> FindNativeStartButtons() =>
+        ItemsHost.Children.OfType<StartButtonControl>().Where(b => b.IsNativeStart);
+
     public Controls.StartButtonControl? FindStartButton()
     {
         foreach (var child in ItemsHost.Children)

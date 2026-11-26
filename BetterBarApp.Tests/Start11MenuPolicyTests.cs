@@ -64,7 +64,7 @@ public sealed class Start11MenuPolicyTests
     [InlineData("secondary","primary","primary","secondary")]
     [InlineData("disconnected","secondary","primary","secondary")]
     [InlineData(null,"disconnected","primary","primary")]
-    [InlineData(null,"disconnected","disconnected",null)]
+    [InlineData(null,"disconnected","disconnected","primary")]
     public void KeyboardAnchorPrefersActiveMonitorThenMenuThenCursor(string? active,string? menu,string? cursor,string? expected)
     {
         Assert.Equal(expected,Start11MenuPolicy.ChooseDevice(new[] { "primary","secondary" },active,menu,cursor));
@@ -78,6 +78,15 @@ public sealed class Start11MenuPolicyTests
     public void ShowOnlyOpeningNeverMovesAfterForegroundLeaves(bool show,bool wasForeground,bool same,bool expected)
     {
         Assert.Equal(expected,Start11MenuPolicy.CanUseShowEvent(show,wasForeground,same));
+    }
+
+    [Fact]
+    public void ReconstructsHiddenVerticalBarOnConfiguredScreen()
+    {
+        Assert.Equal(new Rectangle(0,0,80,2160),Start11MenuPolicy.DockedBar(
+            new Rectangle(-79,0,80,2160),new Rectangle(0,0,3840,2160),PanelPosition.Left));
+        Assert.Equal(new Rectangle(3329,3184,1920,56),Start11MenuPolicy.DockedBar(
+            new Rectangle(3329,3238,1920,56),new Rectangle(3329,2160,1920,1080),PanelPosition.Bottom));
     }
 
     [Fact]

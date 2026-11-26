@@ -26,6 +26,22 @@ public sealed class QuickSettingsPolicyTests
             new Rectangle(-1920,-200,1920,1080),PanelPosition.Bottom));
     }
 
+    [Fact]
+    public void FitsCapturedOversizeHostToSecondaryDisplay()
+    {
+        var size = QuickSettingsPolicy.FitSize(new Size(768,2064),new Size(1920,1024),192,144,true);
+        Assert.Equal(new Size(576,1024),size);
+        Assert.Equal(new Point(4528,2160),QuickSettingsPolicy.Position(size,
+            new Rectangle(4794,3188,44,41),new Rectangle(3329,3184,1920,56),
+            new Rectangle(3329,2160,1920,1024),PanelPosition.Bottom));
+    }
+
+    [Fact]
+    public void PrimarySizeUnchangedWhenAlreadyFits()
+    {
+        Assert.Equal(new Size(768,2064),QuickSettingsPolicy.FitSize(new Size(768,2064),new Size(3840,2160),192,192,false));
+    }
+
     [Theory]
     [InlineData("ControlCenterWindow",@"C:\Windows\System32\ShellHost.exe",true)]
     [InlineData("ControlCenterWindow",@"C:\Windows\SystemApps\Example\ShellHost.exe",true)]

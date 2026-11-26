@@ -105,6 +105,7 @@ public static class QuickSettingsPositioning
                 !screen.Bounds.IntersectsWith(button)) return;
             var work = screen.WorkingArea;
             var edge = host.Panel.Position;
+            uint targetDpi = (uint)Math.Round(System.Windows.Media.VisualTreeHelper.GetDpi(host).DpiScaleX * 96);
             var original = ForegroundRoot();
             // Win+A toggles, so an already focused flyout is a close request, not an open.
             if (Matches(Inspect(original)))
@@ -115,6 +116,7 @@ public static class QuickSettingsPositioning
             long started = Environment.TickCount64, first = 0;
             string? lastClass = null;
             bool settled = false;
+            Size requestedSize = Size.Empty;
             var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(35) };
             _pending = timer;
             timer.Tick += (_, _) =>
@@ -154,7 +156,7 @@ public static class QuickSettingsPositioning
                         if (Inspect(hwnd) is { } after && after.Pid == matchedPid && Matches(after))
                         {
                             Record("settle", after);
-                            Move(hwnd, after, button, bar, work, edge);
+                            Move(hwnd, after, button, bar, work, edge, requestedSize);
                             settled = true;
                         }
                         else { AddLog("settle identity/visibility check failed"); onMiss(); Stop(); }
@@ -168,7 +170,12 @@ public static class QuickSettingsPositioning
                     if (Inspect(hwnd) is not { } info || !Matches(info)) return;
                     matched = hwnd; matchedPid = info.Pid; first = Environment.TickCount64;
                     Record("before", info);
-                    Move(hwnd, info, button, bar, work, edge);
+                    uint sourceDpi = GetDpiForWindow(hwnd);
+                    bool crossMonitor = !string.Equals(System.Windows.Forms.Screen.FromRectangle(info.Bounds).DeviceName,
+                        screen.DeviceName, StringComparison.OrdinalIgnoreCase);
+                    requestedSize = QuickSettingsPolicy.FitSize(info.Bounds.Size, work.Size, sourceDpi, targetDpi, crossMonitor);
+                    AddLog($"size plan: original={info.Bounds.Size}; sourceDpi={sourceDpi}; targetDpi={targetDpi}; crossMonitor={crossMonitor}; requested={requestedSize}");
+                    Move(hwnd, info, button, bar, work, edge, requestedSize);
                 }
                 catch (Exception ex) { AddLog("positioning error: " + ex.GetType().Name); Stop(); }
             };
@@ -182,17 +189,19 @@ public static class QuickSettingsPositioning
         catch (Exception ex) { AddLog("anchor error: " + ex.GetType().Name); }
     }
 
-    private static void Move(IntPtr hwnd, WindowInfo info, Rectangle button, Rectangle bar, Rectangle work, PanelPosition edge)
+    private static void Move(IntPtr hwnd, WindowInfo info, Rectangle button, Rectangle bar, Rectangle work, PanelPosition edge, Size requestedSize)
     {
         // Recheck exact class/path/PID and foreground immediately before sending a move.
         if (ForegroundRoot() != hwnd || Inspect(hwnd) is not { } live || live.Pid != info.Pid || !Matches(live)) return;
-        var target = QuickSettingsPolicy.Position(live.Bounds.Size, button, bar, work, edge);
+        var size = requestedSize.IsEmpty ? live.Bounds.Size : requestedSize;
+        var target = QuickSettingsPolicy.Position(size, button, bar, work, edge);
         bool needsMove = live.Bounds.Location != target;
-        bool accepted = !needsMove || SetWindowPos(hwnd, IntPtr.Zero, target.X, target.Y, 0, 0,
-            NoSize | NoZOrder | NoActivate | Async);
+        bool needsResize = live.Bounds.Size != size;
+        bool accepted = (!needsMove && !needsResize) || SetWindowPos(hwnd, IntPtr.Zero, target.X, target.Y,
+            size.Width, size.Height, (needsResize ? 0u : NoSize) | NoZOrder | NoActivate | Async);
         int error = accepted ? 0 : Marshal.GetLastWin32Error();
-        _status = $"Matched {live.Class}; position request accepted={accepted}.";
-        AddLog($"target={target.X},{target.Y}; fromDevice={System.Windows.Forms.Screen.FromRectangle(live.Bounds).DeviceName}; needsMove={needsMove}; accepted={accepted}; error={error}");
+        _status = $"Matched {live.Class}; position/size request accepted={accepted}.";
+        AddLog($"target={target.X},{target.Y}; size={size}; fromDevice={System.Windows.Forms.Screen.FromRectangle(live.Bounds).DeviceName}; needsMove={needsMove}; needsResize={needsResize}; accepted={accepted}; error={error}");
     }
 
     private static Rectangle PhysicalRect(FrameworkElement element)
@@ -253,6 +262,7 @@ public static class QuickSettingsPositioning
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd,uint attribute,out int value,int size);
     [DllImport("user32.dll",SetLastError=true)] private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
 }
@@ -276,6 +286,17 @@ internal static class QuickSettingsPolicy
                    (cls == "Windows.UI.Core.CoreWindow" && systemApp && name.Equals("ShellExperienceHost.exe",StringComparison.OrdinalIgnoreCase));
         }
         catch { return false; }
+    }
+
+    // Scale once from the source window's DPI to the clicked monitor, then fit
+    // each dimension independently. Keep the primary-monitor geometry unchanged
+    // when it already fits; a cross-monitor host may be full-height rather than
+    // the actual visible Quick Settings XAML surface.
+    internal static Size FitSize(Size original, Size available, uint sourceDpi, uint targetDpi, bool crossMonitor)
+    {
+        double ratio = crossMonitor && sourceDpi > 0 && targetDpi > 0 ? (double)targetDpi/sourceDpi : 1;
+        return new Size(Math.Clamp((int)Math.Round(original.Width*ratio),1,Math.Max(1,available.Width)),
+            Math.Clamp((int)Math.Round(original.Height*ratio),1,Math.Max(1,available.Height)));
     }
 
     internal static Point Position(Size menu, Rectangle button, Rectangle bar, Rectangle work, PanelPosition edge)

@@ -168,6 +168,9 @@ public static class PanelManager
     /// live panel. Panels are ranked by monitor — primary (number 0) first, then ascending monitor
     /// number — and within a panel the leftmost Start Button wins.
     /// </summary>
+    internal static PanelWindow[] LivePanels() => _activeWindows.Values
+        .OrderBy(w => w.Panel.MonitorNumber).ThenBy(w => w.Panel.Position).ToArray();
+
     public static StartButtonControl? FindPrimaryStartButton()
     {
         var ranked = _activeWindows.Values

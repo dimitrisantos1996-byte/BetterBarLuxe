@@ -21,6 +21,7 @@ public static class Start11MenuIntegration
     private const uint RdwInvalidate = 1, RdwAllChildren = 0x80;
     private static readonly WinEventProc Callback = WindowEvent;
     private static readonly List<WeakReference<StartButtonControl>> Buttons = new();
+    private static readonly Dictionary<string, Anchor> LastClickedAnchors = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Queue<string> Log = new();
     private static IntPtr _hook, _visibilityHook;
     private static bool _enabled;
@@ -63,6 +64,7 @@ public static class Start11MenuIntegration
     {
         if (!_enabled || !Calibrated) return;
         _clicked = new(button);
+        if (GetAnchor(button) is { } anchor) LastClickedAnchors[anchor.Device] = anchor;
         _clickAt = Environment.TickCount64;
         _shortcutUntil = 0;
         _keyboardIntentUntil = 0;
@@ -108,6 +110,7 @@ public static class Start11MenuIntegration
         _moveTimer?.Stop(); _moveTimer = null;
         _verifyTimer?.Stop(); _verifyTimer = null;
         _candidate = null; _clicked = null; _opening = null; _lastAppDevice = null;
+        LastClickedAnchors.Clear();
         if (_hook != IntPtr.Zero) { UnhookWinEvent(_hook); _hook = IntPtr.Zero; }
         if (_visibilityHook != IntPtr.Zero) { UnhookWinEvent(_visibilityHook); _visibilityHook = IntPtr.Zero; }
         Start11CompatibilityOverlay.Disable();
@@ -337,12 +340,25 @@ public static class Start11MenuIntegration
                 var anchor = opening.Clicked is { } clicked ? GetAnchor(clicked) : null;
                 if (anchor == null)
                 {
-                    var anchors = Buttons.ToArray().Select(w => w.TryGetTarget(out var b) ? GetAnchor(b) : null)
-                        .OfType<Anchor>().ToArray();
+                    // Query actual live panel children, not just the Loaded/Unloaded
+                    // weak registry. Auto-hidden/rebuilt panels can invalidate that registry.
+                    var panels = PanelManager.LivePanels();
+                    var anchors = panels.SelectMany(w => w.FindNativeStartButtons())
+                        .Concat(Buttons.ToArray().Select(w => w.TryGetTarget(out var b) ? b : null).OfType<StartButtonControl>())
+                        .Distinct().Select(GetAnchor).OfType<Anchor>().ToList();
+                    var exactCount = anchors.Count;
+                    foreach (var panel in panels)
+                    {
+                        if (!panel.FindNativeStartButtons().Any()) continue;
+                        var fallback = GetPanelAnchor(panel);
+                        if (fallback != null && !anchors.Any(a => string.Equals(a.Device, fallback.Device, StringComparison.OrdinalIgnoreCase)))
+                            anchors.Add(fallback);
+                    }
                     var device = Start11MenuPolicy.ChooseDevice(anchors.Select(a => a.Device),
                         opening.PreferredDevice, screen.DeviceName,
                         System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).DeviceName);
                     anchor = anchors.FirstOrDefault(a => string.Equals(a.Device, device, StringComparison.OrdinalIgnoreCase));
+                    AddLog($"keyboard anchors: livePanels={panels.Length}; registered={Buttons.Count}; exact={exactCount}; total={anchors.Count}; selected={device ?? "none"}");
                 }
                 opening.Target = anchor;
             }
@@ -391,6 +407,43 @@ public static class Start11MenuIntegration
             var screen = System.Windows.Forms.Screen.FromRectangle(bar);
             if (!screen.Bounds.IntersectsWith(b)) return null;
             return new(b, bar, screen.WorkingArea, host.Panel.Position, screen.DeviceName);
+        }
+        catch { return null; }
+    }
+    // Keyboard-only fallback when the actual Start control is offscreen/auto-hidden
+    // or temporarily unmeasurable. Reconstruct the docked bar on its configured screen
+    // and use a previous clicked anchor only if that geometry still belongs to this bar.
+    private static Anchor? GetPanelAnchor(PanelWindow host)
+    {
+        try
+        {
+            if (!host.IsLoaded || !host.IsVisible || !host.Panel.IsEnabled) return null;
+            var configured = ScreenService.ForNumber(host.Panel.MonitorNumber);
+            var screen = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s =>
+                string.Equals(s.DeviceName, configured?.DeviceName, StringComparison.OrdinalIgnoreCase));
+            if (screen == null) return null;
+            var edge = host.Panel.Position;
+            var measured = PhysicalRect(host);
+            if (measured.Width <= 0 || measured.Height <= 0) return null;
+            var bar = Start11MenuPolicy.DockedBar(measured, screen.Bounds, edge);
+            if (LastClickedAnchors.TryGetValue(screen.DeviceName, out var cached) &&
+                cached.Edge == edge && cached.Bar == bar && screen.Bounds.IntersectsWith(cached.Button))
+                return new(cached.Button, bar, screen.WorkingArea, edge, screen.DeviceName);
+            var button = host.FindNativeStartButtons().FirstOrDefault();
+            Rectangle b = bar;
+            if (button != null)
+            {
+                var actual = PhysicalRect(button);
+                if (actual.Width > 0 && actual.Height > 0)
+                {
+                    // Translate the control's main-axis position from the measured bar
+                    // to its reconstructed on-screen position; never use offscreen coords.
+                    int x = Math.Clamp(bar.Left + actual.Left - measured.Left, bar.Left, Math.Max(bar.Left, bar.Right - actual.Width));
+                    int y = Math.Clamp(bar.Top + actual.Top - measured.Top, bar.Top, Math.Max(bar.Top, bar.Bottom - actual.Height));
+                    b = new Rectangle(x, y, Math.Min(actual.Width, bar.Width), Math.Min(actual.Height, bar.Height));
+                }
+            }
+            return new(b, bar, screen.WorkingArea, edge, screen.DeviceName);
         }
         catch { return null; }
     }
@@ -487,7 +540,18 @@ internal static class Start11MenuPolicy
         foreach (var candidate in new[] { active, menu, cursor })
             if (candidate != null && devices.Any(d => string.Equals(d, candidate, StringComparison.OrdinalIgnoreCase)))
                 return candidate;
-        return null;
+        return devices.FirstOrDefault();
+    }
+
+    internal static Rectangle DockedBar(Rectangle measured, Rectangle screen, PanelPosition edge)
+    {
+        int w = Math.Clamp(measured.Width, 1, screen.Width);
+        int h = Math.Clamp(measured.Height, 1, screen.Height);
+        int x = edge switch { PanelPosition.Left => screen.Left, PanelPosition.Right => screen.Right-w,
+            _ => Math.Clamp(measured.Left,screen.Left,screen.Right-w) };
+        int y = edge switch { PanelPosition.Top => screen.Top, PanelPosition.Bottom => screen.Bottom-h,
+            _ => Math.Clamp(measured.Top,screen.Top,screen.Bottom-h) };
+        return new Rectangle(x,y,w,h);
     }
 
     internal static Point Position(Size menu, Rectangle button, Rectangle bar, Rectangle work, PanelPosition edge)
