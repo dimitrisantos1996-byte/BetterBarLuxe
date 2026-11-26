@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 using BetterBarApp.Models;
 using BetterBarApp.Services;
 using Xunit;
@@ -35,6 +36,29 @@ public sealed class Start11MenuPolicyTests
     [InlineData("Start11Menu", @"C:\Program Files\Stardock\Start11\Start11.exe",0x40000000u)]
     public void RejectsUnrelatedOrGenericWindows(string cls,string exe,uint style) =>
         Assert.False(Start11MenuPolicy.Eligible(cls,exe,style,new Rectangle(0,0,400,500)));
+
+    [Theory]
+    [InlineData(1080,984)]
+    [InlineData(2256,952)]
+    public void AcceptsOwnerCapturedDv2ControlHostFingerprint(int y,int height)
+    {
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Explorer.EXE");
+        Assert.True(Start11MenuPolicy.Eligible("DV2ControlHost",explorer,0x94000001u,
+            new Rectangle(0,y,1686,height),0x00080088u,true));
+    }
+
+    [Fact]
+    public void Dv2ControlHostRejectsWrongProcessOrMissingFingerprint()
+    {
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Explorer.EXE");
+        var bounds = new Rectangle(0,1080,1686,984);
+        Assert.False(Start11MenuPolicy.Eligible("DV2ControlHost",explorer,0x94000001u,bounds,0x00080088u,false));
+        Assert.False(Start11MenuPolicy.Eligible("DV2ControlHost",explorer,0x84000001u,bounds,0x00080088u,true));
+        Assert.False(Start11MenuPolicy.Eligible("DV2ControlHost",explorer,0x94000001u,bounds,0x00000088u,true));
+        Assert.False(Start11MenuPolicy.Eligible("DV2ControlHost",@"C:\Other\Explorer.EXE",0x94000001u,bounds,0x00080088u,true));
+        Assert.False(Start11MenuPolicy.Eligible("DV2ControlHostOther",explorer,0x94000001u,bounds,0x00080088u,true));
+        Assert.False(Start11MenuPolicy.Eligible("Shell_TrayWnd",explorer,0x94000001u,bounds,0x00080088u,true));
+    }
 
     [Fact]
     public void AllowsDistinctiveStart11PopupForExplicitCalibration() =>

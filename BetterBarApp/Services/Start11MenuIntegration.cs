@@ -102,7 +102,7 @@ public static class Start11MenuIntegration
             if (info is { } i)
             {
                 Record("capture", i);
-                if (Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds))
+                if (Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds, i.ExStyle, i.ShellOwner))
                 {
                     _candidate = i;
                     _status = "Captured " + i.Class + ". Close Start11, then confirm the captured menu.";
@@ -118,7 +118,7 @@ public static class Start11MenuIntegration
     public static void ApproveCapture()
     {
         if (!_enabled || _candidate is not { } i ||
-            !Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds)) return;
+            !Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds, i.ExStyle, i.ShellOwner)) return;
         AppPrefs.Start11MenuClass = i.Class;
         AppPrefs.Start11MenuExecutable = i.Executable;
         AppPrefs.Save();
@@ -159,7 +159,7 @@ public static class Start11MenuIntegration
         try
         {
             var info = Inspect(hwnd);
-            if (info is not { } i || !Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds) ||
+            if (info is not { } i || !Start11MenuPolicy.Eligible(i.Class, i.Executable, i.Style, i.Bounds, i.ExStyle, i.ShellOwner) ||
                 !string.Equals(i.Class, AppPrefs.Start11MenuClass, StringComparison.Ordinal) ||
                 !string.Equals(i.Executable, AppPrefs.Start11MenuExecutable, StringComparison.OrdinalIgnoreCase)) return;
             Record("before", i);
@@ -181,7 +181,7 @@ public static class Start11MenuIntegration
             var latest = Inspect(hwnd);
             if (Root(GetForegroundWindow()) != hwnd || latest is not { } live || live.Pid != i.Pid ||
                 live.Class != i.Class || !string.Equals(live.Executable, i.Executable, StringComparison.OrdinalIgnoreCase) ||
-                !Start11MenuPolicy.Eligible(live.Class, live.Executable, live.Style, live.Bounds)) return;
+                !Start11MenuPolicy.Eligible(live.Class, live.Executable, live.Style, live.Bounds, live.ExStyle, live.ShellOwner)) return;
             bool moved = (i.Bounds.Location == pos) ||
                 SetWindowPos(hwnd, IntPtr.Zero, pos.X, pos.Y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsync);
             int error = moved ? 0 : Marshal.GetLastWin32Error();
@@ -229,7 +229,7 @@ public static class Start11MenuIntegration
     }
 
     private sealed record WindowInfo(string Class, string Executable, uint Pid, uint Style, uint ExStyle,
-        Rectangle Bounds, bool Visible, int Cloaked, IntPtr Previous);
+        Rectangle Bounds, bool Visible, int Cloaked, IntPtr Previous, bool ShellOwner);
     private static WindowInfo? Inspect(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r)) return null;
@@ -241,14 +241,15 @@ public static class Start11MenuIntegration
             var exe = p.MainModule?.FileName;
             if (string.IsNullOrEmpty(exe)) return null;
             int hr = DwmGetWindowAttribute(hwnd, 14, out int cloak, sizeof(int));
+            GetWindowThreadProcessId(GetShellWindow(), out uint shellPid);
             return new(ClassOf(hwnd), exe, pid, unchecked((uint)GetWindowLong(hwnd, -16)),
                 unchecked((uint)GetWindowLong(hwnd, -20)), Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom),
-                IsWindowVisible(hwnd), hr == 0 ? cloak : -1, GetWindow(hwnd, 3));
+                IsWindowVisible(hwnd), hr == 0 ? cloak : -1, GetWindow(hwnd, 3), pid == shellPid);
         }
         catch { return null; }
     }
     private static void Record(string kind, WindowInfo i) =>
-        AddLog($"{kind}: class={i.Class}; exe={i.Executable}; pid={i.Pid}; rect={i.Bounds}; visible={i.Visible}; cloaked={i.Cloaked}; style={i.Style:X8}; exStyle={i.ExStyle:X8}; previousZ={i.Previous.ToInt64():X}");
+        AddLog($"{kind}: class={i.Class}; exe={i.Executable}; pid={i.Pid}; rect={i.Bounds}; visible={i.Visible}; cloaked={i.Cloaked}; style={i.Style:X8}; exStyle={i.ExStyle:X8}; previousZ={i.Previous.ToInt64():X}; shellOwner={i.ShellOwner}");
     private static void AddLog(string s)
     {
         if (Log.Count >= 32) Log.Dequeue();
@@ -261,6 +262,7 @@ public static class Start11MenuIntegration
     [DllImport("user32.dll",SetLastError=true)] private static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint pid,uint thread,uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,StringBuilder buffer,int max);
@@ -275,7 +277,7 @@ public static class Start11MenuIntegration
 
 internal static class Start11MenuPolicy
 {
-    internal static bool Eligible(string cls, string exe, uint style, Rectangle bounds)
+    internal static bool Eligible(string cls, string exe, uint style, Rectangle bounds, uint exStyle = 0, bool shellOwner = false)
     {
         if (string.IsNullOrWhiteSpace(cls) || string.IsNullOrWhiteSpace(exe) ||
             bounds.Width < 100 || bounds.Height < 100 || (style & 0x80000000u) == 0 ||
@@ -287,6 +289,12 @@ internal static class Start11MenuPolicy
             .Contains(cls,StringComparer.OrdinalIgnoreCase)) return false;
         var file = Path.GetFileName(exe);
         bool explorer = string.Equals(exe, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),StringComparison.OrdinalIgnoreCase);
+        // Owner-captured Start11 on Windows 11: the legacy Start host is DV2ControlHost.
+        // Require its observed visible popup / layered topmost tool-window fingerprint,
+        // the real Explorer image and current desktop shell PID. Calibration remains mandatory.
+        if (string.Equals(cls, "DV2ControlHost", StringComparison.OrdinalIgnoreCase))
+            return explorer && shellOwner && (style & 0x10000000u) != 0 &&
+                (exStyle & 0x00080088u) == 0x00080088u;
         bool stardock = exe.Contains("Stardock",StringComparison.OrdinalIgnoreCase) &&
             exe.Contains("Start11",StringComparison.OrdinalIgnoreCase) &&
             file.StartsWith("Start",StringComparison.OrdinalIgnoreCase) &&
