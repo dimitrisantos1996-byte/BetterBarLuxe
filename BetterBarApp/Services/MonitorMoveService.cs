@@ -5,22 +5,22 @@ using Forms = System.Windows.Forms;
 
 namespace BetterBarApp.Services;
 
-/// <summary>One native, non-activating caption companion for the active standard
-/// window. No injection, foreign subclassing, keyboard hooks or idle polling.</summary>
+/// <summary>Nonactivating native caption companions for exposed standard titlebars.
+/// Event-driven refresh, no injection, foreign subclassing or idle polling.</summary>
 public static class MonitorMoveService
 {
     private const uint ForegroundEvent = 3, DestroyEvent = 0x8001, HideEvent = 0x8003, LocationEvent = 0x800B;
     private const uint NoActivate = 0x10, NoZOrder = 4, Async = 0x4000, Show = 0x40;
     private static readonly WinEventProc EventProc = OnEvent;
-    private static IntPtr _foregroundHook, _objectHook, _target, _observed;
+    private static IntPtr _foregroundHook, _objectHook, _minimizeHook;
+    private static readonly Dictionary<IntPtr, CaptionButton> Buttons = new();
     private static readonly Queue<string> Log = new();
     private static string? _lastDiagnostic;
-    public static string Diagnostics => "Monitor move button: " + (_enabled ? "enabled" : "disabled") + "\r\n" + string.Join("\r\n",Log);
-    private static uint _targetPid;
-    private static CaptionButton? _button;
+    public static string Diagnostics => "Monitor move button: " + (_enabled ? "enabled" : "disabled") +
+        "; visible companions=" + Buttons.Count + "\r\n" + string.Join("\r\n",Log);
     private static DispatcherTimer? _refresh, _move;
-    private static Rectangle _shownBounds;
     private static bool _enabled;
+    private static CaptionButton? _pressed;
     private static IntPtr _pressedTarget;
     private static uint _pressedPid;
 
@@ -29,15 +29,13 @@ public static class MonitorMoveService
         if (_enabled) return;
         try
         {
-            _button = new CaptionButton();
-            _foregroundHook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, EventProc, 0, 0, 0);
-            _objectHook = SetWinEventHook(DestroyEvent, LocationEvent, IntPtr.Zero, EventProc, 0, 0, 0x2);
+            _foregroundHook = SetWinEventHook(ForegroundEvent,ForegroundEvent,IntPtr.Zero,EventProc,0,0,0);
+            _objectHook = SetWinEventHook(DestroyEvent,LocationEvent,IntPtr.Zero,EventProc,0,0,0x2);
+            _minimizeHook = SetWinEventHook(0x16,0x17,IntPtr.Zero,EventProc,0,0,0x2);
             if (_foregroundHook == IntPtr.Zero || _objectHook == IntPtr.Zero)
             { Disable(); return; }
             _enabled = true;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
-            RefreshAppearance();
-            _observed = GetForegroundWindow();
             QueueRefresh();
         }
         catch { Disable(); }
@@ -52,17 +50,16 @@ public static class MonitorMoveService
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
         if (_objectHook != IntPtr.Zero) UnhookWinEvent(_objectHook);
-        _foregroundHook = _objectHook = _target = _observed = IntPtr.Zero;
-        _targetPid = 0;
-        _shownBounds = Rectangle.Empty;
-        _button?.DestroyHandle(); _button = null;
+        if (_minimizeHook != IntPtr.Zero) UnhookWinEvent(_minimizeHook);
+        _foregroundHook = _objectHook = _minimizeHook = IntPtr.Zero;
+        HideButtons();
     }
 
     private static void DisplayChanged(object? sender, EventArgs e)
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.HasShutdownStarted)
-            dispatcher.BeginInvoke(new Action(() => { HideButton(); QueueRefresh(); }));
+            dispatcher.BeginInvoke(new Action(() => { HideButtons(); QueueRefresh(); }));
     }
 
     internal static System.Windows.Media.Color ParseAppearanceColour(string value, string fallback)
@@ -75,19 +72,19 @@ public static class MonitorMoveService
         return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(fallback)!;
     }
 
-    public static void RefreshAppearance()
+    private static void ApplyAppearance(CaptionButton button)
     {
-        if (_button == null) return;
         var icon = ParseAppearanceColour(AppPrefs.MonitorMoveIconColour,AppPrefs.DefaultMonitorMoveIconColour);
         var background = ParseAppearanceColour(AppPrefs.MonitorMoveBackground,AppPrefs.DefaultMonitorMoveBackground);
-        _button.Ink = Color.FromArgb(255,icon.R,icon.G,icon.B);
-        _button.Background = Color.FromArgb(background.A,background.R,background.G,background.B);
-        _button.InvalidateSurface();
-        if (!_shownBounds.IsEmpty && !_button.Render(_shownBounds))
-        {
-            Record("appearance update failed; hiding companion");
-            HideButton();
-        }
+        button.Ink = Color.FromArgb(255,icon.R,icon.G,icon.B);
+        button.Background = Color.FromArgb(background.A,background.R,background.G,background.B);
+        button.InvalidateSurface();
+    }
+
+    public static void RefreshAppearance()
+    {
+        foreach (var button in Buttons.Values) ApplyAppearance(button);
+        QueueRefresh();
     }
 
     private static void OnEvent(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
@@ -97,83 +94,139 @@ public static class MonitorMoveService
         {
             if (evt == ForegroundEvent)
             {
-                _observed = GetForegroundWindow();
-                // Ignore redundant foreground notifications for the same target.
-                // Hiding the companion between mouse down and up loses the click.
-                if (_observed != _target && _observed != _button?.Handle)
-                {
-                    CancelPress();
-                    HideButton();
-                }
+                QueueRefresh();
+                return;
+            }
+            if (evt is DestroyEvent or HideEvent or 0x16)
+            {
+                RemoveButton(hwnd);
                 QueueRefresh();
             }
-            else if (hwnd == _target || hwnd == _observed)
-            {
-                if (evt is DestroyEvent or HideEvent) HideButton();
-                if (evt is DestroyEvent or HideEvent or LocationEvent) QueueRefresh();
-            }
+            else if ((evt is 0x8002 or 0x8004 or LocationEvent or 0x17) &&
+                GetAncestor(hwnd,2) == hwnd)
+                QueueRefresh();
         }
-        catch { HideButton(); }
+        catch (Exception ex) { Record("event failed: " + ex.GetType().Name); }
     }
 
     private static void QueueRefresh()
     {
-        if (!_enabled || _move != null || _pressedTarget != IntPtr.Zero) return;
-        // Coalesce location events without a steady-state polling timer.
-        if (_refresh != null) return;
-        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(30) };
+        if (!_enabled || _move != null || _pressed != null || _refresh != null) return;
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(35) };
         _refresh = timer;
         int attempt = 0;
         timer.Tick += (_, _) =>
         {
-            if (!_enabled || _move != null || _pressedTarget != IntPtr.Zero) { timer.Stop(); _refresh = null; return; }
-            RefreshButton();
-            // Some apps publish their caption geometry after the focus/maximise event.
-            // Two bounded follow-up checks, even when the first attempt succeeded.
+            if (!_enabled || _move != null || _pressed != null) { timer.Stop(); _refresh = null; return; }
+            RefreshButtons();
             if (++attempt >= 3) { timer.Stop(); _refresh = null; }
             else timer.Interval = TimeSpan.FromMilliseconds(attempt == 1 ? 90 : 180);
         };
         timer.Start();
     }
 
-    private static void HideButton()
+    private static void RemoveButton(IntPtr hwnd)
     {
-        CancelPress();
-        if (_button != null && _button.Handle != IntPtr.Zero) ShowWindow(_button.Handle, 0);
-        _target = IntPtr.Zero; _targetPid = 0; _shownBounds = Rectangle.Empty;
+        if (!Buttons.Remove(hwnd,out var button)) return;
+        if (ReferenceEquals(_pressed,button)) CancelPress();
+        button.DestroyHandle();
     }
 
-    private static void RefreshButton()
+    private static void HideButtons()
+    {
+        CancelPress();
+        foreach (var hwnd in Buttons.Keys.ToArray()) RemoveButton(hwnd);
+    }
+
+    private static bool VisibleFrame(IntPtr hwnd,out Rectangle frame)
+    {
+        frame = Rectangle.Empty;
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd) ||
+            (DwmGetInt(hwnd,14,out int cloak,4)==0 && cloak!=0)) return false;
+        if (!GetWindowRect(hwnd,out var rect)) return false;
+        frame = DwmGetRect(hwnd,9,out var visible,16)==0 &&
+            visible.Rectangle.Width>0 && visible.Rectangle.Height>0 ? visible.Rectangle : rect.Rectangle;
+        return frame.Width>0 && frame.Height>0;
+    }
+
+    private static void RefreshButtons()
     {
         try
         {
-            var hwnd = GetForegroundWindow();
-            _observed = hwnd;
-            if (_button == null || Forms.Screen.AllScreens.Length < 2)
-            { HideButton(); return; }
-            if (!TryTarget(hwnd, out uint pid, out var window, out var caption))
-            { HideButton(); return; }
-            var screen = Forms.Screen.FromHandle(hwnd);
-            uint dpi = GetDpiForWindow(hwnd);
-            // Caption bounds can include the invisible maximised resize border.
-            // Use the actual visible frame and monitor intersection for placement.
-            var frame = DwmGetRect(hwnd,9,out var visible,16) == 0 &&
-                visible.Rectangle.Width > 0 && visible.Rectangle.Height > 0 ? visible.Rectangle : window;
-            var available = Rectangle.Intersect(frame,screen.Bounds);
-            int size = Math.Clamp((int)Math.Round(22 * (dpi == 0 ? 96 : dpi) / 96.0), 18, 64);
-            var bounds = MonitorMovePolicy.ButtonBounds(caption,available,size);
-            if (bounds.IsEmpty)
-            { Record($"placement rejected: hwnd={hwnd:X}; device={screen.DeviceName}; frame={frame}; caption={caption}; dpi={dpi}"); HideButton(); return; }
-            if (_target == hwnd && _targetPid == pid && _shownBounds == bounds) return;
-            _target = hwnd; _targetPid = pid; _shownBounds = bounds;
-            // Never activate or change the foreign window's z-order. The tiny
-            // companion exists only while its target owns foreground focus.
-            if (!_button.Render(bounds) ||
-                !SetWindowPos(_button.Handle, new IntPtr(-1), bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
-            { Record("companion surface/placement failed"); HideButton(); return; }
-            Record($"shown: hwnd={hwnd:X}; device={screen.DeviceName}; max={IsZoomed(hwnd)}; frame={frame}; caption={caption}; bounds={bounds}; dpi={dpi}");
+            if (Forms.Screen.AllScreens.Length < 2) { HideButtons(); return; }
+            // EnumWindows supplies desktop z-order. Skip our companion surfaces
+            // when checking occlusion and when choosing the insertion predecessor.
+            var windows = new List<IntPtr>();
+            EnumWindows((hwnd,_) => { windows.Add(hwnd); return true; },IntPtr.Zero);
+            var own = Buttons.Values.Select(b=>b.Handle).ToHashSet();
+            var seen = new HashSet<IntPtr>();
+            var above = new List<Rectangle>();
+            IntPtr previousNormal = IntPtr.Zero, previousTopmost = IntPtr.Zero;
+            foreach (var hwnd in windows)
+            {
+                if (own.Contains(hwnd)) continue;
+                bool topmost = (unchecked((uint)GetWindowLong(hwnd,-20)) & 8u)!=0;
+                var predecessor = topmost ? previousTopmost : previousNormal;
+                if (topmost) previousTopmost = hwnd;
+                else previousNormal = hwnd;
+                if (!VisibleFrame(hwnd,out var frame)) continue;
+                if (TryTarget(hwnd,out var pid,out _,out var caption))
+                {
+                    var screen = Forms.Screen.FromHandle(hwnd);
+                    uint dpi = GetDpiForWindow(hwnd);
+                    int size = Math.Clamp((int)Math.Round(22*(dpi==0?96:dpi)/96.0),18,64);
+                    var bounds = MonitorMovePolicy.ButtonBounds(caption,Rectangle.Intersect(frame,screen.Bounds),size);
+                    if (!bounds.IsEmpty && MonitorMovePolicy.Exposed(bounds,above))
+                    {
+                        if (Buttons.TryGetValue(hwnd,out var button) && button.TargetPid!=pid)
+                        { RemoveButton(hwnd); button=null; }
+                        if (button == null)
+                        {
+                            button = new CaptionButton { Target=hwnd, TargetPid=pid };
+                            ApplyAppearance(button);
+                            Buttons[hwnd]=button;
+                        }
+                        if (button.Render(bounds))
+                        {
+                            // Stay immediately above the target in its own Z band,
+                            // not globally topmost. A later window can cover it normally.
+                            IntPtr insert = predecessor != IntPtr.Zero ? predecessor : new IntPtr(topmost?-1:0);
+                            if (button.Bounds!=bounds || button.Predecessor!=insert ||
+                                button.Topmost!=topmost || !IsWindowVisible(button.Handle) ||
+                                PreviousRealWindow(button.Handle,own)!=predecessor)
+                            {
+                                // Explicitly demote a previously topmost companion
+                                // before inserting it into the ordinary Z band.
+                                if (!topmost && button.Topmost)
+                                    SetWindowPos(button.Handle,new IntPtr(-2),0,0,0,0,NoActivate|3);
+                                if (!SetWindowPos(button.Handle,insert,bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
+                                { RemoveButton(hwnd); above.Add(frame); continue; }
+                                button.Bounds=bounds; button.Predecessor=insert; button.Topmost=topmost;
+                                Record($"shown: hwnd={hwnd:X}; device={screen.DeviceName}; bounds={bounds}; max={IsZoomed(hwnd)}");
+                            }
+                            own.Add(button.Handle);
+                            seen.Add(hwnd);
+                        }
+                    }
+                }
+                above.Add(frame);
+            }
+            foreach (var hwnd in Buttons.Keys.Where(h=>!seen.Contains(h)).ToArray()) RemoveButton(hwnd);
         }
-        catch (Exception ex) { Record("refresh failed: " + ex.GetType().Name); HideButton(); }
+        catch (Exception ex) { Record("refresh failed: "+ex.GetType().Name); HideButtons(); }
+    }
+
+    private static IntPtr PreviousRealWindow(IntPtr hwnd,HashSet<IntPtr> companions)
+    {
+        bool topmost=(unchecked((uint)GetWindowLong(hwnd,-20))&8u)!=0;
+        for (int i=0;i<256;i++)
+        {
+            hwnd=GetWindow(hwnd,3); // GW_HWNDPREV
+            if (hwnd==IntPtr.Zero) return hwnd;
+            if (companions.Contains(hwnd)) continue;
+            return ((unchecked((uint)GetWindowLong(hwnd,-20))&8u)!=0)==topmost ? hwnd : IntPtr.Zero;
+        }
+        return IntPtr.Zero;
     }
 
     private static void Record(string line)
@@ -193,7 +246,7 @@ public static class MonitorMoveService
         uint style = unchecked((uint)GetWindowLong(hwnd,-16)), ex = unchecked((uint)GetWindowLong(hwnd,-20));
         if ((style & 0x00C00000u) != 0x00C00000u || (style & 0x00080000u) == 0 ||
             (style & 0x00050000u) == 0 || (ex & 0x08000080u) != 0 || GetWindow(hwnd,4) != IntPtr.Zero)
-        { Record($"ineligible caption: hwnd={hwnd:X}; style={style:X8}; ex={ex:X8}"); return false; }
+        { if (hwnd==GetForegroundWindow()) Record($"ineligible caption: hwnd={hwnd:X}; style={style:X8}; ex={ex:X8}"); return false; }
         if (DwmGetInt(hwnd,14,out int cloak,4) == 0 && cloak != 0) return false;
         if (!GetWindowRect(hwnd,out var r)) return false;
         window = r.Rectangle;
@@ -230,40 +283,42 @@ public static class MonitorMoveService
             {
                 caption = new Rectangle(title.Right-reserved,title.Top,reserved,title.Height);
                 if (!MonitorMovePolicy.ButtonBounds(caption,available,size).IsEmpty)
-                { Record($"standard caption fallback: hwnd={hwnd:X}; device={screen.DeviceName}; title={title}"); return true; }
+                { if (hwnd==GetForegroundWindow()) Record($"standard caption fallback: hwnd={hwnd:X}; device={screen.DeviceName}; title={title}"); return true; }
             }
         }
-        Record($"caption unavailable: hwnd={hwnd:X}; device={screen.DeviceName}; max={IsZoomed(hwnd)}; window={window}; visibleFrame={frame}; title={info.Bounds.Rectangle}; titleState={info.State0:X}; dpi={dpi}");
+        if (hwnd==GetForegroundWindow()) Record($"caption unavailable: hwnd={hwnd:X}; device={screen.DeviceName}; max={IsZoomed(hwnd)}; window={window}; visibleFrame={frame}; title={info.Bounds.Rectangle}; titleState={info.State0:X}; dpi={dpi}");
         return false;
     }
 
     private static void CancelPress()
     {
-        _pressedTarget = IntPtr.Zero;
-        _pressedPid = 0;
-        if (_button != null && GetCapture() == _button.Handle) ReleaseCapture();
+        var pressed = _pressed;
+        _pressed = null; _pressedTarget = IntPtr.Zero; _pressedPid = 0;
+        if (pressed != null && GetCapture() == pressed.Handle) ReleaseCapture();
     }
 
-    private static void Press()
+    private static void Press(CaptionButton button)
     {
-        if (!_enabled || _move != null || _target == IntPtr.Zero || _button == null) return;
-        if (GetForegroundWindow() != _target)
-        { Record("mouse down rejected: target no longer foreground"); return; }
-        _pressedTarget = _target;
-        _pressedPid = _targetPid;
-        SetCapture(_button.Handle);
+        if (!_enabled || _move != null || !Buttons.TryGetValue(button.Target,out var live) ||
+            !ReferenceEquals(live,button) || !IsWindowVisible(button.Handle)) return;
+        CancelPress();
+        _pressed = button;
+        _pressedTarget = button.Target;
+        _pressedPid = button.TargetPid;
+        SetCapture(button.Handle);
         Record($"mouse down: hwnd={_pressedTarget:X}; pid={_pressedPid}");
     }
 
-    private static void Release()
+    private static void Release(CaptionButton button)
     {
+        if (!ReferenceEquals(_pressed,button)) return;
         var hwnd = _pressedTarget;
         uint pid = _pressedPid;
-        bool inside = GetCursorPos(out var cursor) && _shownBounds.Contains(cursor.X,cursor.Y);
+        bool inside = GetCursorPos(out var cursor) && button.Bounds.Contains(cursor.X,cursor.Y) &&
+            WindowFromPoint(cursor)==button.Handle;
         CancelPress();
         Record($"mouse up: hwnd={hwnd:X}; inside={inside}");
-        if (!inside || hwnd == IntPtr.Zero) { QueueRefresh(); return; }
-        // Leave the native mouse message before requesting foreign window changes.
+        if (!inside || hwnd==IntPtr.Zero) { QueueRefresh(); return; }
         System.Windows.Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Input,
             new Action(() => Click(hwnd,pid)));
     }
@@ -271,14 +326,13 @@ public static class MonitorMoveService
     private static void Click(IntPtr hwnd,uint pid)
     {
         if (!_enabled || _move != null) return;
-        var foreground = GetForegroundWindow();
         GetWindowThreadProcessId(hwnd,out var currentPid);
-        // Identity was validated on display and on mouse down. Do not repeat
-        // caption geometry eligibility at click time: it may change while the
-        // window is transitioning. Still require the original active live HWND.
-        if (hwnd == IntPtr.Zero || hwnd != foreground || currentPid != pid ||
-            !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd,out var rect))
-        { Record($"click rejected: hwnd={hwnd:X}; foreground={foreground:X}; pid={currentPid}; expected={pid}"); HideButton(); QueueRefresh(); return; }
+        // A click on an exposed inactive titlebar deliberately targets that
+        // exact window, not whichever application happens to own focus.
+        if (hwnd == IntPtr.Zero || currentPid != pid || !Buttons.TryGetValue(hwnd,out var button) ||
+            button.TargetPid!=pid || !IsWindow(hwnd) || !IsWindowVisible(hwnd) ||
+            IsIconic(hwnd) || !GetWindowRect(hwnd,out var rect))
+        { Record($"click rejected: hwnd={hwnd:X}; pid={currentPid}; expected={pid}"); QueueRefresh(); return; }
         var original = rect.Rectangle;
         var screens = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary)
             .ThenBy(s => s.Bounds.Top).ThenBy(s => s.Bounds.Left).ThenBy(s => s.DeviceName,StringComparer.Ordinal).ToArray();
@@ -288,7 +342,7 @@ public static class MonitorMoveService
         var destination = screens[(index+1)%screens.Length];
         bool maximized = IsZoomed(hwnd);
         Record($"click: hwnd={hwnd:X}; from={source.DeviceName}; to={destination.DeviceName}; max={maximized}; rect={original}");
-        HideButton();
+        RemoveButton(hwnd);
         // For a restored window request the move immediately and observe the
         // outcome. Maximised windows use restore/move/remaximise phases.
         int phase = maximized ? 0 : 1;
@@ -308,8 +362,8 @@ public static class MonitorMoveService
             try
             {
                 GetWindowThreadProcessId(hwnd,out uint livePid);
-                if (!_enabled || livePid != pid || !IsWindow(hwnd) || IsIconic(hwnd) || GetForegroundWindow() != hwnd)
-                { Record("move cancelled: target closed, minimised or lost foreground"); Finish(); return; }
+                if (!_enabled || livePid != pid || !IsWindow(hwnd) || IsIconic(hwnd))
+                { Record("move cancelled: target closed or minimised"); Finish(); return; }
                 if (Environment.TickCount64-started > 1500)
                 {
                     // If relocation failed, restore the original maximised state.
@@ -353,6 +407,10 @@ public static class MonitorMoveService
 
     private sealed class CaptionButton : Forms.NativeWindow
     {
+        internal IntPtr Target, Predecessor;
+        internal uint TargetPid;
+        internal Rectangle Bounds;
+        internal bool Topmost;
         internal Color Ink = Color.FromArgb(176,154,175);
         internal Color Background = Color.Transparent;
         private Size _surfaceSize;
@@ -363,7 +421,7 @@ public static class MonitorMoveService
             {
                 Caption = "BBL: Move to next monitor",
                 Style = unchecked((int)0x80000000u),
-                ExStyle = 0x08080088, // NOACTIVATE | LAYERED | TOOLWINDOW | TOPMOST
+                ExStyle = 0x08080080, // NOACTIVATE | LAYERED | TOOLWINDOW; Z band follows target
                 Width = 24, Height = 24
             });
         }
@@ -382,6 +440,9 @@ public static class MonitorMoveService
                 g.Clear(Background.A == 0 ? Color.FromArgb(1,0,0,0) : Background);
                 g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                // Optical alignment: raise the glyph about 3 DIPs without
+                // changing the already-working hit rectangle.
+                g.TranslateTransform(0,-h*0.12f);
                 using var pen = new Pen(Ink,Math.Max(1.25f,w/15f));
                 g.DrawRectangle(pen,w*.17f,h*.23f,w*.49f,h*.54f);
                 g.DrawLine(pen,w*.42f,h*.5f,w*.84f,h*.5f);
@@ -437,11 +498,11 @@ public static class MonitorMoveService
             {
                 case 0x21: m.Result = new IntPtr(3); return; // MA_NOACTIVATE
                 case 0x84: m.Result = new IntPtr(1); return; // HTCLIENT
-                case 0x201: Press(); m.Result = IntPtr.Zero; return;
-                case 0x202: Release(); m.Result = IntPtr.Zero; return;
+                case 0x201: Press(this); m.Result = IntPtr.Zero; return;
+                case 0x202: Release(this); m.Result = IntPtr.Zero; return;
                 case 0x215: // WM_CAPTURECHANGED
-                    if (_pressedTarget != IntPtr.Zero && m.LParam != Handle)
-                    { _pressedTarget = IntPtr.Zero; _pressedPid = 0; QueueRefresh(); }
+                    if (ReferenceEquals(_pressed,this) && m.LParam != Handle)
+                    { _pressed = null; _pressedTarget = IntPtr.Zero; _pressedPid = 0; QueueRefresh(); }
                     m.Result = IntPtr.Zero; return;
                 case 0x14: m.Result = new IntPtr(1); return;
                 case 0xF: // WM_PAINT — pixels supplied by UpdateLayeredWindow
@@ -493,6 +554,9 @@ public static class MonitorMoveService
     [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc,ref BitmapInfoHeader info,uint usage,out IntPtr pixels,IntPtr section,uint offset);
     [DllImport("user32.dll",SetLastError=true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr dest,ref Point position,ref Size size,IntPtr source,ref Point origin,uint key,ref BlendFunction blend,uint flags);
+    private delegate bool EnumWindowsProc(IntPtr hwnd,IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback,IntPtr parameter);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     private delegate void WinEventProc(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint pid,uint thread,uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
@@ -535,6 +599,9 @@ internal static class MonitorMovePolicy
         var bounds = new Rectangle(caption.Left-size-gap,row.Top+(row.Height-size)/2,size,size);
         return visible.Contains(bounds) && !caption.IntersectsWith(bounds) ? bounds : Rectangle.Empty;
     }
+
+    internal static bool Exposed(Rectangle button,IEnumerable<Rectangle> higherWindows) =>
+        !button.IsEmpty && !higherWindows.Any(r=>r.IntersectsWith(button));
 
     internal static Rectangle Scale(Rectangle window,Rectangle source,Rectangle destination)
     {

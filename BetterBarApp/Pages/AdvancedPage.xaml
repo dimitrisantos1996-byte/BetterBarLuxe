@@ -91,7 +91,7 @@
                 <StackPanel>
                     <TextBlock Text="Move window to next monitor (experimental)" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="Show a small accent-coloured arrow button beside the active window's standard titlebar controls. Click to cycle monitors. Maximised windows stay maximised; windowed apps scale to the next monitor's working area."/>
+                               Text="Show a small accent-coloured arrow button beside exposed standard titlebar controls on visible windows. Click to cycle monitors. Maximised windows stay maximised; windowed apps scale to the next monitor's working area."/>
                 </StackPanel>
             </ui:CardControl.Header>
             <StackPanel>
