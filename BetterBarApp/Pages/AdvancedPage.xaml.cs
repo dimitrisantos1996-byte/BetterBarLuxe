@@ -20,6 +20,7 @@ public partial class AdvancedPage : Page
         _renderModeReady = true;
         RefreshResources();
         RefreshStart11Status();
+        RefreshQuickSettingsStatus();
         InitUpdateCard();
     }
 
@@ -156,6 +157,36 @@ public partial class AdvancedPage : Page
     {
         try { System.Windows.Clipboard.SetText(Start11MenuIntegration.Diagnostics); } catch { }
         RefreshStart11Status();
+    }
+
+    private void RefreshQuickSettingsStatus() => QuickSettingsStatus.Text = QuickSettingsPositioning.Status;
+
+    private void QuickSettingsCapture_Click(object sender, RoutedEventArgs e)
+    {
+        QuickSettingsPositioning.Capture(RefreshQuickSettingsStatus);
+        RefreshQuickSettingsStatus();
+    }
+
+    private void QuickSettingsApprove_Click(object sender, RoutedEventArgs e)
+    {
+        var candidate = QuickSettingsPositioning.CandidateDescription;
+        if (candidate != null && MessageBox.Show(Window.GetWindow(this)!,
+            "Only approve if the actual Windows Quick Settings panel was open during capture.\n\n" + candidate,
+            "Confirm Quick Settings", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            QuickSettingsPositioning.ApproveCapture();
+        RefreshQuickSettingsStatus();
+    }
+
+    private void QuickSettingsReset_Click(object sender, RoutedEventArgs e)
+    {
+        QuickSettingsPositioning.ResetCalibration();
+        RefreshQuickSettingsStatus();
+    }
+
+    private void QuickSettingsDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Windows.Clipboard.SetText(QuickSettingsPositioning.Diagnostics); } catch { }
+        RefreshQuickSettingsStatus();
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

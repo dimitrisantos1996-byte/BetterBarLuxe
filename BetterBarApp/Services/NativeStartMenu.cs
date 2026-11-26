@@ -33,6 +33,7 @@ public static class NativeStartMenu
             ReferenceEquals(source, last))
         {
             _quickSettingsOpenedFromBbl = false;
+            QuickSettingsPositioning.CancelPending();
             // Clicking the taskbar already light-dismisses the native popup
             // on normal Windows 11 configurations. Do NOT send Win+A here.
             // If the shell window retained focus, Escape closes it safely.
@@ -47,7 +48,13 @@ public static class NativeStartMenu
 
         _quickSettingsSource = new WeakReference<FrameworkElement>(source);
         _quickSettingsOpenedFromBbl = true;
-        OpenWindowsQuickSettings();
+        // Anchor only explicit BBL speaker-button openings; ordinary Win+A remains native.
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background,
+            new Action(() =>
+            {
+                QuickSettingsPositioning.Begin(source);
+                SendChord(VkLWin, VkA);
+            }));
     }
 
     private static bool IsQuickSettingsForeground()

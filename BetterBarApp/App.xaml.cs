@@ -134,6 +134,7 @@ namespace BetterBarApp
         {
             try { WinKeyHook.Uninstall(); } catch { }
             try { Start11MenuIntegration.Disable(); } catch { }
+            try { QuickSettingsPositioning.Shutdown(); } catch { }
             try { ScreenIdentifyOverlay.Shared.Hide(); } catch { }
             try { TrayHostService.Shutdown(); } catch { }
             // Restore the Explorer taskbar first — if Save() ever throws,
