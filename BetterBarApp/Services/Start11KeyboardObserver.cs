@@ -3,12 +3,12 @@ using System.Windows.Threading;
 
 namespace BetterBarApp.Services;
 
-internal enum Start11KeyIntent { WinTap, CtrlEscape, Shortcut }
+internal enum Start11KeyIntent { WinTap, CtrlEscape, Shortcut, RunChord, RunReleased }
 
 /// <summary>In-memory gesture classifier; does not retain ordinary keys or text.</summary>
 internal sealed class Start11GestureState
 {
-    private bool _leftWin, _rightWin, _combo, _ctrlEscape;
+    private bool _leftWin, _rightWin, _combo, _ctrlEscape, _runChord;
     internal bool WinHeld => _leftWin || _rightWin;
     internal bool ShortcutHeld => WinHeld && _combo;
 
@@ -17,22 +17,25 @@ internal sealed class Start11GestureState
         if (vk is 0x5B or 0x5C)
         {
             bool wasHeld = _leftWin || _rightWin;
-            if (down && !wasHeld) _combo = ctrl || alt || shift;
+            if (down && !wasHeld) { _combo = ctrl || alt || shift; _runChord = false; }
             if (vk == 0x5B) _leftWin = down; else _rightWin = down;
             if (down)
-                return _combo ? Start11KeyIntent.Shortcut : null;
+                return _combo && !_runChord ? Start11KeyIntent.Shortcut : null;
             if (wasHeld && !_leftWin && !_rightWin)
             {
-                var result = _combo ? Start11KeyIntent.Shortcut : Start11KeyIntent.WinTap;
-                _combo = false;
+                var result = _runChord ? Start11KeyIntent.RunReleased : _combo ? Start11KeyIntent.Shortcut : Start11KeyIntent.WinTap;
+                _combo = false; _runChord = false;
                 return result;
             }
             return null;
         }
         if (down && (_leftWin || _rightWin))
         {
+            if (_runChord && vk == 0x52 && !ctrl && !alt && !shift) return null;
+            bool run = !_combo && vk == 0x52 && !ctrl && !alt && !shift;
             _combo = true;
-            return Start11KeyIntent.Shortcut;
+            _runChord = run;
+            return run ? Start11KeyIntent.RunChord : Start11KeyIntent.Shortcut;
         }
         if (vk == 0x1B)
         {
@@ -49,7 +52,7 @@ internal sealed class Start11GestureState
 
 /// <summary>Passive WH_KEYBOARD_LL observer. Always forwards every event; never injects or suppresses keys.
 /// Installed only while the owner-enabled calibrated Start11 integration is active.
-/// No key codes are logged, stored or transmitted; only three gesture categories are emitted.</summary>
+/// No key codes are logged, stored or transmitted; only Start/shortcut gesture categories are emitted.</summary>
 internal static class Start11KeyboardObserver
 {
     private static IntPtr _hook;
@@ -58,7 +61,8 @@ internal static class Start11KeyboardObserver
     private static Action<Start11KeyIntent>? _sink;
     private static Dispatcher? _dispatcher;
     private static int _generation;
-    private static long _shortcutUntil;
+    private static long _shortcutUntil, _runReleasedUntil;
+    internal static bool RunReleaseReady => !_state.WinHeld && Environment.TickCount64 < _runReleasedUntil;
     internal static bool WinHeld => _state.WinHeld;
     internal static bool ShortcutHeld => _state.ShortcutHeld;
     // Updated inside the hook before dispatching notifications: a queued menu
@@ -71,7 +75,7 @@ internal static class Start11KeyboardObserver
         if (_hook != IntPtr.Zero) return true;
         _dispatcher = System.Windows.Application.Current.Dispatcher;
         _state = new();
-        _shortcutUntil = 0;
+        _shortcutUntil = _runReleasedUntil = 0;
         // If installed during an existing chord, mark it as a shortcut rather than a tap.
         if (Held(0x5B)) _state.Observe(0x5B,true,true,false,false);
         if (Held(0x5C)) _state.Observe(0x5C,true,true,false,false);
@@ -84,7 +88,7 @@ internal static class Start11KeyboardObserver
         ++_generation;
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
-        _sink = null; _dispatcher = null; _state = new(); _shortcutUntil = 0;
+        _sink = null; _dispatcher = null; _state = new(); _shortcutUntil = _runReleasedUntil = 0;
     }
 
     private static IntPtr Callback(int code, IntPtr message, IntPtr data)
@@ -100,7 +104,10 @@ internal static class Start11KeyboardObserver
                 {
                     int vk = (int)key.Vk;
                     var intent = _state.Observe(vk, down, Held(0x11), Held(0x12), Held(0x10));
-                    if (intent == Start11KeyIntent.Shortcut) _shortcutUntil = Environment.TickCount64 + 1200;
+                    // Any new physical key press after release invalidates a pending recovery.
+                    if (down) _runReleasedUntil = 0;
+                    if (intent == Start11KeyIntent.RunReleased) _runReleasedUntil = Environment.TickCount64 + 650;
+                    if (intent is Start11KeyIntent.Shortcut or Start11KeyIntent.RunChord or Start11KeyIntent.RunReleased) _shortcutUntil = Environment.TickCount64 + 1200;
                     else if (intent is Start11KeyIntent.WinTap or Start11KeyIntent.CtrlEscape) _shortcutUntil = 0;
                     if (intent is { } i && _dispatcher is { } dispatcher && !dispatcher.HasShutdownStarted)
                     {
