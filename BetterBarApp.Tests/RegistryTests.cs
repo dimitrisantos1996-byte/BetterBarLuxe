@@ -19,6 +19,22 @@ public class ItemTypeRegistryTests
         }
     }
 
+    [Theory]
+    [InlineData(ItemTypes.Launcher, "Launcher", "App Shortcuts")]
+    [InlineData(ItemTypes.TaskButtons, "Task Buttons", "Running Apps")]
+    public void Renamed_items_preserve_keys_and_migrate_old_labels(string key, string oldName, string newName)
+    {
+        var registration = Assert.Single(ItemTypeRegistry.Types.Where(t => t.Key == key));
+        Assert.Equal(newName, registration.DisplayName);
+        var item = registration.Factory();
+        Assert.Equal(newName, item.DisplayName);
+        item.DisplayName = oldName;
+        Assert.Equal(newName, item.DisplayName);
+        item.DisplayName = "My custom label";
+        Assert.Equal("My custom label", item.DisplayName);
+        Assert.Equal(key, item.TypeKey);
+    }
+
     [Fact]
     public void Keys_are_unique()
     {

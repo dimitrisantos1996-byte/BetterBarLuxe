@@ -15,10 +15,10 @@ public static class ThemeSchema
     public static IReadOnlyList<ThemeKey> Keys { get; } =
     [
         new("PanelBackground",        "Panel background",          ThemeKeyKind.Color,        "Taskbar"),
-        new("TaskButtonCornerRadius", "Task button corner radius", ThemeKeyKind.CornerRadius, "Taskbar"),
-        new("TaskBtnFg",              "Task button text",          ThemeKeyKind.Color,        "Taskbar"),
-        new("TaskBtnHoverBg",         "Task button hover",         ThemeKeyKind.Color,        "Taskbar"),
-        new("TaskBtnActiveBg",        "Task button active",        ThemeKeyKind.Color,        "Taskbar"),
+        new("TaskButtonCornerRadius", "Running app button corner radius", ThemeKeyKind.CornerRadius, "Taskbar"),
+        new("TaskBtnFg",              "Running app button text",          ThemeKeyKind.Color,        "Taskbar"),
+        new("TaskBtnHoverBg",         "Running app button hover",         ThemeKeyKind.Color,        "Taskbar"),
+        new("TaskBtnActiveBg",        "Running app button active",        ThemeKeyKind.Color,        "Taskbar"),
         new("TaskBtnUnselectedAccent","Unselected accent (default)",ThemeKeyKind.Color,       "Taskbar"),
         new("PanelSeparator",         "Separator line",            ThemeKeyKind.Color,        "Taskbar"),
 

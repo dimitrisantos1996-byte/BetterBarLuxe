@@ -9,7 +9,7 @@ public partial class LauncherItem : BarItem
     public LauncherItem()
     {
         TypeKey     = ItemTypes.Launcher;
-        DisplayName = "Launcher";
+        DisplayName = "App Shortcuts";
     }
 
     // Stable identity for this launcher, used to key its private quick-launch folder (see

@@ -3,7 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:controls="clr-namespace:BetterBarApp.Controls"
-      Title="Task Buttons">
+      Title="Running Apps">
     <Grid Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -13,7 +13,7 @@
 
         <ui:Button Grid.Row="0" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowLeft24}"
                    Content="Back" Click="Back_Click" Margin="0,0,0,8" HorizontalAlignment="Left"/>
-        <TextBlock Grid.Row="1" Text="Task Buttons" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
+        <TextBlock Grid.Row="1" Text="Running Apps" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
 
         <ScrollViewer x:Name="PageScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel>
@@ -34,7 +34,7 @@
                 <ui:CardControl Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>
-                            <TextBlock Text="Task button labels" FontWeight="SemiBold"/>
+                            <TextBlock Text="Running app labels" FontWeight="SemiBold"/>
                             <TextBlock TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        Text="Auto uses icons only on narrow vertical bars, with labels on horizontal bars. Select an explicit mode to override it; hover previews still show window titles."/>
@@ -76,7 +76,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="Task icon size (px)" FontWeight="SemiBold"/>
-                            <TextBlock Text="Size of the app icon inside each task button (4–64 px). Large icons scale down to fit narrower buttons; works on horizontal and vertical taskbars."
+                            <TextBlock Text="Size of the app icon inside each running app button (4–64 px). Large icons scale down to fit narrower buttons; works on horizontal and vertical taskbars."
                                        TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>

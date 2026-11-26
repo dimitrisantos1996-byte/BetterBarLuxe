@@ -3,7 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:controls="clr-namespace:BetterBarApp.Controls"
-      Title="Launcher">
+      Title="App Shortcuts">
     <Grid Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -13,7 +13,7 @@
 
         <ui:Button Grid.Row="0" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowLeft24}"
                    Content="Back" Click="Back_Click" Margin="0,0,0,8" HorizontalAlignment="Left"/>
-        <TextBlock Grid.Row="1" Text="Launcher" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
+        <TextBlock Grid.Row="1" Text="App Shortcuts" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
 
         <ScrollViewer x:Name="PageScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel>
@@ -21,7 +21,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="Source folder" FontWeight="SemiBold"/>
-                            <TextBlock Text="Files in this folder become launcher icons."
+                            <TextBlock Text="Files in this folder become app shortcut icons."
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                         </StackPanel>
                     </ui:CardControl.Header>

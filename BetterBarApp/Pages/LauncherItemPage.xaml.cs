@@ -39,7 +39,7 @@ public partial class LauncherItemPage : Page
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Select launcher source folder" };
+        var dlg = new OpenFolderDialog { Title = "Select app shortcuts source folder" };
         if (Directory.Exists(DirectoryBox.Text)) dlg.InitialDirectory = DirectoryBox.Text;
         if (dlg.ShowDialog(Window.GetWindow(this)) == true)
         {
@@ -75,7 +75,7 @@ public partial class LauncherItemPage : Page
         {
             MessageBox.Show(Window.GetWindow(this),
                 "That folder does not exist or cannot be accessed. Choose an existing folder.",
-                "BBL launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "BBL App Shortcuts", MessageBoxButton.OK, MessageBoxImage.Warning);
             DirectoryBox.Text = _item.SourceDirectory;
             return;
         }

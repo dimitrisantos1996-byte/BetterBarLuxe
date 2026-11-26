@@ -42,7 +42,7 @@
 
         <TextBlock DockPanel.Dock="Top" Margin="0,0,0,10" TextWrapping="Wrap"
                    FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Text="Search your apps, settings and documents — or browse for any file. A shortcut is added to this launcher's folder."/>
+                   Text="Search your apps, settings and documents — or browse for any file. A shortcut is added to this App Shortcuts folder."/>
 
         <TextBox x:Name="SearchBox" DockPanel.Dock="Top"
                  KeyDown="SearchBox_KeyDown" TextChanged="SearchBox_TextChanged"/>

@@ -119,7 +119,7 @@
             <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Automatic taskbar icon tint" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
-                    <TextBlock Text="Recolour running apps, launcher, tray and BBL's built-in icons. Original icons are preserved; disabling instantly restores their colours."
+                    <TextBlock Text="Recolour running apps, app shortcuts, tray and BBL's built-in icons. Original icons are preserved; disabling instantly restores their colours."
                                TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
                 <StackPanel Margin="0,12,0,0">

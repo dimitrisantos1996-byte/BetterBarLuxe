@@ -303,7 +303,7 @@ public partial class LauncherControl : UserControl
 
         if (created == null)
         {
-            MessageBox.Show("Could not add that item to the launcher.", "Add Item",
+            MessageBox.Show("Could not add that item to App Shortcuts.", "Add Item",
                             MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

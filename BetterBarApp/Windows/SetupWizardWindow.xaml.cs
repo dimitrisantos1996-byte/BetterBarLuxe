@@ -37,8 +37,8 @@ public partial class SetupWizardWindow : Wpf.Ui.Controls.FluentWindow
         [
             (StepWelcome,     "Welcome"),
             (StepStart,       "Start Button"),
-            (StepQuickLaunch, "Quick Launch"),
-            (StepTasks,       "Task Buttons"),
+            (StepQuickLaunch, "App Shortcuts"),
+            (StepTasks,       "Running Apps"),
             (StepAudio,       "Audio Control"),
             (StepTray,        "System Tray"),
             (StepClock,       "Clock"),
@@ -51,7 +51,7 @@ public partial class SetupWizardWindow : Wpf.Ui.Controls.FluentWindow
         ThemeList.ItemsSource   = ThemeService.Available.Select(t => t.Name).ToList();
         ThemeList.SelectedItem  = _model.ThemeName;
 
-        // Re-validate the Quick Launch step whenever its inclusion or folder changes so Next can't be
+        // Re-validate the App Shortcuts step whenever its inclusion or folder changes so Next can't be
         // clicked with the item enabled but no folder chosen.
         _model.PropertyChanged += (_, e) =>
         {
@@ -83,7 +83,7 @@ public partial class SetupWizardWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>
-    /// On the Quick Launch step, requires a folder before Next when the item is included: disables Next
+    /// On the App Shortcuts step, requires a folder before Next when the item is included: disables Next
     /// and shows the inline warning. A no-op (Next enabled) on every other step.
     /// </summary>
     private void RefreshQuickLaunchValidation()
@@ -122,7 +122,7 @@ public partial class SetupWizardWindow : Wpf.Ui.Controls.FluentWindow
 
     private void BrowseQuickLaunch_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Select the Quick Launch shortcuts folder" };
+        var dlg = new OpenFolderDialog { Title = "Select the App Shortcuts shortcuts folder" };
         if (dlg.ShowDialog() == true)
             _model.QuickLaunchFolder = dlg.FolderName;
     }
@@ -142,9 +142,9 @@ public partial class SetupWizardWindow : Wpf.Ui.Controls.FluentWindow
         if (_model.IncludeQuickLaunch)
         {
             var folder = string.IsNullOrWhiteSpace(_model.QuickLaunchFolder) ? "(no folder yet)" : _model.QuickLaunchFolder;
-            sb.AppendLine($"• Quick Launch — {folder}.");
+            sb.AppendLine($"• App Shortcuts — {folder}.");
         }
-        sb.AppendLine($"• Task Buttons — {(_model.TaskAllMonitors ? "all monitors" : "this monitor")}.");
+        sb.AppendLine($"• Running Apps — {(_model.TaskAllMonitors ? "all monitors" : "this monitor")}.");
         if (_model.IncludeAudio)
         {
             var which = new List<string>();

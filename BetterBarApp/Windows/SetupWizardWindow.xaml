@@ -47,7 +47,7 @@
                                          HorizontalAlignment="Left" Value="{Binding HeightPx}"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,10,0,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="A taller bar gives every item more room, and it matters most for Quick Launch and Task Buttons: both can use more than one row, and each row takes an equal share of the bar's height. So on a short bar the icons and buttons get small fast — under about 60px, more than one row looks cramped. If you plan to use two rows anywhere, 60px or more is a good starting point; a single-row bar is comfortable around 40px."/>
+                               Text="A taller bar gives every item more room, and it matters most for App Shortcuts and Running Apps: both can use more than one row, and each row takes an equal share of the bar's height. So on a short bar the icons and buttons get small fast — under about 60px, more than one row looks cramped. If you plan to use two rows anywhere, 60px or more is a good starting point; a single-row bar is comfortable around 40px."/>
                 </StackPanel>
             </ScrollViewer>
 
@@ -63,13 +63,13 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 2 · Quick Launch -->
+            <!-- 2 · App Shortcuts -->
             <ScrollViewer x:Name="StepQuickLaunch" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel>
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="A Quick Launch area shows a grid of shortcuts from a folder you choose. This is optional."/>
-                    <ui:ToggleSwitch Content="Include a Quick Launch area" Margin="0,0,0,10"
+                               Text="A App Shortcuts area shows a grid of shortcuts from a folder you choose. This is optional."/>
+                    <ui:ToggleSwitch Content="Include a App Shortcuts area" Margin="0,0,0,10"
                                      IsChecked="{Binding IncludeQuickLaunch}"/>
                     <StackPanel IsEnabled="{Binding IncludeQuickLaunch}">
                         <TextBlock Text="Shortcuts folder" FontWeight="SemiBold" Margin="0,4,0,4"/>
@@ -84,7 +84,7 @@
                         </Grid>
                         <TextBlock x:Name="QuickLaunchWarning" Margin="0,6,0,0" TextWrapping="Wrap"
                                    Visibility="Collapsed" Foreground="#FFE0A030"
-                                   Text="Choose a shortcuts folder to continue (or turn off Quick Launch above)."/>
+                                   Text="Choose a shortcuts folder to continue (or turn off App Shortcuts above)."/>
                         <TextBlock Text="Rows" FontWeight="SemiBold" Margin="0,12,0,4"/>
                         <controls:NumericBox Minimum="1" Maximum="3" Step="1" MinWidth="120"
                                              HorizontalAlignment="Left" Value="{Binding QuickLaunchRows}"/>
@@ -95,12 +95,12 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 3 · Task Buttons -->
+            <!-- 3 · Running Apps -->
             <ScrollViewer x:Name="StepTasks" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel>
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="Task Buttons show one button per open window, like the classic taskbar. They grow to fill the free space on the bar."/>
+                               Text="Running Apps show one button per open window, like the classic taskbar. They grow to fill the free space on the bar."/>
                     <CheckBox Content="Show windows from all monitors (off = this monitor only)"
                               Margin="0,4" IsChecked="{Binding TaskAllMonitors}"/>
                     <TextBlock Text="Rows" FontWeight="SemiBold" Margin="0,12,0,4"/>
@@ -108,7 +108,7 @@
                                          HorizontalAlignment="Left" Value="{Binding TaskRows}"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,10,0,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="Task buttons stack into this many rows, and each row takes an equal slice of the bar's height — so more rows means shorter buttons. When the bar fills up, buttons first shrink toward their minimum width and then wrap into the extra rows. On a bar shorter than about 60px, more than one row looks quite small — you can raise the bar height on the first page."/>
+                               Text="Running app buttons stack into this many rows, and each row takes an equal slice of the bar's height — so more rows means shorter buttons. When the bar fills up, buttons first shrink toward their minimum width and then wrap into the extra rows. On a bar shorter than about 60px, more than one row looks quite small — you can raise the bar height on the first page."/>
                 </StackPanel>
             </ScrollViewer>
 

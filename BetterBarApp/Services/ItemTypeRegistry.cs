@@ -8,8 +8,8 @@ public static class ItemTypeRegistry
 {
     private static readonly List<ItemTypeInfo> _types =
     [
-        new(ItemTypes.Launcher,    "Launcher",     () => new LauncherItem()),
-        new(ItemTypes.TaskButtons, "Task Buttons", () => new TaskButtonsItem()),
+        new(ItemTypes.Launcher,    "App Shortcuts",     () => new LauncherItem()),
+        new(ItemTypes.TaskButtons, "Running Apps", () => new TaskButtonsItem()),
         new(ItemTypes.Separator,   "Separator",    () => new SeparatorItem()),
         new(ItemTypes.StartButton, "Windows / Start11 Button", () => new StartButtonItem
         {

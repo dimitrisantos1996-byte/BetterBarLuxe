@@ -8,7 +8,7 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     public TaskButtonsItem()
     {
         TypeKey     = ItemTypes.TaskButtons;
-        DisplayName = "Task Buttons";
+        DisplayName = "Running Apps";
     }
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private int  _rows           = 1;
@@ -43,7 +43,7 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     // order (earlier = higher priority). Unmatched buttons keep their natural order.
     [ObservableProperty] private string _priorityOrder = "";
 
-    // Task buttons are the one item that shrinks below content size to fit the panel.
+    // Running app buttons are the one item that shrinks below content size to fit the panel.
     [JsonIgnore] public override bool Shrinkable => true;
 
     [JsonIgnore]

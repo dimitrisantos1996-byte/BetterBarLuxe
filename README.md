@@ -2,7 +2,7 @@
 
 A configurable **Windows 10/11 taskbar replacement** for the desktop, built on WPF (.NET 8).
 BBL docks one or more bars to the top or bottom edge of any monitor and fills them
-with the widgets you choose: start button, task buttons, system tray, clock, launchers,
+with the widgets you choose: start button, running apps, system tray, clock, app shortcuts,
 audio controls and more, all themeable and laid out exactly how you like.  Some inspiration
 taken from XFCE panels in the design of this system.
 
@@ -11,7 +11,7 @@ very frustrating over the years:
 
 1. Remove useful features (like quicklaunch)
 2. Create features that can be annoying to some (like me), but cannot be disabled (Like window 
-   previews on task button hover).
+   previews on running app button hover).
 
 There have been hacks through tools like ExplorerPatcher which brought back disabled but still
 present features, but those are beginning to disappear and become unsupported.
@@ -36,8 +36,8 @@ BBL in action.
   - [The settings app](#the-settings-app)
 - [Bar items](#bar-items)
   - [Start Button](#start-button)
-  - [Task Buttons](#task-buttons)
-  - [Launcher](#launcher)
+  - [Running Apps](#running-apps)
+  - [App Shortcuts](#app-shortcuts)
   - [System Tray](#system-tray)
   - [Clock](#clock)
   - [Audio Control](#audio-control)
@@ -146,7 +146,7 @@ every bar showing it.
 
 Add items to a bar definition and order them left-to-right. Each item type has its own
 settings page. Items are sized to their content; one item per bar may be set to **grow to
-fill** the remaining width, and **Task Buttons** additionally shrink to fit when space is tight.
+fill** the remaining width, and **Running Apps** additionally shrink to fit when space is tight.
 
 ### Start Button
 
@@ -166,7 +166,7 @@ list of pinned/recent entries.
 See also: [Keyboard](#keyboard) — the Windows key opens the leftmost start button on the
 primary monitor.
 
-### Task Buttons
+### Running Apps
 
 One persistent button per open window, like the classic taskbar.
 
@@ -185,7 +185,7 @@ One persistent button per open window, like the classic taskbar.
   close) plus BBL extras.
 - **Grow to fill** the bar's leftover space if desired.
 
-### Launcher
+### App Shortcuts
 
 A grid of shortcuts sourced from a folder you choose.
 
@@ -193,7 +193,7 @@ A grid of shortcuts sourced from a folder you choose.
 - **Reorder** icons by dragging; the order persists.
 - **Drag in** files from Explorer to add them as shortcuts.
 - **Right-click** gives the real Explorer shell context menu (Open, Copy, Properties, …) plus
-  a BBL **Hide** command to drop an item from the launcher without deleting the file.
+  a BBL **Hide** command to drop an item from App Shortcuts without deleting the file.
 
 ### System Tray
 
@@ -294,14 +294,14 @@ Fluent look). Two built-in themes ship:
 
 - **Dark** — a dark bar with light text (the default).
 - **Light** — the inverse: soft light surfaces with dark text. Blue is kept for accents,
-  selection, and the focused task button.
+  selection, and the focused running app button.
 
 You can also create **custom themes** in the **theme editor** (Settings → Appearance → open
 editor):
 
-- Edit every palette entry — panel background, task-button text/hover/active, the default
+- Edit every palette entry — panel background, running app button text/hover/active, the default
   unselected accent, separators, start-menu colours, accent colours, dialog colours — plus the
-  task-button corner radius. Colours support alpha where it makes sense.
+  running app button corner radius. Colours support alpha where it makes sense.
 - **Clone** any theme (including the built-ins) into an editable copy, **rename**, **import**,
   **export**, and **delete** your own themes. Edits preview live.
 

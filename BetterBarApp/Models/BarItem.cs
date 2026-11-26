@@ -16,7 +16,22 @@ namespace BetterBarApp.Models;
 public abstract partial class BarItem : ObservableObject
 {
     [ObservableProperty] private string _typeKey     = string.Empty;
-    [ObservableProperty] private string _displayName = "New Item";
+    private string _displayName = "New Item";
+    public string DisplayName
+    {
+        get => _displayName;
+        set => SetProperty(ref _displayName, NormalizeDisplayName(value));
+    }
+
+    // Older saved layouts and imported configurations contain the old names.
+    // Preserve the serialized type discriminator and any genuinely custom labels.
+    private string NormalizeDisplayName(string value)
+    {
+        if (this is LauncherItem && (string.Equals(value, "Launcher", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(value, "Quick Launch", StringComparison.OrdinalIgnoreCase))) return "App Shortcuts";
+        if (this is TaskButtonsItem && string.Equals(value, "Task Buttons", StringComparison.OrdinalIgnoreCase)) return "Running Apps";
+        return value;
+    }
 
     /// <summary>
     /// One-line summary of the item's current settings, shown in column 2 of the
@@ -29,7 +44,7 @@ public abstract partial class BarItem : ObservableObject
     /// <summary>
     /// Internal sizing hint (not persisted, not user-facing): when the panel's items
     /// overflow the available width, shrinkable items are scaled down proportionally to
-    /// make everything fit. Most items are fixed-width; only Task Buttons shrinks.
+    /// make everything fit. Most items are fixed-width; only Running Apps shrinks.
     /// </summary>
     [JsonIgnore]
     public virtual bool Shrinkable => false;

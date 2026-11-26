@@ -22,10 +22,10 @@ monitor, pick an edge, stack the widgets you want in the order you want them.
 
 ---
 
-## Task buttons that behave like task buttons
+## Running Apps that behave like a classic taskbar
 
 <p align="center">
-  <img src="images/taskbar-buttons_weather_clock.png" alt="Task buttons in two rows with readable labels, next to a weather widget and clock." width="100%">
+  <img src="images/taskbar-buttons_weather_clock.png" alt="Running app buttons in two rows with readable labels, next to a weather widget and clock." width="100%">
 </p>
 
 One button per window. With a **label**. In **as many rows as you like**: one,
@@ -41,7 +41,7 @@ it focuses. Click it again, it minimizes. Like it's supposed to.
 ## A start menu that searches, and only searches
 
 <p align="center">
-  <img src="images/start-button.png" alt="BetterBar's start menu: typing 'power' returns grouped results: a launcher shortcut, Windows settings pages, and documents." width="352">
+  <img src="images/start-button.png" alt="BetterBar's start menu: typing 'power' returns grouped results: an app shortcut, Windows settings pages, and documents." width="352">
 </p>
 
 Type. Get results. Launch. The menu searches your apps, Windows settings pages,
@@ -56,12 +56,12 @@ opens it, and every Win+key combo (Win+E, Win+R, ...) still passes through untou
 ## Quick Launch. Remember Quick Launch?
 
 <p align="center">
-  <img src="images/the-launcher.png" alt="A launcher: a two-row grid of one-click app shortcuts sitting next to the start button.">
+  <img src="images/the-launcher.png" alt="An App Shortcuts widget: a two-row grid of one-click app shortcuts sitting next to the start button.">
 </p>
 
 Microsoft deleted it in Windows 7, left a registry seance to bring it back, then
 took even that away when Windows 11 dropped taskbar toolbars. BetterBar just...
-has it. A **Launcher** is a grid of one-click shortcuts sourced from any folder you
+has it. An **App Shortcuts** widget is a grid of one-click shortcuts sourced from any folder you
 choose: set the rows, icon size, and spacing, **drag to reorder** (the order sticks),
 and **drag files in** from Explorer to add them. Right-click gives you the real
 Explorer context menu (Open, Copy, Properties, ...) plus a Hide command for icons
@@ -110,7 +110,7 @@ themed calendar flyout when clicked.
 ## Configured, not "customized within approved limits"
 
 <p align="center">
-  <img src="images/typical_config_screen.png" alt="The Fluent settings window showing the Task Buttons page: rows, button width, spacing, priority order, accent bar options." width="740">
+  <img src="images/typical_config_screen.png" alt="The Fluent settings window showing the Running Apps page: rows, button width, spacing, priority order, accent bar options." width="740">
 </p>
 
 Every widget has a settings page like this one, in a single Fluent settings window.
@@ -134,7 +134,7 @@ Not pictured above, but in the box:
 - **Audio Control**: speaker and mic buttons with live level meters (smoothed and
   auto-scaled), device-picker flyouts, and a volume slider.
 - **Themes**: dark and light built in, plus a full theme editor: every palette entry,
-  down to the task-button corner radius. Import and export your creations.
+  down to the running app button corner radius. Import and export your creations.
 - **Separators**: including grow-to-fill spacers to push things to the far edge.
 
 ## Get it
