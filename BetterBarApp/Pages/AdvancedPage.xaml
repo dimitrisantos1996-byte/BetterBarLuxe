@@ -94,7 +94,10 @@
                                Text="Show a small accent-coloured arrow button beside the active window's standard titlebar controls. Click to cycle monitors. Maximised windows stay maximised; windowed apps scale to the next monitor's working area."/>
                 </StackPanel>
             </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="MonitorMoveToggle" Click="MonitorMove_Toggled"/>
+            <StackPanel>
+                <ui:ToggleSwitch x:Name="MonitorMoveToggle" Click="MonitorMove_Toggled"/>
+                <ui:Button Content="Copy diagnostics" Click="MonitorMoveDiagnostics_Click" Margin="0,6,0,0"/>
+            </StackPanel>
         </ui:CardControl>
 
         <ui:CardControl Margin="0,0,0,8">

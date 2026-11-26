@@ -12,7 +12,10 @@ public static class MonitorMoveService
     private const uint ForegroundEvent = 3, DestroyEvent = 0x8001, HideEvent = 0x8003, LocationEvent = 0x800B;
     private const uint NoActivate = 0x10, NoZOrder = 4, Async = 0x4000, Show = 0x40;
     private static readonly WinEventProc EventProc = OnEvent;
-    private static IntPtr _foregroundHook, _objectHook, _target;
+    private static IntPtr _foregroundHook, _objectHook, _target, _observed;
+    private static readonly Queue<string> Log = new();
+    private static string? _lastDiagnostic;
+    public static string Diagnostics => "Monitor move button: " + (_enabled ? "enabled" : "disabled") + "\r\n" + string.Join("\r\n",Log);
     private static uint _targetPid;
     private static CaptionButton? _button;
     private static DispatcherTimer? _refresh, _move;
@@ -25,7 +28,7 @@ public static class MonitorMoveService
         try
         {
             _button = new CaptionButton();
-            _foregroundHook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, EventProc, 0, 0, 0x2);
+            _foregroundHook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, EventProc, 0, 0, 0);
             _objectHook = SetWinEventHook(DestroyEvent, LocationEvent, IntPtr.Zero, EventProc, 0, 0, 0x2);
             if (_foregroundHook == IntPtr.Zero || _objectHook == IntPtr.Zero)
             { Disable(); return; }
@@ -33,6 +36,7 @@ public static class MonitorMoveService
             ThemeService.PaletteChanged += ThemeChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
             ThemeChanged();
+            _observed = GetForegroundWindow();
             QueueRefresh();
         }
         catch { Disable(); }
@@ -47,7 +51,7 @@ public static class MonitorMoveService
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
         if (_objectHook != IntPtr.Zero) UnhookWinEvent(_objectHook);
-        _foregroundHook = _objectHook = _target = IntPtr.Zero;
+        _foregroundHook = _objectHook = _target = _observed = IntPtr.Zero;
         _targetPid = 0;
         _shownBounds = Rectangle.Empty;
         _button?.DestroyHandle(); _button = null;
@@ -71,15 +75,16 @@ public static class MonitorMoveService
 
     private static void OnEvent(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
     {
-        if (!_enabled || obj != 0 || child != 0 || hwnd == IntPtr.Zero) return;
+        if (!_enabled || hwnd == IntPtr.Zero || (evt != ForegroundEvent && (obj != 0 || child != 0))) return;
         try
         {
             if (evt == ForegroundEvent)
             {
+                _observed = GetForegroundWindow();
                 HideButton();
                 QueueRefresh();
             }
-            else if (hwnd == _target)
+            else if (hwnd == _target || hwnd == _observed)
             {
                 if (evt is DestroyEvent or HideEvent) HideButton();
                 if (evt is DestroyEvent or HideEvent or LocationEvent) QueueRefresh();
@@ -95,10 +100,15 @@ public static class MonitorMoveService
         if (_refresh != null) return;
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(30) };
         _refresh = timer;
+        int attempt = 0;
         timer.Tick += (_, _) =>
         {
-            timer.Stop(); _refresh = null;
-            if (_enabled && _move == null) RefreshButton();
+            if (!_enabled || _move != null) { timer.Stop(); _refresh = null; return; }
+            RefreshButton();
+            // Some apps publish their caption geometry after the focus/maximise event.
+            // Two bounded follow-up checks, even when the first attempt succeeded.
+            if (++attempt >= 3) { timer.Stop(); _refresh = null; }
+            else timer.Interval = TimeSpan.FromMilliseconds(attempt == 1 ? 90 : 180);
         };
         timer.Start();
     }
@@ -114,16 +124,22 @@ public static class MonitorMoveService
         try
         {
             var hwnd = GetForegroundWindow();
-            if (_button == null || Forms.Screen.AllScreens.Length < 2 ||
-                !TryTarget(hwnd, out uint pid, out var window, out var caption))
+            _observed = hwnd;
+            if (_button == null || Forms.Screen.AllScreens.Length < 2)
+            { HideButton(); return; }
+            if (!TryTarget(hwnd, out uint pid, out var window, out var caption))
             { HideButton(); return; }
             var screen = Forms.Screen.FromHandle(hwnd);
             uint dpi = GetDpiForWindow(hwnd);
+            // Caption bounds can include the invisible maximised resize border.
+            // Use the actual visible frame and monitor intersection for placement.
+            var frame = DwmGetRect(hwnd,9,out var visible,16) == 0 &&
+                visible.Rectangle.Width > 0 && visible.Rectangle.Height > 0 ? visible.Rectangle : window;
+            var available = Rectangle.Intersect(frame,screen.Bounds);
             int size = Math.Clamp((int)Math.Round(22 * (dpi == 0 ? 96 : dpi) / 96.0), 18, 64);
-            int gap = Math.Max(2,size/8);
-            var bounds = new Rectangle(caption.Left-size-gap, caption.Top+(caption.Height-size)/2,size,size);
-            if (!window.Contains(bounds) || !screen.Bounds.Contains(bounds) || bounds.IntersectsWith(caption))
-            { HideButton(); return; }
+            var bounds = MonitorMovePolicy.ButtonBounds(caption,available,size);
+            if (bounds.IsEmpty)
+            { Record($"placement rejected: hwnd={hwnd:X}; device={screen.DeviceName}; frame={frame}; caption={caption}; dpi={dpi}"); HideButton(); return; }
             if (_target == hwnd && _targetPid == pid && _shownBounds == bounds) return;
             _target = hwnd; _targetPid = pid; _shownBounds = bounds;
             // Never activate or change the foreign window's z-order. The tiny
@@ -131,8 +147,17 @@ public static class MonitorMoveService
             if (!SetWindowPos(_button.Handle, new IntPtr(-1), bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
             { HideButton(); return; }
             InvalidateRect(_button.Handle, IntPtr.Zero, false);
+            Record($"shown: hwnd={hwnd:X}; device={screen.DeviceName}; max={IsZoomed(hwnd)}; frame={frame}; caption={caption}; bounds={bounds}; dpi={dpi}");
         }
-        catch { HideButton(); }
+        catch (Exception ex) { Record("refresh failed: " + ex.GetType().Name); HideButton(); }
+    }
+
+    private static void Record(string line)
+    {
+        if (line == _lastDiagnostic) return;
+        _lastDiagnostic = line;
+        if (Log.Count >= 48) Log.Dequeue();
+        Log.Enqueue(DateTime.Now.ToString("HH:mm:ss") + " " + line);
     }
 
     private static bool TryTarget(IntPtr hwnd, out uint pid, out Rectangle window, out Rectangle caption)
@@ -142,19 +167,50 @@ public static class MonitorMoveService
         GetWindowThreadProcessId(hwnd,out pid);
         if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
         uint style = unchecked((uint)GetWindowLong(hwnd,-16)), ex = unchecked((uint)GetWindowLong(hwnd,-20));
-        // Standard caption, system menu, and sizing border or maximise button.
         if ((style & 0x00C00000u) != 0x00C00000u || (style & 0x00080000u) == 0 ||
             (style & 0x00050000u) == 0 || (ex & 0x08000080u) != 0 || GetWindow(hwnd,4) != IntPtr.Zero)
-            return false;
+        { Record($"ineligible caption: hwnd={hwnd:X}; style={style:X8}; ex={ex:X8}"); return false; }
         if (DwmGetInt(hwnd,14,out int cloak,4) == 0 && cloak != 0) return false;
-        if (!GetWindowRect(hwnd,out var r) || DwmGetRect(hwnd,5,out var cap,16) != 0) return false;
+        if (!GetWindowRect(hwnd,out var r)) return false;
         window = r.Rectangle;
-        var relative = cap.Rectangle;
-        if (relative.Width < 20 || relative.Height < 12 || relative.Height > 160 ||
-            relative.Left < 0 || relative.Top < 0 || relative.Right > window.Width || relative.Bottom > window.Height)
-            return false;
-        caption = relative; caption.Offset(window.Location);
-        return true;
+        var screen = Forms.Screen.FromHandle(hwnd);
+        var frame = DwmGetRect(hwnd,9,out var f,16) == 0 &&
+            f.Rectangle.Width > 0 && f.Rectangle.Height > 0 ? f.Rectangle : window;
+        var available = Rectangle.Intersect(frame,screen.Bounds);
+        uint dpi = GetDpiForWindow(hwnd);
+        if (dpi == 0) dpi = 96;
+        int size = Math.Clamp((int)Math.Round(22*dpi/96.0),18,64);
+        if (DwmGetRect(hwnd,5,out var cap,16) == 0)
+        {
+            var relative = cap.Rectangle;
+            if (relative.Width >= 20 && relative.Height >= 12 &&
+                relative.Height <= Math.Max(160,160*dpi/96) &&
+                relative.Left >= 0 && relative.Top >= 0 &&
+                relative.Right <= window.Width && relative.Bottom <= window.Height)
+            {
+                caption = relative; caption.Offset(window.Location);
+                if (!MonitorMovePolicy.ButtonBounds(caption,available,size).IsEmpty) return true;
+            }
+        }
+        // Standard-titlebar fallback. GetTitleBarInfo supplies a screen-space
+        // titlebar and visibility states. Reserve conservative button space;
+        // do not guess for windows with invisible/nonstandard captions.
+        var info = new TitleBarInfo { Size = (uint)Marshal.SizeOf<TitleBarInfo>() };
+        if (GetTitleBarInfo(hwnd,ref info) && (info.State0 & 0x18000u) == 0 &&
+            (info.State5 & 0x18000u) == 0 && (ex & 0x00400000u) == 0)
+        {
+            var title = Rectangle.Intersect(info.Bounds.Rectangle,available);
+            int count = 1 + ((style & 0x00030000u) != 0 ? 2 : 0) + ((ex & 0x400u) != 0 ? 1 : 0);
+            int reserved = count * Math.Max(GetSystemMetricsForDpi(30,dpi),(int)Math.Ceiling(48*dpi/96.0));
+            if (title.Height >= 12 && title.Width > reserved+size+8)
+            {
+                caption = new Rectangle(title.Right-reserved,title.Top,reserved,title.Height);
+                if (!MonitorMovePolicy.ButtonBounds(caption,available,size).IsEmpty)
+                { Record($"standard caption fallback: hwnd={hwnd:X}; device={screen.DeviceName}; title={title}"); return true; }
+            }
+        }
+        Record($"caption unavailable: hwnd={hwnd:X}; device={screen.DeviceName}; max={IsZoomed(hwnd)}; window={window}; visibleFrame={frame}; title={info.Bounds.Rectangle}; titleState={info.State0:X}; dpi={dpi}");
+        return false;
     }
 
     private static void Click()
@@ -279,6 +335,12 @@ public static class MonitorMoveService
         public int Left,Top,Right,Bottom;
         public readonly Rectangle Rectangle => System.Drawing.Rectangle.FromLTRB(Left,Top,Right,Bottom);
     }
+    [StructLayout(LayoutKind.Sequential)] private struct TitleBarInfo
+    {
+        public uint Size;
+        public NativeRect Bounds;
+        public uint State0,State1,State2,State3,State4,State5;
+    }
     [StructLayout(LayoutKind.Sequential)] private struct PaintStruct
     {
         public IntPtr Hdc;
@@ -302,6 +364,8 @@ public static class MonitorMoveService
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out NativeRect r);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd,out NativeRect r);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool GetTitleBarInfo(IntPtr hwnd,ref TitleBarInfo info);
+    [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index,uint dpi);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd,int cmd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
@@ -314,6 +378,16 @@ public static class MonitorMoveService
 
 internal static class MonitorMovePolicy
 {
+    internal static Rectangle ButtonBounds(Rectangle caption, Rectangle visible, int preferredSize)
+    {
+        var row = Rectangle.Intersect(caption,visible);
+        if (row.Width < 12 || row.Height < 12) return Rectangle.Empty;
+        int size = Math.Min(preferredSize,row.Height);
+        int gap = Math.Max(2,size/8);
+        var bounds = new Rectangle(caption.Left-size-gap,row.Top+(row.Height-size)/2,size,size);
+        return visible.Contains(bounds) && !caption.IntersectsWith(bounds) ? bounds : Rectangle.Empty;
+    }
+
     internal static Rectangle Scale(Rectangle window,Rectangle source,Rectangle destination)
     {
         if (source.Width<=0 || source.Height<=0 || destination.Width<=0 || destination.Height<=0)

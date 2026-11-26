@@ -117,6 +117,11 @@ public partial class AdvancedPage : Page
         else      TaskbarHider.ShowAll();
     }
 
+    private void MonitorMoveDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Windows.Clipboard.SetText(MonitorMoveService.Diagnostics); } catch { }
+    }
+
     private void MonitorMove_Toggled(object sender, RoutedEventArgs e)
     {
         AppPrefs.MonitorMoveButton = MonitorMoveToggle.IsChecked == true;
