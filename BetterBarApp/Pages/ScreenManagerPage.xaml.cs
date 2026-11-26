@@ -29,8 +29,11 @@ public partial class ScreenManagerPage : Page
     private void Reload()
     {
         ScreenService.Detect();
+        var names=MonitorFriendlyNames.Read();
         var monitors=ScreenService.AvailableMonitors.Select(m=>new MonitorOption(m.DeviceName,
-            $"{m.DeviceName} · {m.Bounds.Width} × {m.Bounds.Height}"+(m.IsPrimary?" · Windows primary":""))).ToList();
+            $"{names.GetValueOrDefault(m.DeviceName) ?? m.DeviceName} · {m.Bounds.Width} × {m.Bounds.Height}"+
+            (names.ContainsKey(m.DeviceName)?$" · {m.DeviceName.Replace(@"\\.\","")}":"")+
+            (m.IsPrimary?" · Windows primary":""))).ToList();
         _rows=ScreenService.EditableAssignments().Select(a=>
         {
             var options=monitors.ToList();

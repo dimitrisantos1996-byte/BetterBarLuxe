@@ -3,6 +3,16 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="Advanced">
+    <Page.Resources>
+        <Style x:Key="CompactDiagnosticsButton" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+        </Style>
+    </Page.Resources>
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24,12,24,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
@@ -68,14 +78,20 @@
         <Border Margin="0,0,0,8" Padding="12" BorderThickness="1" CornerRadius="6"
                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
-                <TextBlock Text="Start11 menu positioning (experimental)" FontWeight="SemiBold"/>
-                <TextBlock TextWrapping="Wrap" FontSize="12" Text="Enable the compatibility patch, click Capture, then immediately open Start11 with Win and leave it open for 5 seconds. Close the menu, return here, and confirm the captured identity. Reset restores the pixel fallback."/>
+                <TextBlock Text="Start11 Patch Calibration" FontWeight="SemiBold"/>
+                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0">
+                    <Run Text="1. Enable the Start11 Patch."/><LineBreak/>
+                    <Run Text="2. Click &quot;Capture (5 seconds)&quot;."/><LineBreak/>
+                    <Run Text="3. Immediately click the BBL Start Button or use the Windows Key."/><LineBreak/>
+                    <Run Text="4. Wait 5 seconds."/><LineBreak/>
+                    <Run Text="5. Dismiss the menu, and click &quot;Confirm captured menu&quot;."/>
+                </TextBlock>
                 <TextBlock x:Name="Start11Status" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,8"/>
                 <WrapPanel>
                     <ui:Button Content="Capture (5 seconds)" Click="Start11Capture_Click" Margin="0,0,6,6"/>
                     <ui:Button Content="Confirm captured menu" Click="Start11Approve_Click" Margin="0,0,6,6"/>
                     <ui:Button Content="Reset calibration" Click="Start11Reset_Click" Margin="0,0,6,6"/>
-                    <ui:Button Content="Copy diagnostics" Click="Start11Diagnostics_Click" Margin="0,0,6,6"/>
+                    <ui:Button Style="{StaticResource CompactDiagnosticsButton}" Content="Copy diagnostics" Click="Start11Diagnostics_Click" Margin="0,0,6,6"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -83,14 +99,19 @@
         <Border Margin="0,0,0,8" Padding="12" BorderThickness="1" CornerRadius="6"
                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
-                <TextBlock Text="Windows audio / network flyout positioning (experimental)" FontWeight="SemiBold"/>
-                <TextBlock TextWrapping="Wrap" FontSize="12" Text="Capture, press Win+A once, leave Quick Settings open for 5 seconds, dismiss it and confirm. Native speaker-button clicks then anchor Quick Settings beside that button. Reset restores normal Windows placement. Independent of Start11."/>
+                <TextBlock Text="Windows Audio Flyout Calibration" FontWeight="SemiBold"/>
+                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0">
+                    <Run Text="1. Click &quot;Capture (5 seconds)&quot;."/><LineBreak/>
+                    <Run Text="2. Immediately press Windows Key + A to open Quick Settings."/><LineBreak/>
+                    <Run Text="3. Wait 5 seconds."/><LineBreak/>
+                    <Run Text="4. Dismiss the flyout, and click &quot;Confirm captured flyout&quot;."/>
+                </TextBlock>
                 <TextBlock x:Name="QuickSettingsStatus" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,8"/>
                 <WrapPanel>
                     <ui:Button Content="Capture (5 seconds)" Click="QuickSettingsCapture_Click" Margin="0,0,6,6"/>
                     <ui:Button Content="Confirm captured flyout" Click="QuickSettingsApprove_Click" Margin="0,0,6,6"/>
                     <ui:Button Content="Reset calibration" Click="QuickSettingsReset_Click" Margin="0,0,6,6"/>
-                    <ui:Button Content="Copy diagnostics" Click="QuickSettingsDiagnostics_Click" Margin="0,0,6,6"/>
+                    <ui:Button Style="{StaticResource CompactDiagnosticsButton}" Content="Copy diagnostics" Click="QuickSettingsDiagnostics_Click" Margin="0,0,6,6"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -105,7 +126,7 @@
                 <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
                     <StackPanel>
                 <ui:ToggleSwitch x:Name="MonitorMoveToggle" Click="MonitorMove_Toggled"/>
-                <ui:Button Content="Copy diagnostics" Click="MonitorMoveDiagnostics_Click" Margin="0,6,0,0"/>
+                <ui:Button Style="{StaticResource CompactDiagnosticsButton}" Content="Copy diagnostics" Click="MonitorMoveDiagnostics_Click" Margin="0,6,0,0"/>
             </StackPanel>
                 </StackPanel>
             </StackPanel>
