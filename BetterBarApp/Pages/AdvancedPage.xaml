@@ -89,6 +89,17 @@
         <ui:CardControl Margin="0,0,0,8">
             <ui:CardControl.Header>
                 <StackPanel>
+                    <TextBlock Text="Move window to next monitor (experimental)" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="Show a small accent-coloured arrow button beside the active window's standard titlebar controls. Click to cycle monitors. Maximised windows stay maximised; windowed apps scale to the next monitor's working area."/>
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="MonitorMoveToggle" Click="MonitorMove_Toggled"/>
+        </ui:CardControl>
+
+        <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl.Header>
+                <StackPanel>
                     <TextBlock Text="Rendering mode" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12"
                                Text="Reduced GPU uses half-resolution blur captures; Hardware uses full resolution. Software moves WPF rendering to the CPU and can increase CPU/RAM use or affect Start11. Restart to apply."/>

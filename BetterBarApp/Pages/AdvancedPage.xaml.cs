@@ -16,6 +16,7 @@ public partial class AdvancedPage : Page
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
         Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
+        MonitorMoveToggle.IsChecked = AppPrefs.MonitorMoveButton;
         RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
         _renderModeReady = true;
         RefreshResources();
@@ -114,6 +115,14 @@ public partial class AdvancedPage : Page
         // Apply immediately.
         if (hide) TaskbarHider.HideAll();
         else      TaskbarHider.ShowAll();
+    }
+
+    private void MonitorMove_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.MonitorMoveButton = MonitorMoveToggle.IsChecked == true;
+        AppPrefs.Save();
+        if (AppPrefs.MonitorMoveButton) MonitorMoveService.Enable();
+        else MonitorMoveService.Disable();
     }
 
     private void Start11Compatibility_Toggled(object sender, RoutedEventArgs e)
