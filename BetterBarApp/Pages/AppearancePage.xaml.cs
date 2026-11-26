@@ -18,7 +18,7 @@ public partial class AppearancePage : Page
         ThemeSelector.ItemsSource  = ThemeService.Available.Select(t => t.Name).ToList();
         ThemeSelector.SelectedItem = ThemeService.Current.Name;
         TaskbarOpacityBox.Value = AppPrefs.TaskbarOpacity;
-        TaskbarBlurBox.IsChecked = AppPrefs.TaskbarBlur;
+        UpdateBackdropControls();
         BlurVisibilitySlider.Value = AppPrefs.TaskbarBlurVisibility;
         BlurVisibilityLabel.Text = $"{AppPrefs.TaskbarBlurVisibility}% ({PanelBackdropService.BlurRadius(AppPrefs.TaskbarBlurVisibility):0.#}px)";
         BlurTintSlider.Value = AppPrefs.TaskbarBlurTint;
@@ -51,15 +51,48 @@ public partial class AppearancePage : Page
     private void OnBlurStatusChanged() =>
         BlurStatusText.Text = PanelBackdropCapture.Status;
 
-    private void Backdrop_Changed(object sender, RoutedEventArgs e)
+    private void UpdateBackdropControls()
+    {
+        bool enabled = AppPrefs.TaskbarBackdropEnabled;
+        bool blur = enabled && AppPrefs.TaskbarBlur;
+        BackdropEnabledBox.IsChecked = enabled;
+        EnableBlurBox.IsChecked = blur;
+        TaskbarBlurBox.IsChecked = blur;
+        TransparencyCard.Visibility = enabled && !blur ? Visibility.Visible : Visibility.Collapsed;
+        BlurCard.Visibility = blur ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void BackdropEnabled_Changed(object sender, RoutedEventArgs e)
     {
         if (!_loaded) return;
+        AppPrefs.TaskbarBackdropEnabled = BackdropEnabledBox.IsChecked == true;
+        // Re-enabling always opens transparency. The user's previous opacity
+        // and all blur tuning values are retained.
+        AppPrefs.TaskbarBlur = false;
+        UpdateBackdropControls();
+        SaveBackdrop();
+    }
+
+    private void BlurMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || !AppPrefs.TaskbarBackdropEnabled) return;
+        AppPrefs.TaskbarBlur = ReferenceEquals(sender, EnableBlurBox)
+            ? EnableBlurBox.IsChecked == true : TaskbarBlurBox.IsChecked == true;
+        UpdateBackdropControls();
+        SaveBackdrop();
+    }
+
+    private void TransparencyOpacity_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || !AppPrefs.TaskbarBackdropEnabled || AppPrefs.TaskbarBlur) return;
         int opacity = TaskbarOpacityBox.Value;
-        bool blur = TaskbarBlurBox.IsChecked == true;
-        if (AppPrefs.TaskbarOpacity == opacity && AppPrefs.TaskbarBlur == blur)
-            return;
+        if (AppPrefs.TaskbarOpacity == opacity) return;
         AppPrefs.TaskbarOpacity = opacity;
-        AppPrefs.TaskbarBlur = blur;
+        SaveBackdrop();
+    }
+
+    private static void SaveBackdrop()
+    {
         AppPrefs.Save();
         PanelManager.RefreshBackdrops();
     }

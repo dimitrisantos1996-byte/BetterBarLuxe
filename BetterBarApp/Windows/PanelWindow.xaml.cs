@@ -123,7 +123,7 @@ public partial class PanelWindow : AppBarWindow
                 PanelBackdropService.BlurTint(
                     PanelBackdropService.AccentColour(),
                     AppPrefs.TaskbarBlurTint,
-                    AppPrefs.TaskbarOpacity));
+                    AppPrefs.EffectiveTaskbarOpacity));
             BlurColourOverlay.Visibility = Visibility.Visible;
             EnsureBlurEffect();
             StartCaptureBackdrop();

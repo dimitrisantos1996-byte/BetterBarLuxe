@@ -9,6 +9,23 @@ namespace BetterBarApp.Tests;
 public class PanelBlurModelTests
 {
     [Theory]
+    [InlineData(false, false, 35, 100)]
+    [InlineData(false, true, 35, 100)]
+    [InlineData(true, false, 35, 35)]
+    [InlineData(true, true, 35, 100)]
+    [InlineData(true, false, 150, 100)]
+    public void Backdrop_modes_use_saved_opacity_only_for_transparency(bool enabled, bool blur, int saved, int expected)
+        => Assert.Equal(expected, PanelBackdropService.EffectiveOpacity(enabled, blur, saved));
+
+    [Theory]
+    [InlineData(false, 100, false)]
+    [InlineData(false, 50, true)]
+    [InlineData(true, 100, true)]
+    [InlineData(true, 50, true)]
+    public void Legacy_active_effects_remain_enabled(bool blur, int opacity, bool expected)
+        => Assert.Equal(expected, PanelBackdropService.LegacyBackdropEnabled(blur, opacity));
+
+    [Theory]
     [InlineData(0, 0)]
     [InlineData(25, 7.5)]
     [InlineData(50, 15)]

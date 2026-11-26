@@ -293,3 +293,6 @@ Screen Manager reads active Windows display paths using QueryDisplayConfig and D
 
 ### Release preparation
 Added main-only GitHub-hosted packaging/release pipeline with pinned Velopack 1.2.0, automatic 0.9.run-number version, full package and licence inclusion. Develop can smoke-package without publishing; existing private Downloads build remains guarded. Updater distinguishes inaccessible release/errors, serializes requests, supports pending restart, and uses graceful shutdown. See RELEASING.md for mandatory runner removal, privacy/licensing audit and end-to-end install/update tests before public launch. No repository visibility or main changes in this commit.
+
+### Appearance backdrop mode
+Theme editor is immediately below theme selector. Always-visible Transparency/Blur master switch selects solid, transparency or blur; inactive card is collapsed. Blur uses effective 100% opacity without overwriting the saved transparency slider; switching off master clears blur mode, re-enabling opens transparency. Existing saved active effects migrate via nullable master preference. Test toggles, persistence, theme changes and auto-hide.

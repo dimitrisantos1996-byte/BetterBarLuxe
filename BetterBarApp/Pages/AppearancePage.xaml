@@ -39,6 +39,30 @@
                 BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
                 <StackPanel>
+                    <TextBlock Text="Theme editor" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+                    <TextBlock Text="Edit any theme's colours. Built-in themes are copied automatically when edited."
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Margin="0,12,0,0">
+                    <ui:Button Content="Open editor" Icon="{ui:SymbolIcon Color24}" Click="OpenEditor_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
+                <TextBlock Text="Transparency/Blur" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+                <TextBlock Text="Enable either a transparent or a blurred taskbar background. Turn off for a solid background."
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
+                <ui:ToggleSwitch x:Name="BackdropEnabledBox" Click="BackdropEnabled_Changed" Margin="0,12,0,0" HorizontalAlignment="Left"/>
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="TransparencyCard" Visibility="Collapsed" Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
+                <StackPanel>
                     <TextBlock Text="Taskbar background opacity (%)" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="0 is fully transparent; 100 is solid. Uses the Panel background colour from your selected theme."
                                TextWrapping="Wrap"
@@ -46,12 +70,14 @@
                 </StackPanel>
                 <StackPanel Margin="0,12,0,0">
                     <controls:NumericBox x:Name="TaskbarOpacityBox" Minimum="0" Maximum="100" Step="5"
-                                 Width="120" HorizontalAlignment="Left" ValueChanged="Backdrop_Changed"/>
+                                 Width="120" HorizontalAlignment="Left" ValueChanged="TransparencyOpacity_Changed"/>
+                    <TextBlock Text="Blur behind taskbar" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                    <ui:ToggleSwitch x:Name="EnableBlurBox" Click="BlurMode_Changed" HorizontalAlignment="Left"/>
                 </StackPanel>
             </StackPanel>
         </Border>
 
-        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+        <Border x:Name="BlurCard" Visibility="Collapsed" Margin="0,0,0,10" Padding="16" CornerRadius="8"
                 BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
                 <StackPanel>
@@ -62,7 +88,7 @@
                 </StackPanel>
                 <StackPanel Margin="0,12,0,0">
                     <StackPanel>
-                <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="Backdrop_Changed" Margin="0,0,0,10"/>
+                <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="BlurMode_Changed" HorizontalAlignment="Left" Margin="0,0,0,10"/>
                 <DockPanel Margin="0,0,0,4">
                     <TextBlock Text="Blur amount" FontSize="12"/>
                     <TextBlock x:Name="BlurVisibilityLabel" DockPanel.Dock="Right"
@@ -83,7 +109,7 @@
                 <Slider x:Name="BlurTintSlider" Minimum="0" Maximum="100"
                         SmallChange="5" LargeChange="10" TickFrequency="5"
                         IsSnapToTickEnabled="True" ValueChanged="BlurTint_Changed"/>
-                <TextBlock Text="0% = clear blurred background. 100% = full theme accent colour. The background opacity setting also affects tint transparency."
+                <TextBlock Text="0% = clear blurred background. 100% = full theme accent colour. Blur uses 100% background opacity; adjust this slider to control the accent tint."
                            TextWrapping="Wrap" FontSize="11"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <TextBlock Text="Normal taskbar blur refresh rate" FontWeight="SemiBold"
@@ -182,19 +208,7 @@
             </StackPanel>
         </Border>
 
-        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
-                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
-            <StackPanel>
-                <StackPanel>
-                    <TextBlock Text="Theme editor" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
-                    <TextBlock Text="Edit any theme's colours. Built-in themes are copied automatically when edited."
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
-                </StackPanel>
-                <StackPanel Margin="0,12,0,0">
-                    <ui:Button Content="Open editor" Icon="{ui:SymbolIcon Color24}" Click="OpenEditor_Click"/>
-                </StackPanel>
-            </StackPanel>
-        </Border>
+
         </StackPanel>
         </ScrollViewer>
     </Grid>

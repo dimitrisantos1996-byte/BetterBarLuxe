@@ -16,8 +16,21 @@ public static class PanelBackdropService
         return brush?.Color ?? Color.FromRgb(28, 28, 28);
     }
 
-    public static Color EffectiveColour() =>
-        WithOpacity(ThemeColour(), AppPrefs.TaskbarOpacity);
+    // Legacy preferences had no master switch. Keep an active effect enabled
+    // after upgrading; solid backgrounds start with the new switch off.
+    public static bool LegacyBackdropEnabled(bool blur, int opacity) =>
+        blur || opacity < 100;
+
+    public static int EffectiveOpacity(bool enabled, bool blur, int savedOpacity) =>
+        !enabled || blur ? 100 : Math.Clamp(savedOpacity, 0, 100);
+
+    public static Color EffectiveColour()
+    {
+        var colour = ThemeColour();
+        if (!AppPrefs.TaskbarBackdropEnabled)
+            return Color.FromArgb(255, colour.R, colour.G, colour.B);
+        return WithOpacity(colour, AppPrefs.EffectiveTaskbarOpacity);
+    }
 
     public static Color WithOpacity(Color colour, int percentage)
     {
@@ -57,7 +70,7 @@ public static class PanelBackdropService
     public static bool ShouldUseBlur(bool enabled, bool autoHide) => enabled;
 
     public static bool WantsBlur(bool autoHide) =>
-        ShouldUseBlur(AppPrefs.TaskbarBlur, autoHide);
+        ShouldUseBlur(AppPrefs.TaskbarBackdropEnabled && AppPrefs.TaskbarBlur, autoHide);
 
     public static bool NeedsLayered(bool autoHide) =>
         autoHide || WantsBlur(autoHide) || EffectiveColour().A < 255;

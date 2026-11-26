@@ -48,6 +48,8 @@ public static class AppPrefs
     /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
     /// colours so a theme can be recoloured without losing the user's translucency.</summary>
     public static int TaskbarOpacity { get; set; } = 100;
+    public static bool TaskbarBackdropEnabled { get; set; }
+    public static int EffectiveTaskbarOpacity => PanelBackdropService.EffectiveOpacity(TaskbarBackdropEnabled, TaskbarBlur, TaskbarOpacity);
 
     /// <summary>Ask DWM for the Windows 11 acrylic backdrop on normal bars.
     /// Auto-hide bars use layered transparency instead of native acrylic.</summary>
@@ -102,6 +104,7 @@ public static class AppPrefs
         public string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
         public string MonitorMoveBackground { get; set; } = DefaultMonitorMoveBackground;
         public int TaskbarOpacity { get; set; } = 100;
+        public bool? TaskbarBackdropEnabled { get; set; }
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
         public int TaskbarBlurTint { get; set; } = 60;
@@ -142,7 +145,8 @@ public static class AppPrefs
                 MonitorMoveIconColour = model.MonitorMoveIconColour ?? DefaultMonitorMoveIconColour;
                 MonitorMoveBackground = model.MonitorMoveBackground ?? DefaultMonitorMoveBackground;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
-                TaskbarBlur = model.TaskbarBlur;
+                TaskbarBackdropEnabled = model.TaskbarBackdropEnabled ?? PanelBackdropService.LegacyBackdropEnabled(model.TaskbarBlur, TaskbarOpacity);
+                TaskbarBlur = TaskbarBackdropEnabled && model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
                 TaskbarBlurTint = Math.Clamp(model.TaskbarBlurTint, 0, 100);
                 TaskbarSmoothAutoHideBlur = model.TaskbarSmoothAutoHideBlur;
@@ -194,7 +198,8 @@ public static class AppPrefs
                     MonitorMoveIconColour = MonitorMoveIconColour,
                     MonitorMoveBackground = MonitorMoveBackground,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
-                    TaskbarBlur = TaskbarBlur,
+                    TaskbarBackdropEnabled = TaskbarBackdropEnabled,
+                    TaskbarBlur = TaskbarBackdropEnabled && TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),
                     TaskbarBlurTint = Math.Clamp(TaskbarBlurTint, 0, 100),
                     TaskbarSmoothAutoHideBlur = TaskbarSmoothAutoHideBlur,
