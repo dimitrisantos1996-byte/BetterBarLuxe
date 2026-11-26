@@ -39,6 +39,10 @@ public static class AppPrefs
     public static string? QuickSettingsClass { get; set; }
     public static string? QuickSettingsExecutable { get; set; }
     public static bool MonitorMoveButton { get; set; }
+    public const string DefaultMonitorMoveIconColour = "#B09AAF";
+    public const string DefaultMonitorMoveBackground = "#00000000";
+    public static string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
+    public static string MonitorMoveBackground { get; set; } = DefaultMonitorMoveBackground;
 
     /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
     /// colours so a theme can be recoloured without losing the user's translucency.</summary>
@@ -93,6 +97,8 @@ public static class AppPrefs
         public string? QuickSettingsClass { get; set; }
         public string? QuickSettingsExecutable { get; set; }
         public bool MonitorMoveButton { get; set; }
+        public string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
+        public string MonitorMoveBackground { get; set; } = DefaultMonitorMoveBackground;
         public int TaskbarOpacity { get; set; } = 100;
         public bool TaskbarBlur { get; set; } = false;
         public int TaskbarBlurVisibility { get; set; } = 75;
@@ -130,6 +136,8 @@ public static class AppPrefs
                 QuickSettingsClass = model.QuickSettingsClass;
                 QuickSettingsExecutable = model.QuickSettingsExecutable;
                 MonitorMoveButton = model.MonitorMoveButton;
+                MonitorMoveIconColour = model.MonitorMoveIconColour ?? DefaultMonitorMoveIconColour;
+                MonitorMoveBackground = model.MonitorMoveBackground ?? DefaultMonitorMoveBackground;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
                 TaskbarBlur = model.TaskbarBlur;
                 TaskbarBlurVisibility = Math.Clamp(model.TaskbarBlurVisibility, 0, 100);
@@ -179,6 +187,8 @@ public static class AppPrefs
                     QuickSettingsClass = QuickSettingsClass,
                     QuickSettingsExecutable = QuickSettingsExecutable,
                     MonitorMoveButton = MonitorMoveButton,
+                    MonitorMoveIconColour = MonitorMoveIconColour,
+                    MonitorMoveBackground = MonitorMoveBackground,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),
                     TaskbarBlur = TaskbarBlur,
                     TaskbarBlurVisibility = Math.Clamp(TaskbarBlurVisibility, 0, 100),

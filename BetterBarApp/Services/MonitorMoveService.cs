@@ -35,9 +35,8 @@ public static class MonitorMoveService
             if (_foregroundHook == IntPtr.Zero || _objectHook == IntPtr.Zero)
             { Disable(); return; }
             _enabled = true;
-            ThemeService.PaletteChanged += ThemeChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
-            ThemeChanged();
+            RefreshAppearance();
             _observed = GetForegroundWindow();
             QueueRefresh();
         }
@@ -50,7 +49,6 @@ public static class MonitorMoveService
         CancelPress();
         _refresh?.Stop(); _refresh = null;
         _move?.Stop(); _move = null;
-        ThemeService.PaletteChanged -= ThemeChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
         if (_objectHook != IntPtr.Zero) UnhookWinEvent(_objectHook);
@@ -67,13 +65,29 @@ public static class MonitorMoveService
             dispatcher.BeginInvoke(new Action(() => { HideButton(); QueueRefresh(); }));
     }
 
-    private static void ThemeChanged()
+    internal static System.Windows.Media.Color ParseAppearanceColour(string value, string fallback)
+    {
+        try
+        {
+            if (System.Windows.Media.ColorConverter.ConvertFromString(value) is System.Windows.Media.Color color) return color;
+        }
+        catch { }
+        return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(fallback)!;
+    }
+
+    public static void RefreshAppearance()
     {
         if (_button == null) return;
-        var brush = System.Windows.Application.Current?.TryFindResource("Accent") as System.Windows.Media.SolidColorBrush;
-        var color = brush?.Color ?? System.Windows.Media.Colors.DodgerBlue;
-        _button.Accent = Color.FromArgb(color.R,color.G,color.B);
-        InvalidateRect(_button.Handle, IntPtr.Zero, false);
+        var icon = ParseAppearanceColour(AppPrefs.MonitorMoveIconColour,AppPrefs.DefaultMonitorMoveIconColour);
+        var background = ParseAppearanceColour(AppPrefs.MonitorMoveBackground,AppPrefs.DefaultMonitorMoveBackground);
+        _button.Ink = Color.FromArgb(255,icon.R,icon.G,icon.B);
+        _button.Background = Color.FromArgb(background.A,background.R,background.G,background.B);
+        _button.InvalidateSurface();
+        if (!_shownBounds.IsEmpty && !_button.Render(_shownBounds))
+        {
+            Record("appearance update failed; hiding companion");
+            HideButton();
+        }
     }
 
     private static void OnEvent(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
@@ -154,9 +168,9 @@ public static class MonitorMoveService
             _target = hwnd; _targetPid = pid; _shownBounds = bounds;
             // Never activate or change the foreign window's z-order. The tiny
             // companion exists only while its target owns foreground focus.
-            if (!SetWindowPos(_button.Handle, new IntPtr(-1), bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
-            { HideButton(); return; }
-            InvalidateRect(_button.Handle, IntPtr.Zero, false);
+            if (!_button.Render(bounds) ||
+                !SetWindowPos(_button.Handle, new IntPtr(-1), bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
+            { Record("companion surface/placement failed"); HideButton(); return; }
             Record($"shown: hwnd={hwnd:X}; device={screen.DeviceName}; max={IsZoomed(hwnd)}; frame={frame}; caption={caption}; bounds={bounds}; dpi={dpi}");
         }
         catch (Exception ex) { Record("refresh failed: " + ex.GetType().Name); HideButton(); }
@@ -339,17 +353,84 @@ public static class MonitorMoveService
 
     private sealed class CaptionButton : Forms.NativeWindow
     {
-        internal Color Accent = Color.DodgerBlue;
+        internal Color Ink = Color.FromArgb(176,154,175);
+        internal Color Background = Color.Transparent;
+        private Size _surfaceSize;
+        internal void InvalidateSurface() => _surfaceSize = Size.Empty;
         internal CaptionButton()
         {
             CreateHandle(new Forms.CreateParams
             {
                 Caption = "BBL: Move to next monitor",
                 Style = unchecked((int)0x80000000u),
-                ExStyle = 0x08000088, // NOACTIVATE | TOOLWINDOW | TOPMOST
+                ExStyle = 0x08080088, // NOACTIVATE | LAYERED | TOOLWINDOW | TOPMOST
                 Width = 24, Height = 24
             });
         }
+        internal bool Render(Rectangle bounds)
+        {
+            // Only redraw on size or appearance changes; SetWindowPos handles moves.
+            if (_surfaceSize == bounds.Size) return true;
+            int w = bounds.Width, h = bounds.Height;
+            if (w <= 0 || h <= 0) return false;
+            using var bitmap = new Bitmap(w,h,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                // Alpha zero in layered windows is click-through. A one-alpha
+                // black hit surface looks transparent while retaining the whole button.
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                g.Clear(Background.A == 0 ? Color.FromArgb(1,0,0,0) : Background);
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var pen = new Pen(Ink,Math.Max(1.25f,w/15f));
+                g.DrawRectangle(pen,w*.17f,h*.23f,w*.49f,h*.54f);
+                g.DrawLine(pen,w*.42f,h*.5f,w*.84f,h*.5f);
+                g.DrawLine(pen,w*.69f,h*.34f,w*.84f,h*.5f);
+                g.DrawLine(pen,w*.69f,h*.66f,w*.84f,h*.5f);
+            }
+            IntPtr screenDc = GetDC(IntPtr.Zero), memoryDc = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
+            try
+            {
+                if (screenDc == IntPtr.Zero) return false;
+                memoryDc = CreateCompatibleDC(screenDc);
+                if (memoryDc == IntPtr.Zero) return false;
+                var header = new BitmapInfoHeader { Size=40, Width=w, Height=-h, Planes=1, BitCount=32 };
+                dib = CreateDIBSection(memoryDc,ref header,0,out var pixels,IntPtr.Zero,0);
+                if (dib == IntPtr.Zero || pixels == IntPtr.Zero) return false;
+                old = SelectObject(memoryDc,dib);
+                if (old == IntPtr.Zero || old == new IntPtr(-1)) return false;
+                var data = bitmap.LockBits(new Rectangle(0,0,w,h),System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                    System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                try
+                {
+                    var row = new byte[w*4];
+                    for (int y=0;y<h;y++)
+                    {
+                        Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,row.Length);
+                        // Ensure every pixel remains hit-testable, including AA edges.
+                        for (int i=3;i<row.Length;i+=4) if (row[i]==0) { row[i-3]=row[i-2]=row[i-1]=0; row[i]=1; }
+                        Marshal.Copy(row,0,IntPtr.Add(pixels,y*w*4),row.Length);
+                    }
+                }
+                finally { bitmap.UnlockBits(data); }
+                var position = bounds.Location;
+                var size = bounds.Size;
+                var origin = Point.Empty;
+                var blend = new BlendFunction { SourceConstantAlpha=255, AlphaFormat=1 };
+                bool ok = UpdateLayeredWindow(Handle,screenDc,ref position,ref size,memoryDc,ref origin,0,ref blend,2);
+                if (ok) _surfaceSize = size;
+                else Record("UpdateLayeredWindow failed: "+Marshal.GetLastWin32Error());
+                return ok;
+            }
+            finally
+            {
+                if (old != IntPtr.Zero && old != new IntPtr(-1)) SelectObject(memoryDc,old);
+                if (dib != IntPtr.Zero) DeleteObject(dib);
+                if (memoryDc != IntPtr.Zero) DeleteDC(memoryDc);
+                if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero,screenDc);
+            }
+        }
+
         protected override void WndProc(ref Forms.Message m)
         {
             switch (m.Msg)
@@ -363,25 +444,9 @@ public static class MonitorMoveService
                     { _pressedTarget = IntPtr.Zero; _pressedPid = 0; QueueRefresh(); }
                     m.Result = IntPtr.Zero; return;
                 case 0x14: m.Result = new IntPtr(1); return;
-                case 0xF: // WM_PAINT
-                    IntPtr dc = BeginPaint(Handle,out var paint);
-                    try
-                    {
-                        if (dc != IntPtr.Zero && GetClientRect(Handle,out var r))
-                        {
-                            using var g = Graphics.FromHdc(dc);
-                            g.Clear(Accent);
-                            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                            float w = r.Right, h = r.Bottom;
-                            var ink = (0.299*Accent.R+0.587*Accent.G+0.114*Accent.B)>155 ? Color.Black : Color.White;
-                            using var pen = new Pen(ink,Math.Max(1.25f,w/15f));
-                            g.DrawRectangle(pen,w*.17f,h*.23f,w*.49f,h*.54f);
-                            g.DrawLine(pen,w*.42f,h*.5f,w*.84f,h*.5f);
-                            g.DrawLine(pen,w*.69f,h*.34f,w*.84f,h*.5f);
-                            g.DrawLine(pen,w*.69f,h*.66f,w*.84f,h*.5f);
-                        }
-                    }
-                    finally { EndPaint(Handle,ref paint); }
+                case 0xF: // WM_PAINT — pixels supplied by UpdateLayeredWindow
+                    BeginPaint(Handle,out var paint);
+                    EndPaint(Handle,ref paint);
                     m.Result = IntPtr.Zero; return;
             }
             base.WndProc(ref m);
@@ -407,6 +472,27 @@ public static class MonitorMoveService
         public int Restore,IncUpdate;
         public int R0,R1,R2,R3,R4,R5,R6,R7;
     }
+    [StructLayout(LayoutKind.Sequential)] private struct BitmapInfoHeader
+    {
+        public uint Size;
+        public int Width,Height;
+        public ushort Planes,BitCount;
+        public uint Compression,SizeImage;
+        public int XPelsPerMeter,YPelsPerMeter;
+        public uint ClrUsed,ClrImportant;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct BlendFunction
+    {
+        public byte BlendOp,BlendFlags,SourceConstantAlpha,AlphaFormat;
+    }
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc,ref BitmapInfoHeader info,uint usage,out IntPtr pixels,IntPtr section,uint offset);
+    [DllImport("user32.dll",SetLastError=true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr dest,ref Point position,ref Size size,IntPtr source,ref Point origin,uint key,ref BlendFunction blend,uint flags);
     private delegate void WinEventProc(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint pid,uint thread,uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);

@@ -9,6 +9,7 @@ namespace BetterBarApp.Pages;
 public partial class AppearancePage : Page
 {
     private bool _loaded;
+    private bool _loadingMonitorMoveAppearance;
 
     public AppearancePage()
     {
@@ -35,6 +36,8 @@ public partial class AppearancePage : Page
         IconTintModeBox.SelectedIndex = (int)AppPrefs.IconTintMode;
         IconTintStrengthSlider.Value = AppPrefs.IconTintStrength;
         IconTintStrengthLabel.Text = $"{AppPrefs.IconTintStrength}%";
+        LoadMonitorMoveAppearance();
+        Loaded += (_, _) => LoadMonitorMoveAppearance();
         _loaded = true;
     }
 
@@ -132,6 +135,49 @@ public partial class AppearancePage : Page
         AppPrefs.IconTintMode = mode;
         AppPrefs.Save();
         IconTintService.NotifySettingsChanged();
+    }
+
+    private void LoadMonitorMoveAppearance()
+    {
+        _loadingMonitorMoveAppearance = true;
+        try
+        {
+            MonitorMoveAppearanceCard.Visibility = AppPrefs.MonitorMoveButton ? Visibility.Visible : Visibility.Collapsed;
+            MonitorMoveIconPicker.Value = AppPrefs.MonitorMoveIconColour;
+            MonitorMoveBackgroundPicker.Value = AppPrefs.MonitorMoveBackground;
+            UpdateMonitorMovePreview();
+        }
+        finally { _loadingMonitorMoveAppearance = false; }
+    }
+
+    private void UpdateMonitorMovePreview()
+    {
+        MonitorMovePreviewIcon.Stroke = new System.Windows.Media.SolidColorBrush(
+            MonitorMoveService.ParseAppearanceColour(AppPrefs.MonitorMoveIconColour, AppPrefs.DefaultMonitorMoveIconColour));
+        MonitorMovePreviewBackground.Background = new System.Windows.Media.SolidColorBrush(
+            MonitorMoveService.ParseAppearanceColour(AppPrefs.MonitorMoveBackground, AppPrefs.DefaultMonitorMoveBackground));
+    }
+
+    private void MonitorMoveAppearance_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _loadingMonitorMoveAppearance || !AppPrefs.MonitorMoveButton) return;
+        string icon = MonitorMoveIconPicker.Value;
+        string background = MonitorMoveBackgroundPicker.Value;
+        if (icon == AppPrefs.MonitorMoveIconColour && background == AppPrefs.MonitorMoveBackground) return;
+        AppPrefs.MonitorMoveIconColour = icon;
+        AppPrefs.MonitorMoveBackground = background;
+        AppPrefs.Save();
+        UpdateMonitorMovePreview();
+        MonitorMoveService.RefreshAppearance();
+    }
+
+    private void MonitorMoveAppearance_Reset(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.MonitorMoveIconColour = AppPrefs.DefaultMonitorMoveIconColour;
+        AppPrefs.MonitorMoveBackground = AppPrefs.DefaultMonitorMoveBackground;
+        AppPrefs.Save();
+        LoadMonitorMoveAppearance();
+        MonitorMoveService.RefreshAppearance();
     }
 
     private void OpenEditor_Click(object sender, RoutedEventArgs e) =>

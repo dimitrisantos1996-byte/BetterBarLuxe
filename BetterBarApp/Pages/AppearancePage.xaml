@@ -138,6 +138,35 @@
             </StackPanel>
         </ui:CardControl>
 
+        <ui:CardControl x:Name="MonitorMoveAppearanceCard" Margin="0,0,0,8" Visibility="Collapsed">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Move-to-next-monitor button" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Customise the titlebar arrow independently of taskbar icon tint. A transparent background retains the entire clickable area."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel>
+                <Border Background="{DynamicResource ControlFillColorDefaultBrush}" CornerRadius="4" Padding="8" HorizontalAlignment="Left" Margin="0,0,0,10">
+                    <Border x:Name="MonitorMovePreviewBackground" Width="32" Height="32">
+                        <Viewbox Margin="3">
+                            <Canvas Width="24" Height="24">
+                                <Path x:Name="MonitorMovePreviewIcon" Data="M 4.08,5.52 H 15.84 V 18.48 H 4.08 Z M 10.08,12 H 20.16 M 16.56,8.16 L 20.16,12 L 16.56,15.84"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                </Border>
+                <TextBlock Text="Icon colour" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                <controls:ColorPickerButton x:Name="MonitorMoveIconPicker" AllowDefault="False" ShowAlpha="False"
+                                            ValueChanged="MonitorMoveAppearance_Changed" Margin="0,0,0,10"/>
+                <TextBlock Text="Background colour and opacity" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                <controls:ColorPickerButton x:Name="MonitorMoveBackgroundPicker" AllowDefault="False" ShowAlpha="True"
+                                            ValueChanged="MonitorMoveAppearance_Changed" Margin="0,0,0,10"/>
+                <ui:Button Content="Reset button appearance" Click="MonitorMoveAppearance_Reset" HorizontalAlignment="Left"/>
+            </StackPanel>
+        </ui:CardControl>
+
         <ui:CardControl Grid.Row="2" Icon="{ui:SymbolIcon Edit24}">
             <ui:CardControl.Header>
                 <StackPanel>
