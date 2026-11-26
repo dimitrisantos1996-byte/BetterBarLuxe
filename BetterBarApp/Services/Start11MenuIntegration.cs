@@ -35,6 +35,10 @@ public static class Start11MenuIntegration
     private static long _keyboardIntentUntil, _shortcutUntil;
     private static bool _keyboardObserverAvailable;
     private static Opening? _opening;
+    private static (IntPtr Menu, IntPtr InitialForeground)? _deferredWinShow;
+    private static DispatcherTimer? _shortcutTrace;
+    private static long _traceUntil;
+    private static IntPtr _lastTraceForeground;
     private sealed class Opening(IntPtr hwnd, IntPtr initialForeground, bool showEvent, string? preferredDevice, StartButtonControl? clicked)
     {
         public IntPtr Hwnd { get; } = hwnd;
@@ -106,6 +110,9 @@ public static class Start11MenuIntegration
         _keyboardObserverAvailable = false;
         _keyboardProbe?.Stop(); _keyboardProbe = null;
         _keyboardIntentUntil = _shortcutUntil = 0;
+        _deferredWinShow = null;
+        _shortcutTrace?.Stop(); _shortcutTrace = null;
+        _traceUntil = 0; _lastTraceForeground = IntPtr.Zero;
         _captureTimer?.Stop(); _captureTimer = null;
         _moveTimer?.Stop(); _moveTimer = null;
         _verifyTimer?.Stop(); _verifyTimer = null;
@@ -181,7 +188,7 @@ public static class Start11MenuIntegration
     }
 
     private static bool RecentClick => _clicked != null && Environment.TickCount64 - _clickAt <= 1500;
-    private static bool ShortcutBlocked => Start11KeyboardObserver.ShortcutHeld || Environment.TickCount64 < _shortcutUntil;
+    private static bool ShortcutBlocked => Start11KeyboardObserver.CorrectionBlocked || Environment.TickCount64 < _shortcutUntil;
     private static bool KeyboardIntent => Environment.TickCount64 < _keyboardIntentUntil;
 
     private static void OnKeyboardIntent(Start11KeyIntent intent)
@@ -189,16 +196,27 @@ public static class Start11MenuIntegration
         if (!_enabled || !Calibrated) return;
         if (intent == Start11KeyIntent.Shortcut)
         {
-            _shortcutUntil = Environment.TickCount64 + 650;
+            _shortcutUntil = Environment.TickCount64 + 1200;
+            _deferredWinShow = null;
             _keyboardIntentUntil = 0;
             _clicked = null;
             _keyboardProbe?.Stop(); _keyboardProbe = null;
             CancelOpening();
             AddLog("Win shortcut: cancelled Start11 correction");
+            BeginShortcutTrace();
             return;
         }
+        if (Start11KeyboardObserver.CorrectionBlocked) return;
         _shortcutUntil = 0;
         _keyboardIntentUntil = Environment.TickCount64 + 650;
+        var deferred = _deferredWinShow;
+        _deferredWinShow = null;
+        if (intent == Start11KeyIntent.WinTap && deferred is { } pending && IsWindowVisible(pending.Menu))
+        {
+            var foreground = Root(GetForegroundWindow());
+            if (foreground == pending.Menu || foreground == pending.InitialForeground)
+                WindowEvent(IntPtr.Zero, EventShow, pending.Menu, 0, 0, 0, 0);
+        }
         AddLog("physical Start intent: " + intent);
         // Probe only for a real Start gesture. No synthetic input, foreground changes,
         // continuous polling, or search through arbitrary Explorer windows.
@@ -232,8 +250,11 @@ public static class Start11MenuIntegration
         if (!_enabled || !Calibrated || obj != 0 || child != 0 || hwnd == IntPtr.Zero) return;
         try
         {
+            if (evt == EventForeground && Environment.TickCount64 < _traceUntil)
+                TraceShortcutFocus("foreground event", Root(hwnd));
             if (evt == EventHide)
             {
+                if (_deferredWinShow?.Menu == hwnd) _deferredWinShow = null;
                 if (_opening?.Hwnd == hwnd)
                 {
                     CancelOpening();
@@ -251,7 +272,16 @@ public static class Start11MenuIntegration
                 return;
             }
             if (!IsMenuClass(hwnd)) return;
-            if (ShortcutBlocked && !RecentClick)
+            if (Start11KeyboardObserver.WinHeld)
+            {
+                // Windows/Start11 may expose an intermediate menu before the
+                // second chord key arrives. Wait for a proven solo Win release.
+                if (!Start11KeyboardObserver.ShortcutHeld && _deferredWinShow == null)
+                    _deferredWinShow = (hwnd, Root(GetForegroundWindow()));
+                AddLog("menu event deferred while physical Win is down");
+                return;
+            }
+            if (ShortcutBlocked)
             { AddLog("menu event ignored during Win shortcut"); return; }
             // A non-foreground show can be an intermediate shell popup, not an actual
             // Start request. Only process it if a button click or physical Start gesture
@@ -284,6 +314,36 @@ public static class Start11MenuIntegration
         catch (Exception ex) { AddLog("event error: " + ex.GetType().Name); }
     }
 
+    // Bounded, read-only trace: window classes/PIDs only, no titles, input,
+    // command text or focus changes. Helps distinguish BBL, Explorer and Start11.
+    private static void BeginShortcutTrace()
+    {
+        _traceUntil = Environment.TickCount64 + 1500;
+        _lastTraceForeground = IntPtr.Zero;
+        TraceShortcutFocus("shortcut", Root(GetForegroundWindow()));
+        _shortcutTrace?.Stop();
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
+        _shortcutTrace = timer;
+        timer.Tick += (_, _) =>
+        {
+            if (!_enabled || Environment.TickCount64 >= _traceUntil)
+            {
+                timer.Stop(); _shortcutTrace = null;
+                return;
+            }
+            TraceShortcutFocus("sample", Root(GetForegroundWindow()));
+        };
+        timer.Start();
+    }
+
+    private static void TraceShortcutFocus(string reason, IntPtr foreground)
+    {
+        if (foreground == _lastTraceForeground) return;
+        _lastTraceForeground = foreground;
+        GetWindowThreadProcessId(foreground, out uint pid);
+        AddLog($"shortcut focus ({reason}): hwnd={foreground.ToInt64():X}; class={ClassOf(foreground)}; pid={pid}; own={pid == (uint)Environment.ProcessId}; calibratedMenu={IsMenuClass(foreground)}");
+    }
+
     private static void CancelOpening()
     {
         _moveTimer?.Stop(); _moveTimer = null;
@@ -309,7 +369,7 @@ public static class Start11MenuIntegration
     private static bool MayMove(Opening opening)
     {
         if (!_enabled || !ReferenceEquals(_opening, opening) || !IsWindowVisible(opening.Hwnd) ||
-            (opening.Clicked == null && ShortcutBlocked)) return false;
+            ShortcutBlocked) return false;
         var foreground = Root(GetForegroundWindow());
         if (foreground == opening.Hwnd) { opening.WasForeground = true; return true; }
         // A show-only opening can be real even if Start11 did not receive a foreground
@@ -375,7 +435,7 @@ public static class Start11MenuIntegration
             // For keyboard/show-only openings a second invalidate can help a late
             // compositor update even when coordinates already match. Don't repaint a
             // successful settled button click unnecessarily.
-            bool requestRedraw = !followUp || needsMove || opening.Clicked == null;
+            bool requestRedraw = MayMove(opening) && (!followUp || needsMove || opening.Clicked == null);
             bool redraw = requestRedraw && RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren);
             _status = $"Menu matched on {target.Device}; move accepted={moved}, repaint requested={redraw}.";
             AddLog($"target={pos.X},{pos.Y}; attempt={(followUp ? "settle" : "early")}; needsMove={needsMove}; moveAccepted={moved}; error={error}; redrawRequested={redraw}");

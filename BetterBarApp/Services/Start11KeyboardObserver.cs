@@ -9,7 +9,8 @@ internal enum Start11KeyIntent { WinTap, CtrlEscape, Shortcut }
 internal sealed class Start11GestureState
 {
     private bool _leftWin, _rightWin, _combo, _ctrlEscape;
-    internal bool ShortcutHeld => (_leftWin || _rightWin) && _combo;
+    internal bool WinHeld => _leftWin || _rightWin;
+    internal bool ShortcutHeld => WinHeld && _combo;
 
     internal Start11KeyIntent? Observe(int vk, bool down, bool ctrl, bool alt, bool shift)
     {
@@ -57,7 +58,12 @@ internal static class Start11KeyboardObserver
     private static Action<Start11KeyIntent>? _sink;
     private static Dispatcher? _dispatcher;
     private static int _generation;
+    private static long _shortcutUntil;
+    internal static bool WinHeld => _state.WinHeld;
     internal static bool ShortcutHeld => _state.ShortcutHeld;
+    // Updated inside the hook before dispatching notifications: a queued menu
+    // event cannot slip through between physical chord detection and cancellation.
+    internal static bool CorrectionBlocked => _state.WinHeld || Environment.TickCount64 < _shortcutUntil;
 
     internal static bool Start(Action<Start11KeyIntent> sink)
     {
@@ -65,6 +71,7 @@ internal static class Start11KeyboardObserver
         if (_hook != IntPtr.Zero) return true;
         _dispatcher = System.Windows.Application.Current.Dispatcher;
         _state = new();
+        _shortcutUntil = 0;
         // If installed during an existing chord, mark it as a shortcut rather than a tap.
         if (Held(0x5B)) _state.Observe(0x5B,true,true,false,false);
         if (Held(0x5C)) _state.Observe(0x5C,true,true,false,false);
@@ -77,7 +84,7 @@ internal static class Start11KeyboardObserver
         ++_generation;
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
-        _sink = null; _dispatcher = null; _state = new();
+        _sink = null; _dispatcher = null; _state = new(); _shortcutUntil = 0;
     }
 
     private static IntPtr Callback(int code, IntPtr message, IntPtr data)
@@ -93,6 +100,8 @@ internal static class Start11KeyboardObserver
                 {
                     int vk = (int)key.Vk;
                     var intent = _state.Observe(vk, down, Held(0x11), Held(0x12), Held(0x10));
+                    if (intent == Start11KeyIntent.Shortcut) _shortcutUntil = Environment.TickCount64 + 1200;
+                    else if (intent is Start11KeyIntent.WinTap or Start11KeyIntent.CtrlEscape) _shortcutUntil = 0;
                     if (intent is { } i && _dispatcher is { } dispatcher && !dispatcher.HasShutdownStarted)
                     {
                         int generation = _generation;

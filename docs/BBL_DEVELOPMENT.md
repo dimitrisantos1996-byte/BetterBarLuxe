@@ -296,3 +296,6 @@ Added main-only GitHub-hosted packaging/release pipeline with pinned Velopack 1.
 
 ### Appearance backdrop mode
 Theme editor is immediately below theme selector. Always-visible Transparency/Blur master switch selects solid, transparency or blur; inactive card is collapsed. Blur uses effective 100% opacity without overwriting the saved transparency slider; switching off master clears blur mode, re-enabling opens transparency. Existing saved active effects migrate via nullable master preference. Test toggles, persistence, theme changes and auto-hide.
+
+### Win shortcut focus guard
+The passive keyboard observer blocks Start11 positioning/repaint for the entire physical Windows-key hold and 1200 ms after a chord. A show event during a possible solo tap is deferred until actual WinTap; chords discard it. The synchronous hook state closes the queued dispatcher cancellation race. Existing Start11 diagnostics include a bounded 1.5-second shortcut foreground trace (HWND/class/PID only). No focus restoration, synthetic input, window closing or new keyboard interception. Desktop Win+R, solo Win, Ctrl+Esc, click Start and Win+E/A testing required.

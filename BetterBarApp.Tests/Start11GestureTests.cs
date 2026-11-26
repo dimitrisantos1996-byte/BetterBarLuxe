@@ -12,8 +12,10 @@ public sealed class Start11GestureTests
     {
         var s = new Start11GestureState();
         Assert.Null(s.Observe(key,true,false,false,false));
+        Assert.True(s.WinHeld);
         Assert.Null(s.Observe(key,true,false,false,false));
         Assert.Equal(Start11KeyIntent.WinTap,s.Observe(key,false,false,false,false));
+        Assert.False(s.WinHeld);
     }
 
     [Theory]
@@ -27,9 +29,11 @@ public sealed class Start11GestureTests
         s.Observe(0x5B,true,false,false,false);
         Assert.Equal(Start11KeyIntent.Shortcut,s.Observe(key,true,false,false,false));
         Assert.True(s.ShortcutHeld);
+        Assert.True(s.WinHeld);
         s.Observe(key,false,false,false,false);
         Assert.Equal(Start11KeyIntent.Shortcut,s.Observe(0x5B,false,false,false,false));
         Assert.False(s.ShortcutHeld);
+        Assert.False(s.WinHeld);
     }
 
     [Fact]
