@@ -30,6 +30,9 @@ public static class Start11MenuIntegration
     private static long _clickAt;
     private static string _status = "Not calibrated. Capture the actual Start11 menu first.";
     private static string? _lastAppDevice;
+    private static DispatcherTimer? _keyboardProbe;
+    private static long _keyboardIntentUntil, _shortcutUntil;
+    private static bool _keyboardObserverAvailable;
     private static Opening? _opening;
     private sealed class Opening(IntPtr hwnd, IntPtr initialForeground, bool showEvent, string? preferredDevice, StartButtonControl? clicked)
     {
@@ -61,6 +64,8 @@ public static class Start11MenuIntegration
         if (!_enabled || !Calibrated) return;
         _clicked = new(button);
         _clickAt = Environment.TickCount64;
+        _shortcutUntil = 0;
+        _keyboardIntentUntil = 0;
     }
 
     public static void Enable()
@@ -76,13 +81,14 @@ public static class Start11MenuIntegration
             }
             if (_visibilityHook == IntPtr.Zero)
                 _visibilityHook = SetWinEventHook(EventShow, EventHide, IntPtr.Zero, Callback, 0, 0, 0);
+            _keyboardObserverAvailable = Start11KeyboardObserver.Start(OnKeyboardIntent);
             if (_hook == IntPtr.Zero)
             {
                 _status = "Foreground hook unavailable; pixel fallback active.";
                 Start11CompatibilityOverlay.Enable();
             }
             else _status = $"Calibrated: {AppPrefs.Start11MenuClass}. Open Start11 to test.";
-            AddLog($"hooks: foreground={_hook != IntPtr.Zero}; show/hide={_visibilityHook != IntPtr.Zero}");
+            AddLog($"hooks: foreground={_hook != IntPtr.Zero}; show/hide={_visibilityHook != IntPtr.Zero}; passiveKeyboard={_keyboardObserverAvailable}");
         }
         else
         {
@@ -94,6 +100,10 @@ public static class Start11MenuIntegration
     public static void Disable()
     {
         _enabled = false;
+        Start11KeyboardObserver.Stop();
+        _keyboardObserverAvailable = false;
+        _keyboardProbe?.Stop(); _keyboardProbe = null;
+        _keyboardIntentUntil = _shortcutUntil = 0;
         _captureTimer?.Stop(); _captureTimer = null;
         _moveTimer?.Stop(); _moveTimer = null;
         _verifyTimer?.Stop(); _verifyTimer = null;
@@ -167,6 +177,51 @@ public static class Start11MenuIntegration
             _lastAppDevice = System.Windows.Forms.Screen.FromHandle(hwnd).DeviceName;
     }
 
+    private static bool RecentClick => _clicked != null && Environment.TickCount64 - _clickAt <= 1500;
+    private static bool ShortcutBlocked => Start11KeyboardObserver.ShortcutHeld || Environment.TickCount64 < _shortcutUntil;
+    private static bool KeyboardIntent => Environment.TickCount64 < _keyboardIntentUntil;
+
+    private static void OnKeyboardIntent(Start11KeyIntent intent)
+    {
+        if (!_enabled || !Calibrated) return;
+        if (intent == Start11KeyIntent.Shortcut)
+        {
+            _shortcutUntil = Environment.TickCount64 + 650;
+            _keyboardIntentUntil = 0;
+            _clicked = null;
+            _keyboardProbe?.Stop(); _keyboardProbe = null;
+            CancelOpening();
+            AddLog("Win shortcut: cancelled Start11 correction");
+            return;
+        }
+        _shortcutUntil = 0;
+        _keyboardIntentUntil = Environment.TickCount64 + 650;
+        AddLog("physical Start intent: " + intent);
+        // Probe only for a real Start gesture. No synthetic input, foreground changes,
+        // continuous polling, or search through arbitrary Explorer windows.
+        _keyboardProbe?.Stop();
+        int attempts = 0;
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(50) };
+        _keyboardProbe = timer;
+        timer.Tick += (_, _) =>
+        {
+            if (!_enabled || ShortcutBlocked || !KeyboardIntent || ++attempts > 6)
+            {
+                timer.Stop(); _keyboardProbe = null; return;
+            }
+            if (_opening != null)
+            {
+                timer.Stop(); _keyboardProbe = null; return;
+            }
+            var hwnd = Root(GetForegroundWindow());
+            if (!IsMenuClass(hwnd)) return;
+            if (Inspect(hwnd) is not { } i || !Matches(i)) return;
+            AddLog("keyboard probe: matched foreground menu");
+            WindowEvent(IntPtr.Zero, EventForeground, hwnd, 0, 0, 0, 0);
+        };
+        timer.Start();
+    }
+
     private static void WindowEvent(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
     {
         // WinEvent out-of-context callbacks run on the installing dispatcher thread.
@@ -193,6 +248,14 @@ public static class Start11MenuIntegration
                 return;
             }
             if (!IsMenuClass(hwnd)) return;
+            if (ShortcutBlocked && !RecentClick)
+            { AddLog("menu event ignored during Win shortcut"); return; }
+            // A non-foreground show can be an intermediate shell popup, not an actual
+            // Start request. Only process it if a button click or physical Start gesture
+            // establishes intent. Without the observer, require foreground activation.
+            if (evt == EventShow && Root(GetForegroundWindow()) != hwnd && !RecentClick && !KeyboardIntent &&
+                _opening?.Hwnd != hwnd)
+            { AddLog("unrequested show ignored"); return; }
             var foreground = Root(GetForegroundWindow());
             if (_opening is { } current && current.Hwnd == hwnd)
             {
@@ -242,7 +305,8 @@ public static class Start11MenuIntegration
 
     private static bool MayMove(Opening opening)
     {
-        if (!_enabled || !ReferenceEquals(_opening, opening) || !IsWindowVisible(opening.Hwnd)) return false;
+        if (!_enabled || !ReferenceEquals(_opening, opening) || !IsWindowVisible(opening.Hwnd) ||
+            (opening.Clicked == null && ShortcutBlocked)) return false;
         var foreground = Root(GetForegroundWindow());
         if (foreground == opening.Hwnd) { opening.WasForeground = true; return true; }
         // A show-only opening can be real even if Start11 did not receive a foreground

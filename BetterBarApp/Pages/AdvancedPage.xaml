@@ -40,7 +40,7 @@
                     <TextBlock Text="Windows key controlled by Windows / Start11" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="BBL no longer intercepts keyboard shortcuts. Configure each Start button to open Windows/Start11 or the BBL built-in menu in its item settings."/>
+                               Text="BBL leaves Windows shortcuts to Windows and Start11. When the calibrated compatibility patch is enabled, a passive observer distinguishes Start gestures from Win shortcuts without blocking or remapping keys."/>
                 </StackPanel>
             </ui:CardControl.Header>
         </ui:CardControl>

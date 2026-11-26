@@ -54,8 +54,8 @@ namespace BetterBarApp
             // Migrate saved search preferences; build indexes only when BBL's menu is used.
             MigrateStartButtons();
 
-            // BBL deliberately does not install a global keyboard hook. This leaves
-            // the physical Windows key and all Win+ shortcuts to Start11 / Explorer.
+            // BBL does not install its old intercepting Win-key hook. The calibrated
+            // Start11 service may observe shortcut intent without consuming any input.
             // BBL Start buttons explicitly request the native Start menu on click.
 
             // The config screen no longer opens on startup. With nothing else configured there'd be
