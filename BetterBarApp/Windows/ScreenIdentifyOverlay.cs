@@ -88,7 +88,6 @@ public sealed class ScreenIdentifyOverlay
         var label = new TextBlock
         {
             Text       = s.Label,
-            Foreground = Brushes.White,
             FontWeight = FontWeights.SemiBold,
         };
 
@@ -99,12 +98,16 @@ public sealed class ScreenIdentifyOverlay
             Margin              = new Thickness(0, 28, 28, 0),   // inset from the top-right corner
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment   = VerticalAlignment.Top,
-            Background           = new SolidColorBrush(Color.FromArgb(0xF0, 0x00, 0x78, 0xD4)),
-            BorderBrush          = Brushes.White,
             BorderThickness      = new Thickness(3),
             CornerRadius         = new CornerRadius(10),
             Child = new Viewbox { Stretch = Stretch.Uniform, Margin = new Thickness(12), Child = label },
         };
+
+        // Use the same live palette resources as the rest of BBL. Dynamic references
+        // update even while Settings and these identify overlays are already open.
+        square.SetResourceReference(Border.BackgroundProperty, "Accent");
+        square.SetResourceReference(Border.BorderBrushProperty, "TextPrimary");
+        label.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
 
         // A transparent canvas the size of the monitor; the square sits in its corner.
         var root = new Grid { Background = Brushes.Transparent, Children = { square } };
