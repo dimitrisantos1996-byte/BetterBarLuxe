@@ -91,7 +91,7 @@ public static class QuickSettingsPositioning
         _pending?.Stop(); _pending = null;
     }
 
-    internal static void Begin(FrameworkElement source)
+    internal static void Begin(FrameworkElement source, Action onMiss)
     {
         CancelPending();
         if (!Calibrated || _capture != null || !source.IsLoaded || !source.IsVisible ||
@@ -107,42 +107,64 @@ public static class QuickSettingsPositioning
             var edge = host.Panel.Position;
             var original = ForegroundRoot();
             // Win+A toggles, so an already focused flyout is a close request, not an open.
-            if (Matches(Inspect(original))) return;
+            if (Matches(Inspect(original)))
+            { AddLog("button request while Quick Settings already focused; leaving native toggle alone"); return; }
+            AddLog($"button opening: device={screen.DeviceName}; button={button}; bar={bar}; work={work}; edge={edge}; foregroundClass={ClassOf(original)}");
             IntPtr matched = IntPtr.Zero;
             uint matchedPid = 0;
             long started = Environment.TickCount64, first = 0;
+            string? lastClass = null;
+            bool settled = false;
             var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(35) };
             _pending = timer;
             timer.Tick += (_, _) =>
             {
                 try
                 {
-                    if (!ReferenceEquals(_pending, timer) || !Calibrated || !source.IsLoaded ||
-                        Environment.TickCount64 - started > 700)
+                    if (!ReferenceEquals(_pending, timer) || !Calibrated || !source.IsLoaded)
                     { Stop(); return; }
+                    if (Environment.TickCount64 - started > 1000)
+                    {
+                        if (matched == IntPtr.Zero)
+                        {
+                            _status = "No calibrated foreground flyout appeared after speaker click.";
+                            AddLog("opening timed out; clearing logical toggle");
+                            onMiss();
+                        }
+                        else AddLog("verification timed out");
+                        Stop(); return;
+                    }
                     var hwnd = ForegroundRoot();
+                    var cls = ClassOf(hwnd);
+                    if (cls != lastClass) { AddLog("foreground class=" + cls); lastClass = cls; }
                     if (matched != IntPtr.Zero)
                     {
                         // Never move a closed, replaced or unfocused flyout during settling.
-                        if (hwnd != matched || !IsWindowVisible(hwnd)) { Stop(); return; }
+                        if (hwnd != matched || !IsWindowVisible(hwnd))
+                        { AddLog("flyout lost focus or visibility; stopping correction"); onMiss(); Stop(); return; }
+                        if (settled)
+                        {
+                            if (Environment.TickCount64 - first < 320) return;
+                            if (Inspect(hwnd) is { } verified && verified.Pid == matchedPid && Matches(verified))
+                                Record("after", verified);
+                            else AddLog("final identity/visibility check failed");
+                            Stop(); return;
+                        }
                         if (Environment.TickCount64 - first < 120) return;
                         if (Inspect(hwnd) is { } after && after.Pid == matchedPid && Matches(after))
                         {
                             Record("settle", after);
                             Move(hwnd, after, button, bar, work, edge);
-                            // Read the current rect, rather than claiming the async move is complete.
-                            if (Inspect(hwnd) is { } verified && verified.Pid == matchedPid && Matches(verified))
-                                Record("observed", verified);
+                            settled = true;
                         }
-                        Stop();
+                        else { AddLog("settle identity/visibility check failed"); onMiss(); Stop(); }
                         return;
                     }
                     // Avoid process inspection for all unrelated foreground windows.
-                    if (!string.Equals(ClassOf(hwnd), AppPrefs.QuickSettingsClass, StringComparison.Ordinal))
-                    {
-                        if (hwnd != original && hwnd != IntPtr.Zero) Stop();
-                        return;
-                    }
+                    // Windows can briefly focus a shell intermediary, especially on
+                    // another monitor. Wait for the exact calibrated foreground flyout
+                    // until the deadline; never move a nonmatching window.
+                    if (!string.Equals(cls, AppPrefs.QuickSettingsClass, StringComparison.Ordinal)) return;
                     if (Inspect(hwnd) is not { } info || !Matches(info)) return;
                     matched = hwnd; matchedPid = info.Pid; first = Environment.TickCount64;
                     Record("before", info);
@@ -170,7 +192,7 @@ public static class QuickSettingsPositioning
             NoSize | NoZOrder | NoActivate | Async);
         int error = accepted ? 0 : Marshal.GetLastWin32Error();
         _status = $"Matched {live.Class}; position request accepted={accepted}.";
-        AddLog($"target={target.X},{target.Y}; needsMove={needsMove}; accepted={accepted}; error={error}");
+        AddLog($"target={target.X},{target.Y}; fromDevice={System.Windows.Forms.Screen.FromRectangle(live.Bounds).DeviceName}; needsMove={needsMove}; accepted={accepted}; error={error}");
     }
 
     private static Rectangle PhysicalRect(FrameworkElement element)
@@ -219,7 +241,7 @@ public static class QuickSettingsPositioning
         AddLog($"{phase}: class={i.Class}; exe={i.Executable}; pid={i.Pid}; rect={i.Bounds}; visible={i.Visible}; cloaked={i.Cloaked}");
     private static void AddLog(string line)
     {
-        if (Log.Count >= 24) Log.Dequeue();
+        if (Log.Count >= 48) Log.Dequeue();
         Log.Enqueue(DateTime.Now.ToString("HH:mm:ss") + " " + line);
     }
 

@@ -52,7 +52,11 @@ public static class NativeStartMenu
         Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background,
             new Action(() =>
             {
-                QuickSettingsPositioning.Begin(source);
+                QuickSettingsPositioning.Begin(source, () =>
+                {
+                    if (_quickSettingsSource?.TryGetTarget(out var current) == true && ReferenceEquals(source, current))
+                        _quickSettingsOpenedFromBbl = false;
+                });
                 SendChord(VkLWin, VkA);
             }));
     }
