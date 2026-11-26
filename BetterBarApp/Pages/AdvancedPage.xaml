@@ -65,7 +65,7 @@
         <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Start11 compatibility patch (experimental)" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Start11 compatibility patch (Only enable for issues with Start11 not showing on the first attempt)" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="After capturing and confirming your Start11 menu, BBL attempts to anchor it to the appropriate Start button and request a repaint. Until calibrated, the original 1-pixel fallback remains. No keyboard interception. Close Settings before testing." />
@@ -99,7 +99,7 @@
         <Border Margin="0,0,0,8" Padding="12" BorderThickness="1" CornerRadius="6"
                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
-                <TextBlock Text="Windows Audio Flyout Calibration" FontWeight="SemiBold"/>
+                <TextBlock Text="Windows Audio Flyout Calibration (Use if the Windows audio flyout position is incorrect)" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0">
                     <Run Text="1. Click &quot;Capture (5 seconds)&quot;."/><LineBreak/>
                     <Run Text="2. Immediately press Windows Key + A to open Quick Settings."/><LineBreak/>
