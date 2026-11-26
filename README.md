@@ -1,20 +1,13 @@
 # BBL
 
-A configurable **Windows 10/11 taskbar replacement** for the desktop, built on WPF (.NET 8).
-BBL docks one or more bars to the top or bottom edge of any monitor and fills them
+A configurable **Windows 10/11 taskbar replacement**, built on WPF (.NET 8).
+BBL docks one or more bars any edge of any monitor and fills them
 with the widgets you choose: start button, running apps, system tray, clock, app shortcuts,
 audio controls and more, all themeable and laid out exactly how you like.  Some inspiration
 taken from XFCE panels in the design of this system.
 
-Why did I build this?  Mostly because the native task bars have done 2 things which have been
-very frustrating over the years: 
+Heavily modded BetterBar with a feature-set tailored to my own tastes, with resource use in mind. Extensive theming options including full colour palette customization, auto taskbar elements colour tinting, transparency, and blur for bars with full customizability including gpu/reduced gpu/software rendering profiles. Additional features such as a Start11 compatibility patch, "move window to next monitor" button that appears next to the standards window controls. On my intel 11600KF system with two monitors+bars, Software rendering, full use of Blur, window move button and theming settings, BBL only uses 85MB of RAM and no VRAM.
 
-1. Remove useful features (like quicklaunch)
-2. Create features that can be annoying to some (like me), but cannot be disabled (Like window 
-   previews on running app button hover).
-
-There have been hacks through tools like ExplorerPatcher which brought back disabled but still
-present features, but those are beginning to disappear and become unsupported.
 
 > **License:** GNU General Public License v3.0 - see [LICENSE](LICENSE).
 > Third-party components and their licenses are listed in
