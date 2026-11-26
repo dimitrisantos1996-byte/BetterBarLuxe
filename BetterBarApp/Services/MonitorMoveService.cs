@@ -21,6 +21,8 @@ public static class MonitorMoveService
     private static DispatcherTimer? _refresh, _move;
     private static Rectangle _shownBounds;
     private static bool _enabled;
+    private static IntPtr _pressedTarget;
+    private static uint _pressedPid;
 
     public static void Enable()
     {
@@ -45,6 +47,7 @@ public static class MonitorMoveService
     public static void Disable()
     {
         _enabled = false;
+        CancelPress();
         _refresh?.Stop(); _refresh = null;
         _move?.Stop(); _move = null;
         ThemeService.PaletteChanged -= ThemeChanged;
@@ -81,7 +84,13 @@ public static class MonitorMoveService
             if (evt == ForegroundEvent)
             {
                 _observed = GetForegroundWindow();
-                HideButton();
+                // Ignore redundant foreground notifications for the same target.
+                // Hiding the companion between mouse down and up loses the click.
+                if (_observed != _target && _observed != _button?.Handle)
+                {
+                    CancelPress();
+                    HideButton();
+                }
                 QueueRefresh();
             }
             else if (hwnd == _target || hwnd == _observed)
@@ -95,7 +104,7 @@ public static class MonitorMoveService
 
     private static void QueueRefresh()
     {
-        if (!_enabled || _move != null) return;
+        if (!_enabled || _move != null || _pressedTarget != IntPtr.Zero) return;
         // Coalesce location events without a steady-state polling timer.
         if (_refresh != null) return;
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(30) };
@@ -103,7 +112,7 @@ public static class MonitorMoveService
         int attempt = 0;
         timer.Tick += (_, _) =>
         {
-            if (!_enabled || _move != null) { timer.Stop(); _refresh = null; return; }
+            if (!_enabled || _move != null || _pressedTarget != IntPtr.Zero) { timer.Stop(); _refresh = null; return; }
             RefreshButton();
             // Some apps publish their caption geometry after the focus/maximise event.
             // Two bounded follow-up checks, even when the first attempt succeeded.
@@ -115,6 +124,7 @@ public static class MonitorMoveService
 
     private static void HideButton()
     {
+        CancelPress();
         if (_button != null && _button.Handle != IntPtr.Zero) ShowWindow(_button.Handle, 0);
         _target = IntPtr.Zero; _targetPid = 0; _shownBounds = Rectangle.Empty;
     }
@@ -213,34 +223,70 @@ public static class MonitorMoveService
         return false;
     }
 
-    private static void Click()
+    private static void CancelPress()
+    {
+        _pressedTarget = IntPtr.Zero;
+        _pressedPid = 0;
+        if (_button != null && GetCapture() == _button.Handle) ReleaseCapture();
+    }
+
+    private static void Press()
+    {
+        if (!_enabled || _move != null || _target == IntPtr.Zero || _button == null) return;
+        if (GetForegroundWindow() != _target)
+        { Record("mouse down rejected: target no longer foreground"); return; }
+        _pressedTarget = _target;
+        _pressedPid = _targetPid;
+        SetCapture(_button.Handle);
+        Record($"mouse down: hwnd={_pressedTarget:X}; pid={_pressedPid}");
+    }
+
+    private static void Release()
+    {
+        var hwnd = _pressedTarget;
+        uint pid = _pressedPid;
+        bool inside = GetCursorPos(out var cursor) && _shownBounds.Contains(cursor.X,cursor.Y);
+        CancelPress();
+        Record($"mouse up: hwnd={hwnd:X}; inside={inside}");
+        if (!inside || hwnd == IntPtr.Zero) { QueueRefresh(); return; }
+        // Leave the native mouse message before requesting foreign window changes.
+        System.Windows.Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Input,
+            new Action(() => Click(hwnd,pid)));
+    }
+
+    private static void Click(IntPtr hwnd,uint pid)
     {
         if (!_enabled || _move != null) return;
-        IntPtr hwnd = _target;
-        uint pid = _targetPid;
-        if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() ||
-            !TryTarget(hwnd,out var currentPid,out var original,out _) || currentPid != pid)
-        { HideButton(); return; }
+        var foreground = GetForegroundWindow();
+        GetWindowThreadProcessId(hwnd,out var currentPid);
+        // Identity was validated on display and on mouse down. Do not repeat
+        // caption geometry eligibility at click time: it may change while the
+        // window is transitioning. Still require the original active live HWND.
+        if (hwnd == IntPtr.Zero || hwnd != foreground || currentPid != pid ||
+            !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd,out var rect))
+        { Record($"click rejected: hwnd={hwnd:X}; foreground={foreground:X}; pid={currentPid}; expected={pid}"); HideButton(); QueueRefresh(); return; }
+        var original = rect.Rectangle;
         var screens = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary)
             .ThenBy(s => s.Bounds.Top).ThenBy(s => s.Bounds.Left).ThenBy(s => s.DeviceName,StringComparer.Ordinal).ToArray();
         var source = Forms.Screen.FromHandle(hwnd);
         int index = Array.FindIndex(screens,s => string.Equals(s.DeviceName,source.DeviceName,StringComparison.OrdinalIgnoreCase));
-        if (screens.Length < 2 || index < 0) return;
+        if (screens.Length < 2 || index < 0) { Record("click rejected: destination not available"); QueueRefresh(); return; }
         var destination = screens[(index+1)%screens.Length];
         bool maximized = IsZoomed(hwnd);
+        Record($"click: hwnd={hwnd:X}; from={source.DeviceName}; to={destination.DeviceName}; max={maximized}; rect={original}");
         HideButton();
-        if (!maximized)
+        // For a restored window request the move immediately and observe the
+        // outcome. Maximised windows use restore/move/remaximise phases.
+        int phase = maximized ? 0 : 1;
+        if (maximized)
         {
-            MoveRect(hwnd,MonitorMovePolicy.Scale(original,source.WorkingArea,destination.WorkingArea));
-            QueueRefresh();
-            return;
+            bool restored = ShowWindowAsync(hwnd,9);
+            Record($"restore requested={restored}; error={(restored ? 0 : Marshal.GetLastWin32Error())}");
+            if (!restored) { QueueRefresh(); return; }
         }
-
-        // Restore, move, then maximise once the target monitor actually changed.
-        // Bounded asynchronous phases avoid blocking BBL on a slow foreign UI.
-        if (!ShowWindowAsync(hwnd,9)) { QueueRefresh(); return; }
+        else if (!MoveRect(hwnd,MonitorMovePolicy.Scale(original,source.WorkingArea,destination.WorkingArea)))
+        { QueueRefresh(); return; }
         long started = Environment.TickCount64;
-        int phase = 0;
         var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(35) };
         _move = timer;
         timer.Tick += (_, _) =>
@@ -249,11 +295,12 @@ public static class MonitorMoveService
             {
                 GetWindowThreadProcessId(hwnd,out uint livePid);
                 if (!_enabled || livePid != pid || !IsWindow(hwnd) || IsIconic(hwnd) || GetForegroundWindow() != hwnd)
-                { Finish(); return; }
-                if (Environment.TickCount64-started > 1000)
+                { Record("move cancelled: target closed, minimised or lost foreground"); Finish(); return; }
+                if (Environment.TickCount64-started > 1500)
                 {
                     // If relocation failed, restore the original maximised state.
-                    if (!IsZoomed(hwnd)) ShowWindowAsync(hwnd,3);
+                    Record($"move timed out: phase={phase}; device={Forms.Screen.FromHandle(hwnd).DeviceName}; max={IsZoomed(hwnd)}");
+                    if (maximized && !IsZoomed(hwnd)) ShowWindowAsync(hwnd,3);
                     Finish(); return;
                 }
                 if (phase == 0 && !IsZoomed(hwnd) && GetWindowRect(hwnd,out var restored))
@@ -264,12 +311,14 @@ public static class MonitorMoveService
                 }
                 else if (phase == 1 && string.Equals(Forms.Screen.FromHandle(hwnd).DeviceName,destination.DeviceName,StringComparison.OrdinalIgnoreCase))
                 {
-                    ShowWindowAsync(hwnd,3);
+                    if (!maximized) { Record("move confirmed on destination"); Finish(); return; }
+                    bool accepted = ShowWindowAsync(hwnd,3);
+                    Record($"maximise requested={accepted}; error={(accepted ? 0 : Marshal.GetLastWin32Error())}");
                     phase = 2;
                 }
-                else if (phase == 2 && IsZoomed(hwnd)) Finish();
+                else if (phase == 2 && IsZoomed(hwnd)) { Record("maximised move confirmed"); Finish(); }
             }
-            catch { Finish(); }
+            catch (Exception ex) { Record("move error: " + ex.GetType().Name); Finish(); }
         };
         timer.Start();
         void Finish()
@@ -280,8 +329,13 @@ public static class MonitorMoveService
         }
     }
 
-    private static bool MoveRect(IntPtr hwnd, Rectangle r) =>
-        SetWindowPos(hwnd,IntPtr.Zero,r.X,r.Y,r.Width,r.Height,NoZOrder|NoActivate|Async);
+    private static bool MoveRect(IntPtr hwnd, Rectangle r)
+    {
+        bool accepted = SetWindowPos(hwnd,IntPtr.Zero,r.X,r.Y,r.Width,r.Height,NoZOrder|NoActivate|Async);
+        int error = accepted ? 0 : Marshal.GetLastWin32Error();
+        Record($"move requested: hwnd={hwnd:X}; rect={r}; accepted={accepted}; error={error}");
+        return accepted;
+    }
 
     private sealed class CaptionButton : Forms.NativeWindow
     {
@@ -302,8 +356,12 @@ public static class MonitorMoveService
             {
                 case 0x21: m.Result = new IntPtr(3); return; // MA_NOACTIVATE
                 case 0x84: m.Result = new IntPtr(1); return; // HTCLIENT
-                case 0x201: m.Result = IntPtr.Zero; return;
-                case 0x202: Click(); m.Result = IntPtr.Zero; return;
+                case 0x201: Press(); m.Result = IntPtr.Zero; return;
+                case 0x202: Release(); m.Result = IntPtr.Zero; return;
+                case 0x215: // WM_CAPTURECHANGED
+                    if (_pressedTarget != IntPtr.Zero && m.LParam != Handle)
+                    { _pressedTarget = IntPtr.Zero; _pressedPid = 0; QueueRefresh(); }
+                    m.Result = IntPtr.Zero; return;
                 case 0x14: m.Result = new IntPtr(1); return;
                 case 0xF: // WM_PAINT
                     IntPtr dc = BeginPaint(Handle,out var paint);
@@ -366,9 +424,13 @@ public static class MonitorMoveService
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool GetTitleBarInfo(IntPtr hwnd,ref TitleBarInfo info);
     [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index,uint dpi);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
+    [DllImport("user32.dll",SetLastError=true)] private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd,int cmd);
-    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
+    [DllImport("user32.dll",SetLastError=true)] private static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
+    [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetCapture();
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern bool InvalidateRect(IntPtr hwnd,IntPtr rect,bool erase);
     [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr hwnd,out PaintStruct paint);
     [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr hwnd,ref PaintStruct paint);
