@@ -327,8 +327,7 @@ public partial class TaskButtonsControl : UserControl
             if (!_buttons.ContainsKey(w)) { AddButton(w); changed = true; }
 
         _order = desired;
-        if (changed && Window.GetWindow(this) is PanelWindow panel)
-            RunningShortcutWindows.Publish(this, panel.Panel.MonitorNumber, _order);
+        if (changed) RunningShortcutWindows.Publish(this, _order);
         // Button count → natural width changed. Invalidate the PANEL (not just ourselves): re-measuring
         // ourselves hits BarItemsPanel's cached finite constraint and reports the stale width, so the
         // bar never reflows until a settings change recreates us. See BarItemsPanel.InvalidateForChild.

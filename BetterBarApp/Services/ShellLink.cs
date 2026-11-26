@@ -50,9 +50,33 @@ public static class ShellLink
     /// </summary>
     public static string? ReadTargetPath(string linkPath) => ReadTargetPath(linkPath, false);
 
+    // Request the shell's ordinary target, not just its raw stored spelling. This
+    // does not launch the shortcut or invoke IShellLink.Resolve (which can prompt).
+    public static string? ReadApplicationTarget(string linkPath)
+    {
+        var path = ReadTargetPath(linkPath, false, preferResolvedPath: true);
+        if (!string.IsNullOrWhiteSpace(path)) return path;
+        object? shell = null, shortcut = null;
+        try
+        {
+            var type = Type.GetTypeFromProgID("WScript.Shell");
+            if (type == null) return null;
+            shell = Activator.CreateInstance(type);
+            if (shell == null) return null;
+            shortcut = ((dynamic)shell).CreateShortcut(linkPath);
+            return (string?)((dynamic)shortcut!).TargetPath;
+        }
+        catch { return null; }
+        finally
+        {
+            if (shortcut != null && Marshal.IsComObject(shortcut)) Marshal.FinalReleaseComObject(shortcut);
+            if (shell != null && Marshal.IsComObject(shell)) Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
     // Argument-bearing links may identify a document, browser PWA or launcher instead
     // of the executable's ordinary app. Fail open for automatic shortcut hiding.
-    public static string? ReadTargetPath(string linkPath, bool rejectArguments)
+    public static string? ReadTargetPath(string linkPath, bool rejectArguments, bool preferResolvedPath = false)
     {
         object? com = null;
         try
@@ -68,7 +92,9 @@ public static class ShellLink
             var sb = new StringBuilder(32768);
             // SLGP_RAWPATH (0x4): don't expand environment strings or resolve to the current install,
             // so the comparison is against exactly what was stored.
-            ((IShellLinkW)com).GetPath(sb, sb.Capacity, IntPtr.Zero, 0x4);
+            ((IShellLinkW)com).GetPath(sb, sb.Capacity, IntPtr.Zero, preferResolvedPath ? 0u : 0x4u);
+            if (preferResolvedPath && sb.Length == 0)
+                ((IShellLinkW)com).GetPath(sb, sb.Capacity, IntPtr.Zero, 0x4);
             var path = sb.ToString();
             return string.IsNullOrWhiteSpace(path) ? null : path;
         }

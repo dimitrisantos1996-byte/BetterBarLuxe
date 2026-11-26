@@ -118,8 +118,11 @@ public partial class LauncherControl : UserControl
             _allOrderedPaths.AddRange(inOrder);
             _allOrderedPaths.AddRange(remainder);
             foreach (var path in _allOrderedPaths)
-                if (IconSidecar.Read(path).HideWhileRunning && ShortcutRunningPolicy.ResolveShortcut(path) is { } target)
+            {
+                var meta = IconSidecar.Read(path);
+                if (meta.HideWhileRunning && ShortcutRunningPolicy.ResolveShortcut(path, meta.RunningExecutable) is { } target)
                     _runningTargets[path] = target;
+            }
         }
 
         SetRunningSubscription(IsLoaded && _runningTargets.Count != 0);
@@ -196,9 +199,9 @@ public partial class LauncherControl : UserControl
     private void ApplyRunningVisibility(bool force = false)
     {
         if (_allOrderedPaths.Count == 0) return; // keep the real empty-folder Add tile
-        var running = _runningTargets.Count != 0 && Window.GetWindow(this) is PanelWindow panel
-            ? RunningShortcutWindows.GetPaths(panel.Panel.MonitorNumber)
-            : null;
+        // App Shortcuts is an independent module and can live on another bar or monitor.
+        // Use the union of windows actually selected by the Running Apps modules.
+        var running = _runningTargets.Count != 0 ? RunningShortcutWindows.GetPaths() : null;
         var visible = _allOrderedPaths.Where(path => running == null ||
             !_runningTargets.TryGetValue(path, out var target) || !running.Contains(target)).ToList();
         if (!force && _orderedPaths.SequenceEqual(visible)) return;
@@ -344,12 +347,38 @@ public partial class LauncherControl : UserControl
 
             menu.Items.Add(BarItemMenu.MakeSeparator(this));
             BarItemMenu.AddCommand(this, menu, "Hide", () => { IconSidecar.SetHide(path, true); Rebuild(); });
+            var meta = IconSidecar.Read(path);
+            var target = ShortcutRunningPolicy.ResolveShortcut(path, meta.RunningExecutable);
             var hideRunning = BarItemMenu.MakeItem(this, "Hide while running");
             hideRunning.IsCheckable = true;
-            hideRunning.IsChecked = IconSidecar.Read(path).HideWhileRunning;
-            hideRunning.IsEnabled = hideRunning.IsChecked || ShortcutRunningPolicy.ResolveShortcut(path) != null;
-            hideRunning.Click += (_, _) => IconSidecar.SetHideWhileRunning(path, hideRunning.IsChecked);
+            hideRunning.IsChecked = meta.HideWhileRunning;
+            hideRunning.IsEnabled = hideRunning.IsChecked || target != null;
+            hideRunning.ToolTip = target ?? "Choose a matching running app below";
+            hideRunning.Click += (_, _) =>
+            {
+                if (!IconSidecar.SetHideWhileRunning(path, hideRunning.IsChecked))
+                {
+                    hideRunning.IsChecked = IconSidecar.Read(path).HideWhileRunning;
+                    ShowPreferenceWriteError();
+                }
+            };
             menu.Items.Add(hideRunning);
+            var match = BarItemMenu.MakeItem(this, "Match running app…");
+            var auto = BarItemMenu.MakeItem(this, "Automatic (shortcut target)");
+            auto.IsCheckable = true;
+            auto.IsChecked = meta.RunningExecutable == null;
+            auto.Click += (_, _) => { if (!IconSidecar.SetRunningExecutable(path, null)) ShowPreferenceWriteError(); };
+            match.Items.Add(auto);
+            foreach (var executable in RunningShortcutWindows.GetPaths().OrderBy(Path.GetFileName))
+            {
+                var choice = BarItemMenu.MakeItem(this, Path.GetFileName(executable));
+                choice.ToolTip = executable;
+                choice.IsCheckable = true;
+                choice.IsChecked = string.Equals(meta.RunningExecutable, executable, StringComparison.OrdinalIgnoreCase);
+                choice.Click += (_, _) => { if (!IconSidecar.SetRunningExecutable(path, executable)) ShowPreferenceWriteError(); };
+                match.Items.Add(choice);
+            }
+            menu.Items.Add(match);
         }
 
         menu.IsOpen = true;
@@ -358,6 +387,10 @@ public partial class LauncherControl : UserControl
     // "Add Item": pick an app / setting / document (or browse for any file) and drop a shortcut to it
     // into this launcher's folder. Deferred off the menu's click callstack — opening a modal dialog
     // while the context menu is still tearing down leaves the dialog behind the bar.
+    private void ShowPreferenceWriteError() => MessageBox.Show(Window.GetWindow(this),
+        "BBL could not save the shortcut preference in its source folder. Check that the folder is writable.",
+        "App Shortcuts", MessageBoxButton.OK, MessageBoxImage.Warning);
+
     private void AddItem() => Dispatcher.BeginInvoke(() =>
     {
         if (QuickLaunchFolders.Ensure(_item)) SettingsService.Save();

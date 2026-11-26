@@ -104,15 +104,22 @@ public partial class LauncherItemPage : Page
         {
             var meta = IconSidecar.Read(path);
             if (meta.Hide && !meta.HideWhileRunning) continue;
+            var target = ShortcutRunningPolicy.ResolveShortcut(path, meta.RunningExecutable);
             var check = new CheckBox
             {
                 Content = Path.GetFileNameWithoutExtension(path),
                 IsChecked = meta.HideWhileRunning,
-                IsEnabled = meta.HideWhileRunning || ShortcutRunningPolicy.ResolveShortcut(path) != null,
+                IsEnabled = meta.HideWhileRunning || target != null,
                 Margin = new Thickness(0, 2, 0, 2),
             };
-            if (!check.IsEnabled) check.ToolTip = "No unambiguous executable target";
-            check.Click += (_, _) => IconSidecar.SetHideWhileRunning(path, check.IsChecked == true);
+            check.ToolTip = target ?? "No unambiguous executable target. Use Match running app from the shortcut menu.";
+            check.Click += (_, _) =>
+            {
+                if (IconSidecar.SetHideWhileRunning(path, check.IsChecked == true)) return;
+                check.IsChecked = IconSidecar.Read(path).HideWhileRunning;
+                MessageBox.Show(Window.GetWindow(this), "Could not save preference. Check that the shortcut folder is writable.",
+                    "App Shortcuts", MessageBoxButton.OK, MessageBoxImage.Warning);
+            };
             RunningShortcutOptions.Children.Add(check);
         }
     }

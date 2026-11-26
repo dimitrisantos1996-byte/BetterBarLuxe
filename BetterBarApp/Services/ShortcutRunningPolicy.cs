@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace BetterBarApp.Services;
 
@@ -25,12 +27,31 @@ public static class ShortcutRunningPolicy
         catch { return null; }
     }
 
-    public static string? ResolveShortcut(string path)
+    public static string? ResolveShortcut(string path, string? overrideExecutable = null)
     {
+        if (!string.IsNullOrWhiteSpace(overrideExecutable)) return NormalizeExecutable(overrideExecutable);
         if (Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
-            return NormalizeExecutable(ShellLink.ReadTargetPath(path, rejectArguments: true));
-        return NormalizeExecutable(path);
+            return ExpandShortPath(NormalizeExecutable(ShellLink.ReadApplicationTarget(path)));
+        return ExpandShortPath(NormalizeExecutable(path));
     }
+
+    // Shell links sometimes store 8.3 paths, unlike QueryFullProcessImageName.
+    // Only ask the filesystem for short-looking paths during shortcut resolution.
+    private static string? ExpandShortPath(string? path)
+    {
+        if (path == null || !path.Contains('~')) return path;
+        try
+        {
+            var buffer = new StringBuilder(32768);
+            uint length = GetLongPathName(path, buffer, (uint)buffer.Capacity);
+            return length > 0 && length < (uint)buffer.Capacity
+                ? NormalizeExecutable(buffer.ToString()) ?? path : path;
+        }
+        catch { return path; }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetLongPathName(string shortPath, StringBuilder longPath, uint capacity);
 
     // Reordering visible icons must not discard hidden shortcuts or their original slots.
     public static List<string> MergeVisibleOrder(IReadOnlyList<string> all, IReadOnlyList<string> visible)

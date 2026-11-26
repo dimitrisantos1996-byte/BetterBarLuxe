@@ -22,6 +22,7 @@ public sealed class IconSidecar
     public string? Name { get; set; }
     public bool    Hide { get; set; }
     public bool HideWhileRunning { get; set; }
+    public string? RunningExecutable { get; set; }
     public static event Action<string>? RunningPreferenceChanged;
 
     // Unknown keys, preserved across rewrites so hand edits aren't lost.
@@ -59,6 +60,7 @@ public sealed class IconSidecar
                                               || val.Equals("yes", StringComparison.OrdinalIgnoreCase); break;
                     case "hidewhilerunning": result.HideWhileRunning = val.Equals("true", StringComparison.OrdinalIgnoreCase)
                                               || val == "1" || val.Equals("yes", StringComparison.OrdinalIgnoreCase); break;
+                    case "runningexecutable": result.RunningExecutable = val.Length == 0 ? null : val; break;
                     default:     result._other.Add(new(key, val)); break;
                 }
             }
@@ -74,7 +76,7 @@ public sealed class IconSidecar
         {
             bool hasName = !string.IsNullOrEmpty(Name);
             // Nothing to record → don't litter the directory with an empty file.
-            if (!hasName && !Hide && !HideWhileRunning && _other.Count == 0)
+            if (!hasName && !Hide && !HideWhileRunning && string.IsNullOrEmpty(RunningExecutable) && _other.Count == 0)
             {
                 if (File.Exists(sidecar)) File.Delete(sidecar);
                 return;
@@ -84,6 +86,7 @@ public sealed class IconSidecar
             if (hasName) sb.AppendLine($"name={Name}");
             if (Hide)    sb.AppendLine("hide=true");
             if (HideWhileRunning) sb.AppendLine("hidewhilerunning=true");
+            if (!string.IsNullOrEmpty(RunningExecutable)) sb.AppendLine($"runningexecutable={RunningExecutable}");
             foreach (var kv in _other) sb.AppendLine($"{kv.Key}={kv.Value}");
             File.WriteAllText(sidecar, sb.ToString());
         }
@@ -101,13 +104,28 @@ public sealed class IconSidecar
         s.Save(filePath);
     }
 
-    public static void SetHideWhileRunning(string filePath, bool enabled)
+    public static bool SetHideWhileRunning(string filePath, bool enabled)
     {
         var s = Read(filePath);
-        if (s.HideWhileRunning == enabled) return;
+        if (s.HideWhileRunning == enabled) return true;
         s.HideWhileRunning = enabled;
         s.Save(filePath);
+        if (Read(filePath).HideWhileRunning != enabled) return false;
         RunningPreferenceChanged?.Invoke(filePath);
+        return true;
+    }
+
+    public static bool SetRunningExecutable(string filePath, string? executable)
+    {
+        var s = Read(filePath);
+        s.RunningExecutable = executable;
+        if (executable != null) s.HideWhileRunning = true;
+        s.Save(filePath);
+        var saved = Read(filePath);
+        if (!string.Equals(saved.RunningExecutable, executable, StringComparison.OrdinalIgnoreCase) ||
+            saved.HideWhileRunning != s.HideWhileRunning) return false;
+        RunningPreferenceChanged?.Invoke(filePath);
+        return true;
     }
 
     public static void SetHide(string filePath, bool hide)
