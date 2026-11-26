@@ -5,57 +5,66 @@
       Title="Advanced">
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+        <StackPanel Margin="24,12,24,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
 
         <TextBlock Grid.Row="0" Text="Advanced"
                    FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16"/>
 
-        <ui:CardControl Grid.Row="1" Icon="{ui:SymbolIcon Power24}" Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Start BBL when I sign in" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="Launch BBL automatically at Windows sign-in for the current user."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="StartupToggle" Click="Startup_Toggled"/>
-        </ui:CardControl>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <ui:ToggleSwitch x:Name="StartupToggle" Click="Startup_Toggled"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Grid.Row="2" Icon="{ui:SymbolIcon Dock24}" Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Hide the Windows taskbar" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="Hide the native Explorer taskbar(s) while BBL runs. Turning this off lets the Windows taskbar show alongside BBL. Either way, the taskbar is restored when BBL exits."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="HideTaskbarToggle" Click="HideTaskbar_Toggled"/>
-        </ui:CardControl>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <ui:ToggleSwitch x:Name="HideTaskbarToggle" Click="HideTaskbar_Toggled"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Grid.Row="3" Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Windows key controlled by Windows / Start11" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="BBL leaves Windows shortcuts to Windows and Start11. When the calibrated compatibility patch is enabled, a passive observer distinguishes Start gestures from Win shortcuts without blocking or remapping keys."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-        </ui:CardControl>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Start11 compatibility patch (experimental)" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="After capturing and confirming your Start11 menu, BBL attempts to anchor it to the appropriate Start button and request a repaint. Until calibrated, the original 1-pixel fallback remains. No keyboard interception. Close Settings before testing." />
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="Start11CompatibilityToggle" Click="Start11Compatibility_Toggled"/>
-        </ui:CardControl>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <ui:ToggleSwitch x:Name="Start11CompatibilityToggle" Click="Start11Compatibility_Toggled"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
         <Border Margin="0,0,0,8" Padding="12" BorderThickness="1" CornerRadius="6"
                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
@@ -86,29 +95,31 @@
             </StackPanel>
         </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Move window to next monitor (experimental)" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                Text="Show a small accent-coloured arrow button beside exposed standard titlebar controls on visible windows. Click to cycle monitors. Maximised windows stay maximised; windowed apps scale to the next monitor's working area."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <StackPanel>
                 <ui:ToggleSwitch x:Name="MonitorMoveToggle" Click="MonitorMove_Toggled"/>
                 <ui:Button Content="Copy diagnostics" Click="MonitorMoveDiagnostics_Click" Margin="0,6,0,0"/>
             </StackPanel>
-        </ui:CardControl>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Rendering mode" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12"
                                Text="Reduced GPU uses half-resolution blur captures; Hardware uses full resolution. Software moves WPF rendering to the CPU and can increase CPU/RAM use or affect Start11. Restart to apply."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <StackPanel>
                 <ComboBox x:Name="RenderingModeCombo" SelectionChanged="RenderingMode_Changed" MinWidth="150">
                     <ComboBoxItem Content="Hardware"/>
                     <ComboBoxItem Content="Reduced GPU"/>
@@ -116,44 +127,52 @@
                 </ComboBox>
                 <ui:Button Content="Restart BBL" Click="RenderingRestart_Click" Margin="0,6,0,0"/>
             </StackPanel>
-        </ui:CardControl>
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Resource usage" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock x:Name="ResourceSummary" TextWrapping="Wrap" FontSize="12"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:Button Content="Refresh" Click="Resources_Click"/>
-        </ui:CardControl>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <ui:Button Content="Refresh" Click="Resources_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Taskbar layout diagnostics" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Text="Copy saved bar thickness, monitor scaling, actual bar geometry and item positions. Does not change your layouts."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:Button Content="Copy layout diagnostics" Click="LayoutDiagnostics_Click"/>
-        </ui:CardControl>
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <ui:Button Content="Copy layout diagnostics" Click="LayoutDiagnostics_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Grid.Row="4" Icon="{ui:SymbolIcon ArrowSwap24}">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Import / export configuration" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="Save any combination of themes and bar definitions to a file, or import them back. Imports warn before overwriting anything you already have."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel Orientation="Horizontal">
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <WrapPanel>
                 <ui:Button Icon="{ui:SymbolIcon ArrowUpload24}" Content="Export…" Click="Export_Click" Margin="0,0,8,0"/>
                 <ui:Button Icon="{ui:SymbolIcon ArrowDownload24}" Content="Import…" Click="Import_Click"/>
+            </WrapPanel>
+                </StackPanel>
             </StackPanel>
-        </ui:CardControl>
+        </Border>
 
-        <ui:CardControl Grid.Row="5" Icon="{ui:SymbolIcon ArrowSync24}" Margin="0,8,0,0">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Updates" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock x:Name="UpdateVersion" FontSize="12" Margin="0,2,0,0"
@@ -162,10 +181,12 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                                Text="Check GitHub for a newer version of BBL."/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:Button x:Name="UpdateButton" Icon="{ui:SymbolIcon ArrowDownload24}"
+                <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
+                    <ui:Button x:Name="UpdateButton" Icon="{ui:SymbolIcon ArrowDownload24}"
                        Content="Check for updates" Click="Update_Click"/>
-        </ui:CardControl>
+                </StackPanel>
+            </StackPanel>
+        </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

@@ -39,6 +39,7 @@ public static class AppPrefs
     public static string? QuickSettingsClass { get; set; }
     public static string? QuickSettingsExecutable { get; set; }
     public static bool MonitorMoveButton { get; set; }
+    public static List<ScreenAssignment> ScreenAssignments { get; set; } = new();
     public const string DefaultMonitorMoveIconColour = "#B09AAF";
     public const string DefaultMonitorMoveBackground = "#00000000";
     public static string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
@@ -97,6 +98,7 @@ public static class AppPrefs
         public string? QuickSettingsClass { get; set; }
         public string? QuickSettingsExecutable { get; set; }
         public bool MonitorMoveButton { get; set; }
+        public List<ScreenAssignment> ScreenAssignments { get; set; } = new();
         public string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
         public string MonitorMoveBackground { get; set; } = DefaultMonitorMoveBackground;
         public int TaskbarOpacity { get; set; } = 100;
@@ -136,6 +138,7 @@ public static class AppPrefs
                 QuickSettingsClass = model.QuickSettingsClass;
                 QuickSettingsExecutable = model.QuickSettingsExecutable;
                 MonitorMoveButton = model.MonitorMoveButton;
+                ScreenAssignments = (model.ScreenAssignments ?? new()).Where(a=>a != null && a.Number>=0 && !string.IsNullOrWhiteSpace(a.DeviceName)).GroupBy(a=>a.Number).Select(g=>g.First()).ToList();
                 MonitorMoveIconColour = model.MonitorMoveIconColour ?? DefaultMonitorMoveIconColour;
                 MonitorMoveBackground = model.MonitorMoveBackground ?? DefaultMonitorMoveBackground;
                 TaskbarOpacity = Math.Clamp(model.TaskbarOpacity, 0, 100);
@@ -187,6 +190,7 @@ public static class AppPrefs
                     QuickSettingsClass = QuickSettingsClass,
                     QuickSettingsExecutable = QuickSettingsExecutable,
                     MonitorMoveButton = MonitorMoveButton,
+                    ScreenAssignments = ScreenAssignments,
                     MonitorMoveIconColour = MonitorMoveIconColour,
                     MonitorMoveBackground = MonitorMoveBackground,
                     TaskbarOpacity = Math.Clamp(TaskbarOpacity, 0, 100),

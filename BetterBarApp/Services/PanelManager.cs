@@ -122,7 +122,7 @@ public static class PanelManager
         panel.IsEnabled = true;
         // Bind to a synthetic screen number; if that screen isn't present (e.g. an
         // RDP session with only the primary), the panel stays enabled but simply
-        // doesn't show. Primary (0) always resolves.
+        // doesn't show. An explicitly mapped slot may be disconnected.
         if (ScreenService.ForNumber(panel.MonitorNumber) == null) return;
 
         var window = new PanelWindow(panel, def);
@@ -155,6 +155,19 @@ public static class PanelManager
         }
         if (panel.IsEnabled)
             EnablePanel(panel);
+    }
+
+    /// <summary>Release affected AppBars before recreating any after an explicit screen swap.</summary>
+    internal static void RefreshScreenAssignments(IReadOnlySet<int> changed)
+    {
+        var affected=Panels.Where(p=>p.IsEnabled && changed.Contains(p.MonitorNumber)).ToArray();
+        foreach (var panel in affected)
+            if (_activeWindows.Remove(panel.Id,out var window))
+            {
+                window.AllowClose=true;
+                window.Close();
+            }
+        foreach (var panel in affected) EnablePanel(panel);
     }
 
     public static void RemovePanel(PanelConfig panel)

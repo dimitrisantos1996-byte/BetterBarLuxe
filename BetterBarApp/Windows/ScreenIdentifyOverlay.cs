@@ -87,7 +87,7 @@ public sealed class ScreenIdentifyOverlay
     {
         var label = new TextBlock
         {
-            Text       = s.IsPrimary ? "Primary" : s.Number.ToString(),
+            Text       = s.Label,
             Foreground = Brushes.White,
             FontWeight = FontWeights.SemiBold,
         };

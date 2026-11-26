@@ -603,7 +603,7 @@ public partial class PanelWindow : AppBarWindow
     private static AppBarScreen ResolveScreen(PanelConfig panel)
     {
         var info = ScreenService.ForNumber(panel.MonitorNumber);
-        if (info is { IsPrimary: false })
+        if (info != null)
         {
             var match = AppBarScreen.FromAllScreens().FirstOrDefault(s => s.DeviceName == info.DeviceName);
             if (match != null) return match;

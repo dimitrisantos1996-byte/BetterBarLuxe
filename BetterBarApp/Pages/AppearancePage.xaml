@@ -7,7 +7,7 @@
     <!-- Match BarsPage: a bounded star-row ScrollViewer rather than a full
          content-sized page viewer, which disappeared beneath NavigationView
          when the settings window was not maximized. -->
-    <Grid Margin="28,12,28,18"
+    <Grid Margin="24,12,24,18"
           TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -20,41 +20,48 @@
                       HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,8,12">
 
-        <ui:CardControl Grid.Row="1" Icon="{ui:SymbolIcon Color24}" Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Theme" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Theme" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="Colour palette applied to every bar and panel."
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ComboBox x:Name="ThemeSelector" MinWidth="200"
+                <StackPanel Margin="0,12,0,0">
+                    <ComboBox x:Name="ThemeSelector" HorizontalAlignment="Stretch"
                       SelectionChanged="ThemeSelector_SelectionChanged"/>
-        </ui:CardControl>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Taskbar background opacity (%)" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Taskbar background opacity (%)" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="0 is fully transparent; 100 is solid. Uses the Panel background colour from your selected theme."
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <controls:NumericBox x:Name="TaskbarOpacityBox" Minimum="0" Maximum="100" Step="5"
-                                 MinWidth="120" ValueChanged="Backdrop_Changed"/>
-        </ui:CardControl>
+                <StackPanel Margin="0,12,0,0">
+                    <controls:NumericBox x:Name="TaskbarOpacityBox" Minimum="0" Maximum="100" Step="5"
+                                 Width="120" HorizontalAlignment="Left" ValueChanged="Backdrop_Changed"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Blur behind taskbar" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Blur behind taskbar" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="Blur the actual desktop pixels beneath BBL. If live capture is unsupported, BBL uses a static snapshot or falls back to normal transparency. Works with horizontal, vertical and auto-hidden bars."
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel>
+                <StackPanel Margin="0,12,0,0">
+                    <StackPanel>
                 <ui:ToggleSwitch x:Name="TaskbarBlurBox" Click="Backdrop_Changed" Margin="0,0,0,10"/>
                 <DockPanel Margin="0,0,0,4">
                     <TextBlock Text="Blur amount" FontSize="12"/>
@@ -103,24 +110,27 @@
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap"/>
             </StackPanel>
-        </ui:CardControl>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Automatic taskbar icon tint" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Automatic taskbar icon tint" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="Recolour running apps, launcher, tray and BBL's built-in icons. Original icons are preserved; disabling instantly restores their colours."
                                TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel>
+                <StackPanel Margin="0,12,0,0">
+                    <StackPanel>
                 <ui:ToggleSwitch x:Name="IconTintEnabledBox" Click="IconTint_Changed" Margin="0,0,0,12"/>
                 <TextBlock Text="Tint colour" FontWeight="SemiBold" Margin="0,0,0,5"/>
                 <controls:ColorPickerButton x:Name="IconTintColourPicker"
                                             AllowDefault="False" ShowAlpha="False"
                                             ValueChanged="IconTint_Changed" Margin="0,0,0,10"/>
                 <TextBlock Text="Rendering style" FontWeight="SemiBold" Margin="0,0,0,5"/>
-                <ComboBox x:Name="IconTintModeBox" MinWidth="230" HorizontalAlignment="Left"
+                <ComboBox x:Name="IconTintModeBox" HorizontalAlignment="Stretch"
                           SelectionChanged="IconTint_Changed" Margin="0,0,0,12">
                     <ComboBoxItem Content="Colour tint (retain shading and detail)"/>
                     <ComboBoxItem Content="Monochrome (one solid colour)"/>
@@ -136,17 +146,20 @@
                         LargeChange="10" HorizontalAlignment="Stretch"
                         ValueChanged="IconTint_Changed"/>
             </StackPanel>
-        </ui:CardControl>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ui:CardControl x:Name="MonitorMoveAppearanceCard" Margin="0,0,0,8" Visibility="Collapsed">
-            <ui:CardControl.Header>
+        <Border x:Name="MonitorMoveAppearanceCard" Visibility="Collapsed" Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Move-to-next-monitor button" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Move-to-next-monitor button" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="Customise the titlebar arrow independently of taskbar icon tint. A transparent background retains the entire clickable area."
                                TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel>
+                <StackPanel Margin="0,12,0,0">
+                    <StackPanel>
                 <Border Background="{DynamicResource ControlFillColorDefaultBrush}" CornerRadius="4" Padding="8" HorizontalAlignment="Left" Margin="0,0,0,10">
                     <Border x:Name="MonitorMovePreviewBackground" Width="32" Height="32">
                         <Viewbox Margin="3">
@@ -165,18 +178,23 @@
                                             ValueChanged="MonitorMoveAppearance_Changed" Margin="0,0,0,10"/>
                 <ui:Button Content="Reset button appearance" Click="MonitorMoveAppearance_Reset" HorizontalAlignment="Left"/>
             </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Grid.Row="2" Icon="{ui:SymbolIcon Edit24}">
-            <ui:CardControl.Header>
-                <StackPanel>
-                    <TextBlock Text="Theme editor" FontWeight="SemiBold" FontSize="14"/>
-                    <TextBlock Text="Edit any theme's colours. Built-in themes are copied automatically when edited."
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:Button Content="Open editor" Icon="{ui:SymbolIcon Color24}" Click="OpenEditor_Click"/>
-        </ui:CardControl>
+            </StackPanel>
+        </Border>
+
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8"
+                BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <StackPanel>
+                <StackPanel>
+                    <TextBlock Text="Theme editor" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+                    <TextBlock Text="Edit any theme's colours. Built-in themes are copied automatically when edited."
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Margin="0,12,0,0">
+                    <ui:Button Content="Open editor" Icon="{ui:SymbolIcon Color24}" Click="OpenEditor_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
         </StackPanel>
         </ScrollViewer>
     </Grid>
