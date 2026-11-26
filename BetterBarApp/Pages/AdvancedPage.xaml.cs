@@ -119,13 +119,11 @@ public partial class AdvancedPage : Page
         bool enabled = Start11CompatibilityToggle.IsChecked == true;
         AppPrefs.Start11CompatibilityPatch = enabled;
         AppPrefs.Save();
-        // Apply immediately. When disabling, remove the topmost windows AND the
-        // numbered monitor labels, even if Settings remains open/minimised.
-        // The normal Settings close handler also respects this preference.
+        // The patch is independent of Settings' visible monitor-identification labels.
         if (enabled)
-            ScreenIdentifyOverlay.Shared.InitializeHidden();
+            Start11CompatibilityOverlay.Enable();
         else
-            ScreenIdentifyOverlay.Shared.Hide();
+            Start11CompatibilityOverlay.Disable();
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)

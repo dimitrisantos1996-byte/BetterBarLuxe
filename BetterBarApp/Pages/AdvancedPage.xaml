@@ -51,7 +51,7 @@
                     <TextBlock Text="Start11 compatibility patch (experimental)" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="Keeps transparent, click-through monitor overlays active after BBL Settings closes. On some systems this fixes Start11 menus that accept keyboard input but remain invisible. It does not remap or intercept the Windows key. Close Settings to test either state." />
+                               Text="Uses a nearly invisible 1-pixel native overlay on each monitor to encourage desktop composition when Start11 opens invisibly. No keyboard interception or WPF compatibility surfaces. Close Settings to test; monitor labels can independently affect Start11. Experimental: disable if it affects graphics performance." />
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="Start11CompatibilityToggle" Click="Start11Compatibility_Toggled"/>

@@ -233,3 +233,11 @@ Use Audio Control → disable **Open the Windows audio flyout** to select the BB
 - Appearance now has **Smooth auto-hide blur** (enabled by default, persisted as `TaskbarSmoothAutoHideBlur`). Disabling returns to old 350ms capture rate and stops counter-translation. It does not switch off normal blur or affect non-auto-hidden bars.
 - Unit tests cover capture cadence combinations, x/y counter-translation for either dock orientation, invalid transform values and the bounded 15fps motion burst.
 - Desktop verification required: enable auto-hide and blur on both vertical primary and horizontal secondary taskbars; compare transition while slider enabled/disabled, normal and reversed animations, idle CPU and GPU, opening windows beneath taskbar, Settings edits, monitor/DPI transitions, sleep/restart. Automated tests do not measure actual screen-refresh cost or visual alignment.
+
+
+## Start11 native composition experiment — 2026-11-26
+- The existing Advanced → Start11 compatibility patch preference now enables a native 1×1 physical-pixel layered window per monitor, with constant alpha 1/255, click-through, topmost, tool-window and no-activate styles. No WPF surface, input hook, periodic redraw or registry modification.
+- The monitor identification labels are Settings-only again; closing Settings destroys their full-monitor WPF windows. Minimized Settings retains its normal labels.
+- The native windows follow display topology changes, are destroyed on disable/exit, and retain unchanged monitor positions. Startup retains the existing 750 ms delay.
+- Hypothesis only: a nonzero-alpha surface may influence DWM composition; a 1×1 window is not guaranteed to force any particular presentation path. Start11 behaviour and graphics overhead require native acceptance.
+- Test: close Settings, enable patch, repeatedly open Start11 with Win on each monitor and after app switches; verify menu visibility and typing. Compare disabled state with Settings closed. Test restart, display disconnect/reconnect, no focus theft, mouse clicks at overlay corner, GPU memory and fullscreen presentation. If ineffective or performance regresses, turn the patch off; do not modify taskbar hiding or Start11 registry as part of this test.

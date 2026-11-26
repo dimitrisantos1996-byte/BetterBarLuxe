@@ -24,9 +24,6 @@ namespace BetterBarApp
             // Number the monitors (top→bottom, then left→right; primary excluded)
             // before panels load so MonitorDisplay resolves to "Screen N".
             ScreenService.Detect();
-            // The compatibility overlays must not be created before the WPF theme,
-            // shell panels and rendering pipeline have finished initialising.
-            // Creating full-monitor layered HWNDs this early can grey out the desktop.
             // Apply the saved theme before panels are built so they're born with
             // the right palette (DynamicResource would update them live anyway).
             ThemeService.Initialize();
@@ -71,10 +68,8 @@ namespace BetterBarApp
             // staged update surfaces non-intrusively on the Advanced settings page ("restart to apply").
             _ = UpdateService.CheckAndDownloadAsync();
 
-            // Initialise the proven workaround only after startup has finished.
-            // A one-shot dispatcher timer allows WPF/Explorer to create and render
-            // their initial windows before our layered, topmost overlay HWNDs exist.
-            // Settings may be open at first run: never replace its visible monitor IDs.
+            // Keep the startup delay, but use a separate native 1px overlay service.
+            // Monitor identification windows are now owned only by Settings.
             if (AppPrefs.Start11CompatibilityPatch)
             {
                 var timer = new System.Windows.Threading.DispatcherTimer(
@@ -85,8 +80,8 @@ namespace BetterBarApp
                 timer.Tick += (_, _) =>
                 {
                     timer.Stop();
-                    if (AppPrefs.Start11CompatibilityPatch && !SettingsWindow.IsOpen)
-                        ScreenIdentifyOverlay.Shared.InitializeHidden();
+                    if (AppPrefs.Start11CompatibilityPatch)
+                        Start11CompatibilityOverlay.Enable();
                 };
                 timer.Start();
             }
@@ -138,6 +133,7 @@ namespace BetterBarApp
         protected override void OnExit(ExitEventArgs e)
         {
             try { WinKeyHook.Uninstall(); } catch { }
+            try { Start11CompatibilityOverlay.Disable(); } catch { }
             try { ScreenIdentifyOverlay.Shared.Hide(); } catch { }
             try { TrayHostService.Shutdown(); } catch { }
             // Restore the Explorer taskbar first — if Save() ever throws,

@@ -31,9 +31,8 @@ public static class AppPrefs
     /// Off by default so Windows and Start11 retain keyboard handling.</summary>
     public static bool CaptureWindowsKey { get; set; } = false;
 
-    /// <summary>Experimental Start11 menu visibility workaround: keep the transparent
-    /// monitor overlays alive after Settings closes. Default on to preserve the
-    /// previously tested behaviour; users can switch it off in Advanced settings.</summary>
+    /// <summary>Experimental Start11 menu visibility workaround: keep a near-transparent
+    /// native pixel per monitor. Existing preference/default retained for compatibility.</summary>
     public static bool Start11CompatibilityPatch { get; set; } = true;
 
     /// <summary>Overall taskbar background opacity, 0–100%. Separate from theme
