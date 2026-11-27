@@ -644,13 +644,23 @@ public partial class PanelWindow : AppBarWindow
         // remain independent of its z-order, otherwise it can never reveal.
         bool hover = AutoHideEdgeTrigger.IsAtEdge(rect, cursor, _panel.Position);
         if (hover && (!Topmost || !_edgeHover))
-            base.OnFullScreenLeave(); // raise without activating the bar
+        {
+            // Use WPF and Win32 directly rather than a ManagedShell callback.
+            Topmost = true;
+            RaiseAutoHideWindow(_hwnd, new IntPtr(-1), 0, 0, 0, 0,
+                0x0013); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+        }
         if (hover == _edgeHover) return;
         bool previous = AllowAutoHide;
         _edgeHover = hover;
         if (previous != AllowAutoHide)
             OnPropertyChanged("AllowAutoHide");
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowPos")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool RaiseAutoHideWindow(IntPtr hwnd, IntPtr insertAfter,
+        int x, int y, int width, int height, uint flags);
 
     private void StopEdgeHover()
     {
