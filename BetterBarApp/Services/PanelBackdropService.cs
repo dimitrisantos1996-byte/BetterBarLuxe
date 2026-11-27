@@ -45,17 +45,17 @@ public static class PanelBackdropService
     public static double BlurRadius(int strength) =>
         Math.Clamp(strength, 0, 100) * 0.30;
 
-    /// <summary>Blend the user's theme Accent *over* the blurred screenshot.
+    /// <summary>Blend the user's taskbar background colour over the blurred screenshot.
     /// The tint slider controls the overlay opacity independently from the
     /// Gaussian blur-radius slider; taskbar opacity remains its master alpha.
     /// In particular, a 100% tint does not alter the blur kernel radius.</summary>
-    public static Color BlurTint(Color accent, int tintPercent, int panelOpacity)
+    public static Color BlurTint(Color background, int tintPercent, int panelOpacity)
     {
         double fraction = Math.Clamp(tintPercent, 0, 100) / 100.0
                         * Math.Clamp(panelOpacity, 0, 100) / 100.0;
-        int alpha = (int)Math.Round(accent.A * fraction, MidpointRounding.AwayFromZero);
+        int alpha = (int)Math.Round(background.A * fraction, MidpointRounding.AwayFromZero);
         return Color.FromArgb((byte)Math.Clamp(alpha, 0, 255),
-            accent.R, accent.G, accent.B);
+            background.R, background.G, background.B);
     }
 
     public static Color AccentColour()

@@ -64,7 +64,7 @@
             <StackPanel>
                 <StackPanel>
                     <TextBlock Text="Taskbar background opacity (%)" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
-                    <TextBlock Text="0 is fully transparent; 100 is solid. Uses the Panel background colour from your selected theme."
+                    <TextBlock Text="0 is fully transparent; 100 is solid. Uses the Taskbar background colour from your selected theme."
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
                 </StackPanel>
@@ -102,14 +102,14 @@
                            TextWrapping="Wrap" FontSize="11"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <DockPanel Margin="0,12,0,4">
-                    <TextBlock Text="Accent colour tint" FontSize="12"/>
+                    <TextBlock Text="Taskbar background tint strength" FontSize="12"/>
                     <TextBlock x:Name="BlurTintLabel" Text="60%" DockPanel.Dock="Right"
                                TextAlignment="Right" FontSize="12"/>
                 </DockPanel>
                 <Slider x:Name="BlurTintSlider" Minimum="0" Maximum="100"
                         SmallChange="5" LargeChange="10" TickFrequency="5"
                         IsSnapToTickEnabled="True" ValueChanged="BlurTint_Changed"/>
-                <TextBlock Text="0% = clear blurred background. 100% = full theme accent colour. Blur uses 100% background opacity; adjust this slider to control the accent tint."
+                <TextBlock Text="0% = clear blurred background. 100% = full Taskbar background colour (subject to its colour alpha). Change the colour in the Theme editor; this slider controls its strength."
                            TextWrapping="Wrap" FontSize="11"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <TextBlock Text="Normal taskbar blur refresh rate" FontWeight="SemiBold"
