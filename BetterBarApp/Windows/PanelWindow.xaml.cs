@@ -640,7 +640,11 @@ public partial class PanelWindow : AppBarWindow
         var cursor = System.Windows.Forms.Cursor.Position;
         var rect = System.Drawing.Rectangle.FromLTRB(WindowRect.Left, WindowRect.Top,
             WindowRect.Right, WindowRect.Bottom);
-        bool hover = Topmost && AutoHideEdgeTrigger.IsAtEdge(rect, cursor, _panel.Position);
+        // Full-screen concession can lower the HWND. Edge detection must
+        // remain independent of its z-order, otherwise it can never reveal.
+        bool hover = AutoHideEdgeTrigger.IsAtEdge(rect, cursor, _panel.Position);
+        if (hover && (!Topmost || !_edgeHover))
+            base.OnFullScreenLeave(); // raise without activating the bar
         if (hover == _edgeHover) return;
         bool previous = AllowAutoHide;
         _edgeHover = hover;
