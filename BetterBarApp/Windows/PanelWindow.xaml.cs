@@ -657,7 +657,7 @@ public partial class PanelWindow : AppBarWindow
 
     protected override bool ShouldAllowAutoHide()
     {
-        if (_edgeHover || !base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || StartBarVisibility.IsOpen || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);

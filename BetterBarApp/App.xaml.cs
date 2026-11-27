@@ -54,7 +54,7 @@ namespace BetterBarApp
             // Migrate saved search preferences; build indexes only when BBL's menu is used.
             MigrateStartButtons();
             if (AppPrefs.MonitorMoveButton) MonitorMoveService.Enable();
-            if (AppPrefs.StartCompanion) StartCompanionService.Enable();
+            StartBarVisibility.Enable();
 
             // BBL does not install its old intercepting Win-key hook. The calibrated
             // Start11 service may observe shortcut intent without consuming any input.
@@ -138,7 +138,7 @@ namespace BetterBarApp
         {
             try { MonitorMoveService.Disable(); } catch { }
             try { WinKeyHook.Uninstall(); } catch { }
-            try { StartCompanionService.Disable(); } catch { }
+            try { StartBarVisibility.Disable(); } catch { }
             try { Start11MenuIntegration.Disable(); } catch { }
             try { QuickSettingsPositioning.Shutdown(); } catch { }
             try { ScreenIdentifyOverlay.Shared.Hide(); } catch { }

@@ -86,11 +86,8 @@ public partial class StartMenuWindow : Window
         // All Applications is loaded only when that pane is opened.
         Refresh();
         ShowPane(Pane.Favorites);   // Favorites is what the menu opens on
-        if (ShowActivated)
-        {
-            SearchBox.Focus();
-            SearchBox.SelectAll();
-        }
+        SearchBox.Focus();
+        SearchBox.SelectAll();
 
         // ListBox / Selector class handlers may mark mouse events as Handled before
         // a XAML-attribute handler would see them. AddHandler with handledEventsToo

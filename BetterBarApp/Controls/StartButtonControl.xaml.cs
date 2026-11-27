@@ -43,8 +43,6 @@ public partial class StartButtonControl : UserControl
         IconTintService.SettingsChanged -= RefreshIconTint;
     }
 
-    internal StartMenuWindow? CreateCompanion() => Window.GetWindow(this) is { } host ? new StartMenuWindow(_item, host) : null;
-
     internal bool IsNativeStart => _item.MenuMode != StartMenuMode.BetterBarMenu;
 
     private void RefreshIconTint()

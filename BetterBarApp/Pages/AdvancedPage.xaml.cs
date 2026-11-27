@@ -15,7 +15,6 @@ public partial class AdvancedPage : Page
         PageScrolling.Attach(PageScroll, GetType().Name);
         StartupToggle.IsChecked    = StartupService.IsEnabled;
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
-        StartCompanionToggle.IsChecked = AppPrefs.StartCompanion;
         Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
         MonitorMoveToggle.IsChecked = AppPrefs.MonitorMoveButton;
         RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
@@ -130,14 +129,6 @@ public partial class AdvancedPage : Page
         AppPrefs.Save();
         if (AppPrefs.MonitorMoveButton) MonitorMoveService.Enable();
         else MonitorMoveService.Disable();
-    }
-
-    private void StartCompanion_Toggled(object sender, RoutedEventArgs e)
-    {
-        AppPrefs.StartCompanion = StartCompanionToggle.IsChecked == true;
-        AppPrefs.Save();
-        if (AppPrefs.StartCompanion) StartCompanionService.Enable();
-        else StartCompanionService.Disable();
     }
 
     private void Start11Compatibility_Toggled(object sender, RoutedEventArgs e)
