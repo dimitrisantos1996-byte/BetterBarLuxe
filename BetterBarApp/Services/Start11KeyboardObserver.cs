@@ -55,7 +55,13 @@ internal static class Start11KeyboardObserver
     private static IntPtr _hook;
     private static readonly HookProc Proc = Callback;
     private static Start11GestureState _state = new();
-    private static Action<Start11KeyIntent>? _sink;
+    private static Action<Start11KeyIntent>? _sink, _companion;
+    internal static void SetCompanion(Action<Start11KeyIntent>? sink)
+    {
+        _companion = sink;
+        if (sink != null) EnsureHook();
+        else if (_sink == null) StopHook();
+    }
     private static Dispatcher? _dispatcher;
     private static int _generation;
     private static long _shortcutUntil;
@@ -68,6 +74,11 @@ internal static class Start11KeyboardObserver
     internal static bool Start(Action<Start11KeyIntent> sink)
     {
         _sink = sink;
+        return EnsureHook();
+    }
+
+    private static bool EnsureHook()
+    {
         if (_hook != IntPtr.Zero) return true;
         _dispatcher = System.Windows.Application.Current.Dispatcher;
         _state = new();
@@ -80,6 +91,12 @@ internal static class Start11KeyboardObserver
     }
 
     internal static void Stop()
+    {
+        _sink = null;
+        if (_companion == null) StopHook();
+    }
+
+    private static void StopHook()
     {
         ++_generation;
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
@@ -107,7 +124,7 @@ internal static class Start11KeyboardObserver
                         int generation = _generation;
                         dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
                         {
-                            if (generation == _generation) _sink?.Invoke(i);
+                            if (generation == _generation) { _sink?.Invoke(i); _companion?.Invoke(i); }
                         }));
                     }
                 }

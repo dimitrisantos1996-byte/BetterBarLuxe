@@ -51,13 +51,13 @@
         <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>
                 <StackPanel>
-                    <TextBlock Text="Windows key controlled by Windows / Start11" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Text="Show BBL beside Windows Start / Start11" FontWeight="SemiBold" FontSize="14"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                               Text="BBL leaves Windows shortcuts to Windows and Start11. When the calibrated compatibility patch is enabled, a passive observer distinguishes Start gestures from Win shortcuts without blocking or remapping keys."/>
+                               Text="Open the BBL menu beside the active Start menu without intercepting Windows shortcuts. Click BBL to interact with it."/>
                 </StackPanel>
                 <StackPanel Margin="0,10,0,0" HorizontalAlignment="Left">
-                    
+                    <ui:ToggleSwitch x:Name="StartCompanionToggle" Click="StartCompanion_Toggled"/>
                 </StackPanel>
             </StackPanel>
         </Border>

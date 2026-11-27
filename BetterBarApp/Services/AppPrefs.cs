@@ -33,6 +33,7 @@ public static class AppPrefs
 
     /// <summary>Experimental Start11 menu visibility workaround: keep a near-transparent
     /// native pixel per monitor. Existing preference/default retained for compatibility.</summary>
+    public static bool StartCompanion { get; set; } = true;
     public static bool Start11CompatibilityPatch { get; set; } = true;
     public static string? Start11MenuClass { get; set; }
     public static string? Start11MenuExecutable { get; set; }
@@ -94,6 +95,7 @@ public static class AppPrefs
         public BblRenderingMode RenderingMode { get; set; } = BblRenderingMode.ReducedGpu;
         public bool HideNativeTaskbar { get; set; } = false;
         public bool CaptureWindowsKey { get; set; } = false;
+        public bool StartCompanion { get; set; } = true;
         public bool Start11CompatibilityPatch { get; set; } = true;
         public string? Start11MenuClass { get; set; }
         public string? Start11MenuExecutable { get; set; }
@@ -135,6 +137,7 @@ public static class AppPrefs
                 RenderingMode = Enum.IsDefined(model.RenderingMode) ? model.RenderingMode : BblRenderingMode.ReducedGpu;
                 HideNativeTaskbar = model.HideNativeTaskbar;
                 CaptureWindowsKey = model.CaptureWindowsKey;
+                StartCompanion = model.StartCompanion;
                 Start11CompatibilityPatch = model.Start11CompatibilityPatch;
                 Start11MenuClass = model.Start11MenuClass;
                 Start11MenuExecutable = model.Start11MenuExecutable;
@@ -188,6 +191,7 @@ public static class AppPrefs
                     RenderingMode = RenderingMode,
                     HideNativeTaskbar = HideNativeTaskbar,
                     CaptureWindowsKey = CaptureWindowsKey,
+                    StartCompanion = StartCompanion,
                     Start11CompatibilityPatch = Start11CompatibilityPatch,
                     Start11MenuClass = Start11MenuClass,
                     Start11MenuExecutable = Start11MenuExecutable,
