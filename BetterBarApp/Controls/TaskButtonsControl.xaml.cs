@@ -352,7 +352,15 @@ public partial class TaskButtonsControl : UserControl
         // Button count → natural width changed. Invalidate the PANEL (not just ourselves): re-measuring
         // ourselves hits BarItemsPanel's cached finite constraint and reports the stale width, so the
         // bar never reflows until a settings change recreates us. See BarItemsPanel.InvalidateForChild.
-        if (changed || groupingChanged) BarItemsPanel.InvalidateForChild(this);
+        if (changed || groupingChanged)
+        {
+            // The desired main-axis length depends on the displayed group count,
+            // not the Canvas children (Canvas reports zero natural size).
+            // Invalidate both levels so an unchanged finite constraint cannot
+            // leave either the item's or its parent's measurement cached.
+            InvalidateMeasure();
+            BarItemsPanel.InvalidateForChild(this);
+        }
         Layout();
         // ...and re-lay out once more AFTER the panel re-measures/arranges (the Render-priority layout
         // pass), so positioning uses the settled width rather than the stale one we may have now.
@@ -534,7 +542,7 @@ public partial class TaskButtonsControl : UserControl
         {
             double w = double.IsInfinity(constraint.Width) ? 48 : constraint.Width;
             double button = VerticalButtonSize(w);
-            double desired = Math.Max(1, _order.Count) * (button + VGap) + 2 * Pad;
+            double desired = TaskButtonSizing.NaturalLength(_order.Count,button,VGap,Pad);
             return new Size(w, double.IsInfinity(constraint.Height) ? desired : constraint.Height);
         }
         double h = double.IsInfinity(constraint.Height) ? 0 : constraint.Height;
@@ -547,18 +555,26 @@ public partial class TaskButtonsControl : UserControl
         // Need a real arranged size. Laying out at zero/unknown width would fall back to full
         // MaxButtonWidth and overflow buttons into each other; OnSizeChanged / QueueLayout re-runs
         // us once the panel has settled.
-        if (ActualHeight <= 0 || ActualWidth <= 0) return;
         _lastWidth  = ActualWidth;
         _lastHeight = ActualHeight;
 
         int n = _order.Count;
-        if (n == 0) return;
+        if (n == 0 || ActualHeight <= 0 || ActualWidth <= 0)
+        {
+            foreach (var wb in _buttons.Values)
+            {
+                wb.Button.Visibility=Visibility.Collapsed;
+                wb.Accent.Visibility=Visibility.Collapsed;
+            }
+            return;
+        }
 
         if (_verticalBar)
         {
             _accentBrush = AccentBrush();
             _unselectedAccentBrush = UnselectedAccentBrush();
-            double buttonSize = VerticalButtonSize(ActualWidth);
+            var fit=TaskButtonSizing.Fit(n,VerticalButtonSize(ActualWidth),VGap,Pad,ActualHeight);
+            double buttonSize=fit.Button;
             for (int i = 0; i < _order.Count; i++)
             {
                 if (!_buttons.TryGetValue(_order[i], out var wb)) continue;
@@ -567,10 +583,10 @@ public partial class TaskButtonsControl : UserControl
                 // Centre a compact task in the bar's thickness rather than
                 // stretching an invisible hit target across the whole bar.
                 wb.X = Math.Max(0, (ActualWidth - buttonSize) / 2);
-                wb.Y = Pad + i * (buttonSize + VGap);
+                wb.Y = fit.Padding + i * (buttonSize + fit.Gap);
                 wb.Button.Width = wb.W;
                 wb.Button.Height = wb.H;
-                wb.Button.Visibility = Visibility.Visible;
+                wb.Button.Visibility = buttonSize>=1 ? Visibility.Visible : Visibility.Collapsed;
                 FitIcon(wb);
                 Canvas.SetLeft(wb.Button, wb.X);
                 Canvas.SetTop(wb.Button, wb.Y);
@@ -650,6 +666,7 @@ public partial class TaskButtonsControl : UserControl
         double frac = (active ? _item.SelectedPillPercent : _item.UnselectedPillPercent);
         frac = Math.Clamp(frac, 0, 100) / 100.0;
 
+        accentH=Math.Min(accentH,wb.H);
         if (accentH < 1 || frac <= 0 || wb.W <= 0)
         {
             wb.Accent.Visibility = Visibility.Collapsed;

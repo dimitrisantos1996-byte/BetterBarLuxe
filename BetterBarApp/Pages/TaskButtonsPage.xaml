@@ -148,7 +148,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="Grow to fill remaining space" VerticalAlignment="Center"/>
-                            <TextBlock Text="Let this bar expand to take up the panel's leftover width."
+                            <TextBlock Text="Reserve the available space even when few or no apps are running. Turn off to let the item grow and shrink with its app count."
                                        FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
                     </ui:CardControl.Header>
