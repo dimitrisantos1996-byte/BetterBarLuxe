@@ -37,7 +37,7 @@
                         <ComboBoxItem Content="Do nothing"/>
                     </ComboBox>
                     <TextBlock x:Name="MediaIntegrationStatus" TextWrapping="Wrap" FontSize="12" Margin="0,10,0,4"/>
-                    <ui:Button Content="Test current media session" Click="TestMediaIntegration_Click" HorizontalAlignment="Left"/>
+                    <ui:Button Content="Test native integration (opens player)" Click="TestMediaIntegration_Click" HorizontalAlignment="Left"/>
                 </StackPanel>
             </Expander>
         </Border>

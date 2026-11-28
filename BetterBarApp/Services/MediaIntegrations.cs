@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -18,6 +20,10 @@ internal static class MediaIntegrations
     internal enum Provider { Unknown, Spotify, Xenon, Chrome, Edge, Firefox, Brave, Vlc }
     internal static string LastStatus { get; private set; }="No native integration attempted yet.";
     private static bool _busy;
+    private static Task<string>? _nativeWork;
+    private const string Requested="Native open requested";
+    private static bool IsBrowser(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Firefox or Provider.Brave;
+    private static bool IsChromium(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Brave;
 
     internal static Provider Identify(string? source)
     {
@@ -61,17 +67,9 @@ internal static class MediaIntegrations
             var provider=Identify(session.SourceAppUserModelId);
             if(action==MediaArtworkAction.Smart && Enabled(provider))
             {
-                // Bound the wait on UI Automation providers; a delayed provider
-                // cannot start a new invocation after the deadline.
-                using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                var work=Task.Run(()=>TryNative(provider,title,deadline.Token));
-                bool native=false;
-                try { native=await work.WaitAsync(deadline.Token); }
-                catch { _=work.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted); }
-                if(native) { LastStatus=$"{provider}: native control invoked."; return; }
-                LastStatus=$"{provider}: no unambiguous native control; fallback used.";
+                if(await AttemptNativeAsync(provider,title)) return;
             }
-            else LastStatus=$"{provider}: native integration not selected.";
+            else LastStatus=$"{provider}: native integration not selected (action: {action}; enabled: {Enabled(provider)}).";
             if(action==MediaArtworkAction.Source || (action==MediaArtworkAction.Smart && AppPrefs.MediaIntegrationFallback==MediaFallback.Source))
             {
                 if(OpenSource(session.SourceAppUserModelId,title)) return;
@@ -84,23 +82,83 @@ internal static class MediaIntegrations
         finally { _busy=false; }
     }
 
-    internal static IntPtr FindWindow(Provider provider,string title)
+    // The diagnostic button exercises exactly the same native path as a smart
+    // artwork click, without opening the fallback player on failure.
+    public static async Task<string> TestAsync(GlobalSystemMediaTransportControlsSession session)
+    {
+        var provider=Identify(session.SourceAppUserModelId);
+        if(_busy) return "Another media handoff is in progress.";
+        _busy=true;
+        try
+        {
+            var properties=await session.TryGetMediaPropertiesAsync();
+            if(Enabled(provider)) await AttemptNativeAsync(provider,properties.Title);
+            else LastStatus=$"{provider}: no enabled native integration for this source.";
+            return Describe(session.SourceAppUserModelId);
+        }
+        catch(Exception ex) { return $"Media integration test: {ex.GetType().Name}"; }
+        finally { _busy=false; }
+    }
+
+    private static async Task<bool> AttemptNativeAsync(Provider provider,string title)
+    {
+        // A blocked external accessibility provider must not spawn an unbounded
+        // number of workers on repeated clicks. The deadline is cooperative:
+        // no later invocation after cancellation, although an invocation already
+        // in progress cannot be undone.
+        if(_nativeWork is { IsCompleted:false })
+        {
+            LastStatus=$"{provider}: previous accessibility request is still finishing.";
+            return false;
+        }
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var token=deadline.Token;
+        var work=Task.Run(()=>TryNative(provider,title,token));
+        _nativeWork=work;
+        string result;
+        try { result=await work.WaitAsync(token); }
+        catch(OperationCanceledException) { result="Timed out waiting for the application's accessibility controls."; }
+        catch(Exception ex) { result=ex.GetType().Name; }
+        LastStatus=$"{provider}: {result}";
+        return result.StartsWith(Requested,StringComparison.Ordinal);
+    }
+
+    private static List<(IntPtr Handle,string Title)> WindowsFor(Provider provider)
     {
         var name=ProcessName(provider);
-        if(name==null) return IntPtr.Zero;
-        var candidates=new List<(IntPtr Handle,string Title)>();
+        var result=new List<(IntPtr,string)>();
+        if(name==null) return result;
+        var ids=new HashSet<uint>();
         foreach(var p in Process.GetProcessesByName(name))
         {
-            using(p) try
-            {
-                var h=p.MainWindowHandle;
-                if(h!=IntPtr.Zero && IsWindowVisible(h)) candidates.Add((h,p.MainWindowTitle));
-            }
-            catch { }
+            using(p) try { ids.Add((uint)p.Id); } catch { }
         }
-        if(candidates.Count==1) return candidates[0].Handle;
-        var match=candidates.Where(c=>!string.IsNullOrWhiteSpace(title) && c.Title.Contains(title,StringComparison.OrdinalIgnoreCase)).ToArray();
-        return match.Length==1?match[0].Handle:IntPtr.Zero;
+        EnumWindows((h,_) =>
+        {
+            GetWindowThreadProcessId(h,out uint pid);
+            if(!ids.Contains(pid)||!IsWindowVisible(h)) return true;
+            int len=GetWindowTextLength(h);
+            if(len<=0) return true;
+            var text=new StringBuilder(Math.Min(len+1,4096));
+            if(GetWindowText(h,text,text.Capacity)>0) result.Add((h,text.ToString()));
+            return true;
+        },IntPtr.Zero);
+        return result;
+    }
+
+    internal static bool TitleMatches(string? window,string? media)
+    {
+        if(string.IsNullOrWhiteSpace(window)||string.IsNullOrWhiteSpace(media)) return false;
+        static string Normalize(string value)=>Regex.Replace(value.Normalize().Trim(),@"\s+"," ");
+        return Normalize(window).Contains(Normalize(media),StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static IntPtr FindWindow(Provider provider,string title)
+    {
+        var candidates=WindowsFor(provider).Where(w=>!IsMiniWindowTitle(w.Title)).ToArray();
+        var match=candidates.Where(c=>TitleMatches(c.Title,title)).ToArray();
+        if(match.Length==1) return match[0].Handle;
+        return candidates.Length==1?candidates[0].Handle:IntPtr.Zero;
     }
     public static bool OpenSource(string source,string title)
     {
@@ -110,49 +168,193 @@ internal static class MediaIntegrations
         return SetForegroundWindow(hwnd);
     }
 
+    // Names from the open actions only; explicitly reject close/exit actions.
+    private static string NormalName(string name)
+    {
+        var text=Regex.Replace(name.Trim().ToLowerInvariant(),@"\s*\([^)]*\)\s*$","");
+        return Regex.Replace(text,@"[\s\-‐‑–—]+"," ").Trim();
+    }
     internal static bool IsNativeControlName(Provider provider,string name)
     {
-        name=name.Trim();
+        var text=NormalName(name);
         if(provider==Provider.Spotify)
-            return name.Equals("Open Miniplayer",StringComparison.OrdinalIgnoreCase) ||
-                   name.Equals("Open mini player",StringComparison.OrdinalIgnoreCase) ||
-                   name.Equals("Miniplayer",StringComparison.OrdinalIgnoreCase);
-        return name.Equals("Enter picture-in-picture",StringComparison.OrdinalIgnoreCase) ||
-               name.Equals("Open picture-in-picture",StringComparison.OrdinalIgnoreCase) ||
-               name.Equals("Picture-in-picture",StringComparison.OrdinalIgnoreCase) ||
-               name.Equals("Picture in Picture",StringComparison.OrdinalIgnoreCase);
+            return text is "open miniplayer" or "open mini player" or "miniplayer" or "mini player" or "show miniplayer" or "show mini player";
+        return text is "enter picture in picture" or "open picture in picture" or "picture in picture" or "watch in picture in picture" or "turn on picture in picture";
+    }
+    internal static bool IsMediaToolbarName(string name)
+    {
+        var text=NormalName(name);
+        return text is "media controls" or "global media controls" or "control your music videos and more" or "control your music, videos, and more" or "control your music, videos and more" or "media control center" or "media control centre" or "media hub";
+    }
+    private static bool IsMiniWindowTitle(string title)
+    {
+        var text=NormalName(title);
+        return text is "picture in picture" or "miniplayer" or "mini player" or "spotify miniplayer";
     }
 
-    private static bool TryNative(Provider provider,string title,CancellationToken token)
+    private static List<AutomationElement> FindButtons(AutomationElement root,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var condition=new OrCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.SplitButton));
+        var result=new List<AutomationElement>();
+        foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,condition))
+        {
+            token.ThrowIfCancellationRequested();
+            try { if(item.Current.IsEnabled&&!item.Current.IsOffscreen) result.Add(item); }
+            catch(ElementNotAvailableException) { }
+        }
+        return result;
+    }
+
+    private static bool Named(AutomationElement button,Func<string,bool> match)
+    {
+        try { return match(button.Current.Name??"") || match(button.Current.HelpText??""); }
+        catch(ElementNotAvailableException) { return false; }
+    }
+    private static bool Invoke(AutomationElement button,CancellationToken token,bool allowExpand=false)
+    {
+        token.ThrowIfCancellationRequested();
+        if(button.TryGetCurrentPattern(InvokePattern.Pattern,out var action) && action is InvokePattern invoke)
+        {
+            token.ThrowIfCancellationRequested(); invoke.Invoke(); return true;
+        }
+        if(allowExpand && button.TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out var expand) && expand is ExpandCollapsePattern menu)
+        {
+            token.ThrowIfCancellationRequested();
+            if(menu.Current.ExpandCollapseState==ExpandCollapseState.Collapsed) menu.Expand();
+            return true;
+        }
+        return false;
+    }
+    private static string ControlHints(IEnumerable<AutomationElement> buttons)
+    {
+        var names=new List<string>();
+        foreach(var b in buttons)
+        {
+            try
+            {
+                foreach(var name in new[]{b.Current.Name,b.Current.HelpText})
+                {
+                    if(string.IsNullOrWhiteSpace(name)) continue;
+                    var normalized=NormalName(name);
+                    if(normalized.Contains("picture in picture")||normalized.Contains("miniplayer")||normalized.Contains("mini player")||normalized.Contains("media control")||normalized.Contains("control your music"))
+                        names.Add(name.Length>100?name[..100]:name);
+                }
+            }
+            catch { }
+            if(names.Count>=10) break;
+        }
+        return names.Count==0?" No relevant accessible labels found.":" Visible media labels: "+string.Join(" | ",names.Distinct().Take(8));
+    }
+    private static bool HasMatchingCard(AutomationElement button,AutomationElement root,string title,CancellationToken token)
+    {
+        // Only accept a media card whose local ancestor contains the exact
+        // current title. Never match against the entire browser window/document.
+        if(string.IsNullOrWhiteSpace(title)) return false;
+        var walker=TreeWalker.ControlViewWalker;
+        var parent=walker.GetParent(button);
+        for(int level=0;level<4 && parent!=null && !parent.Equals(root);level++,parent=walker.GetParent(parent))
+        {
+            token.ThrowIfCancellationRequested();
+            if(parent.Current.ControlType==ControlType.Window || parent.Current.ControlType==ControlType.Document) return false;
+            var titleNode=parent.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,title,PropertyConditionFlags.IgnoreCase));
+            if(titleNode!=null && !titleNode.Current.IsOffscreen)
+            {
+                // A container with multiple PiP controls is not a unique card.
+                int count=FindButtons(parent,token).Count(b=>Named(b,n=>IsNativeControlName(Provider.Chrome,n)));
+                if(count==1) return true;
+            }
+        }
+        return false;
+    }
+
+    private static string TryNative(Provider provider,string title,CancellationToken token)
     {
         try
         {
-            var hwnd=FindWindow(provider,title);
-            if(hwnd==IntPtr.Zero || token.IsCancellationRequested || IsIconic(hwnd)) return false;
-            var root=AutomationElement.FromHandle(hwnd);
-            if(root==null) return false;
-            // Only inspect buttons in the selected source window. For browsers
-            // require a matching tab/window title so another video isn't targeted.
-            if(provider!=Provider.Spotify && (string.IsNullOrWhiteSpace(title) ||
-                !root.Current.Name.Contains(title,StringComparison.OrdinalIgnoreCase))) return false;
-            var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
-            var candidates=new List<InvokePattern>();
-            foreach(AutomationElement button in buttons)
+            var existing=WindowsFor(provider).Where(w=>IsMiniWindowTitle(w.Title)).ToArray();
+            if(existing.Length==1 && provider==Provider.Spotify)
             {
-                if(token.IsCancellationRequested) return false;
-                if(button.Current.IsEnabled && !button.Current.IsOffscreen &&
-                   IsNativeControlName(provider,button.Current.Name) &&
-                   button.TryGetCurrentPattern(InvokePattern.Pattern,out var pattern) && pattern is InvokePattern invoke)
-                    candidates.Add(invoke);
-                if(candidates.Count>1) return false;
+                token.ThrowIfCancellationRequested();
+                if(IsIconic(existing[0].Handle)) ShowWindowAsync(existing[0].Handle,9);
+                if(SetForegroundWindow(existing[0].Handle)) return Requested+" (existing mini-player).";
             }
-            if(candidates.Count!=1 || token.IsCancellationRequested) return false;
-            candidates[0].Invoke();
-            return true;
+            var hwnd=FindWindow(provider,title);
+            if(hwnd==IntPtr.Zero) return "No unique visible source window.";
+            token.ThrowIfCancellationRequested();
+            if(IsIconic(hwnd))
+            {
+                ShowWindowAsync(hwnd,9);
+                for(int i=0;i<12 && IsIconic(hwnd);i++) { token.ThrowIfCancellationRequested(); Thread.Sleep(70); }
+                if(IsIconic(hwnd)) return "Source window could not be restored.";
+            }
+            var root=AutomationElement.FromHandle(hwnd);
+            if(root==null) return "Source window exposes no accessibility root.";
+            var buttons=FindButtons(root,token);
+            bool matchingWindow=TitleMatches(root.Current.Name,title);
+            var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
+            if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow))
+            {
+                if(Invoke(candidates[0],token)) return Requested+" (visible native button).";
+                return "Native button found but it has no supported invoke action."+ControlHints(candidates);
+            }
+            if(!IsChromium(provider))
+                return $"Native button not uniquely available ({buttons.Count} accessible buttons, {candidates.Length} matches; matching media title: {matchingWindow})."+ControlHints(buttons);
+
+            // Chromium's PiP action commonly lives inside the media toolbar
+            // popup, not the page. Open the identified toolbar button first,
+            // then match the media card by title, including background tabs.
+            var toolbars=buttons.Where(b=>Named(b,IsMediaToolbarName)).ToArray();
+            if(toolbars.Length!=1) return $"Media toolbar not uniquely available ({buttons.Count} accessible buttons, {toolbars.Length} toolbar matches)."+ControlHints(buttons);
+            // Opening a popup requires the browser window to be in front.
+            token.ThrowIfCancellationRequested();
+            if(GetForegroundWindow()!=hwnd && !SetForegroundWindow(hwnd)) return "Could not activate browser to open its media toolbar.";
+            if(!Invoke(toolbars[0],token,true)) return "Media toolbar has no supported invoke action.";
+            for(int attempt=0;attempt<10;attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+                Thread.Sleep(140);
+                var roots=new List<AutomationElement>{root};
+                // Some Chromium versions expose the popup as another HWND.
+                // Restrict additional roots to the same process and owned
+                // windows of the selected browser.
+                GetWindowThreadProcessId(hwnd,out uint process);
+                EnumWindows((h,_)=>{
+                    if(h==hwnd||!IsWindowVisible(h)||GetAncestor(h,3)!=hwnd) return true;
+                    GetWindowThreadProcessId(h,out uint pid);
+                    if(pid==process) try { var r=AutomationElement.FromHandle(h); if(r!=null) roots.Add(r); } catch { }
+                    return true;
+                },IntPtr.Zero);
+                var choices=new List<AutomationElement>();
+                foreach(var r in roots)
+                {
+                    var possible=FindButtons(r,token).Where(b=>Named(b,n=>IsNativeControlName(provider,n)));
+                    foreach(var b in possible)
+                        if(HasMatchingCard(b,r,title,token) && !choices.Any(c=>c.Equals(b))) choices.Add(b);
+                }
+                if(choices.Count==1)
+                {
+                    if(Invoke(choices[0],token)) return Requested+" (matching media-toolbar card).";
+                    return "Matching PiP control has no supported invoke action.";
+                }
+                if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
+            }
+            return "Media toolbar opened, but no unique PiP control matched the current media title."+ControlHints(FindButtons(root,token));
         }
-        catch { return false; }
+        catch(OperationCanceledException) { return "Accessibility request timed out."; }
+        catch(Exception ex) { return "Accessibility request failed: "+ex.GetType().Name; }
     }
 
+    private delegate bool EnumWindowProc(IntPtr hwnd,IntPtr param);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowProc proc,IntPtr param);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd,StringBuilder title,int max);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd,int command);

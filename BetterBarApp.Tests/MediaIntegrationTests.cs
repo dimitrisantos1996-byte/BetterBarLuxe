@@ -21,6 +21,30 @@ public class MediaIntegrationTests
         Assert.False(MediaIntegrations.IsNativeControlName(MediaIntegrations.Provider.Chrome,"Exit picture-in-picture"));
         Assert.False(MediaIntegrations.IsNativeControlName(MediaIntegrations.Provider.Chrome,"Play"));
     }
+    [Theory]
+    [InlineData("Open Miniplayer (Ctrl+M)",true)]
+    [InlineData("Show mini-player",true)]
+    [InlineData("Close miniplayer",false)]
+    public void Spotify_names_are_normalized_without_matching_close(string name,bool expected)
+        =>Assert.Equal(expected,MediaIntegrations.IsNativeControlName(MediaIntegrations.Provider.Spotify,name));
+    [Theory]
+    [InlineData("Open Picture-in-Picture (Ctrl+Shift+])",true)]
+    [InlineData("Exit Picture-in-Picture",false)]
+    [InlineData("Watch in Picture-in-Picture",true)]
+    public void Browser_names_match_open_actions(string name,bool expected)
+        =>Assert.Equal(expected,MediaIntegrations.IsNativeControlName(MediaIntegrations.Provider.Chrome,name));
+    [Theory]
+    [InlineData("Control your music, videos and more",true)]
+    [InlineData("Media controls",true)]
+    [InlineData("Play",false)]
+    public void Browser_toolbar_is_identified_separately(string name,bool expected)
+        =>Assert.Equal(expected,MediaIntegrations.IsMediaToolbarName(name));
+    [Fact] public void Title_matching_normalizes_whitespace()
+    {
+        Assert.True(MediaIntegrations.TitleMatches("A video  title - YouTube", "A video title"));
+        Assert.False(MediaIntegrations.TitleMatches("Different tab", "A video title"));
+        Assert.False(MediaIntegrations.TitleMatches("Browser",""));
+    }
     [Fact] public void Artwork_action_survives_clone()
     {
         Assert.Equal(MediaArtworkAction.Smart,new MediaItem().ArtworkAction);
