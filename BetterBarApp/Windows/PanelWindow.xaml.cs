@@ -1040,7 +1040,7 @@ public partial class PanelWindow : AppBarWindow
         if (ctrl == null) return;
 
         bool isGrow = item is IGrowToFillItem { GrowToFill: true } &&
-            item is not SeparatorItem { LockPosition: true } && !item.HasPositionOverride && !_growUsed;
+            (item is not SeparatorItem { LockPosition: true } || item.HasRestPosition) && !item.HasFixedPosition && !_growUsed;
         if (isGrow) _growUsed = true;
 
         // The panel fills each item's allotted rect; controls stretch into it.

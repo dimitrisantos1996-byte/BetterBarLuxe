@@ -45,12 +45,16 @@ internal sealed class ItemPositionWindow : Window
         ShowInTaskbar=false;
         var body=new StackPanel { Margin=new Thickness(20) };
         body.Children.Add(new TextBlock { Text="Item position", FontSize=22, FontWeight=FontWeights.SemiBold, Margin=new Thickness(0,0,0,8) });
-        body.Children.Add(new TextBlock { Text="Automatic preserves the item's existing flow, Start docking or separator lock. Select an edge or centre to override it.", TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,12) });
+        body.Children.Add(new TextBlock { Text="Resting modes automatically pack items in list order. Use an exact lock only when you need a specific coordinate.", TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,12) });
         _anchor=new ComboBox { Margin=new Thickness(0,0,0,10) };
+        // Keep saved enum values stable while presenting resting choices first.
         _anchor.Items.Add("Automatic (existing settings)");
-        _anchor.Items.Add("Locked from start (left / top)");
-        _anchor.Items.Add("Locked from centre");
-        _anchor.Items.Add("Locked from end (right / bottom)");
+        _anchor.Items.Add("Rest towards start (left / top)");
+        _anchor.Items.Add("Rest towards centre");
+        _anchor.Items.Add("Rest towards end (right / bottom)");
+        _anchor.Items.Add("Exact lock from start");
+        _anchor.Items.Add("Exact lock from centre");
+        _anchor.Items.Add("Exact lock from end");
         body.Children.Add(_anchor);
         body.Children.Add(new TextBlock { Text="Offset (px, at 100% scaling)", Margin=new Thickness(0,0,0,4) });
         _offset=new NumericBox { Minimum=-16000,Maximum=16000,Step=1,HorizontalAlignment=HorizontalAlignment.Left,MinWidth=150 };
@@ -64,7 +68,11 @@ internal sealed class ItemPositionWindow : Window
         done.Click+=(_,_)=>Close();
         body.Children.Add(done);
         Content=body;
-        _anchor.SelectedIndex=item.HasPositionOverride?(int)item.PositionAnchor:0;
+        _anchor.SelectedIndex=item.PositionAnchor switch
+        {
+            ItemPositionAnchor.RestStart=>1, ItemPositionAnchor.RestCenter=>2, ItemPositionAnchor.RestEnd=>3,
+            ItemPositionAnchor.Start=>4, ItemPositionAnchor.Center=>5, ItemPositionAnchor.End=>6, _=>0
+        };
         _offset.Value=item.PositionOffset;
         _anchor.SelectionChanged+=(_,_)=>AnchorChanged();
         _offset.ValueChanged+=(_,_)=>QueueApply();
@@ -76,12 +84,11 @@ internal sealed class ItemPositionWindow : Window
     private void AnchorChanged()
     {
         if(!_ready) return;
-        if(_anchor.SelectedIndex>0)
-        {
-            // Changing reference edge keeps the visible position rather than
-            // reinterpreting the old offset and jumping across the screen.
-            Capture(false);
-        }
+        // Changing a resting mode must actually move the item, not capture
+        // its old position. Exact locking is the only way to save an offset.
+        _ready=false;
+        _offset.Value=0;
+        _ready=true;
         UpdateHint(); QueueApply();
     }
 
@@ -93,8 +100,9 @@ internal sealed class ItemPositionWindow : Window
             return;
         }
         _ready=false;
-        if(_anchor.SelectedIndex<=0) _anchor.SelectedIndex=1;
-        var anchor=(ItemPositionAnchor)_anchor.SelectedIndex;
+        if(_anchor.SelectedIndex<4) _anchor.SelectedIndex=_anchor.SelectedIndex switch { 2=>5,3=>6,_=>4 };
+        var anchor=SelectedAnchor;
+        _offset.Minimum=anchor==ItemPositionAnchor.Center?-16000:0;
         double offset=anchor switch
         {
             ItemPositionAnchor.End => main-start-length,
@@ -109,17 +117,21 @@ internal sealed class ItemPositionWindow : Window
     private void UpdateHint()
     {
         int index=_anchor.SelectedIndex;
-        _offset.IsEnabled=index>0;
-        _offset.Minimum=index==2?-16000:0;
+        _offset.IsEnabled=index>=4;
+        _offset.Minimum=index==5?-16000:0;
         if(_offset.Value<_offset.Minimum) _offset.Value=_offset.Minimum;
         _hint.Text=index switch
         {
-            1=>"The leading edge stays fixed. Content grows towards the end of the bar.",
-            2=>"The item stays centred at this signed offset. Negative moves towards the start.",
-            3=>"The trailing edge stays fixed. Content grows towards the start of the bar.",
-            _=>"Existing positioning remains in effect. Select a lock to place the item directly."
+            1=>"Pack towards the start. Subsequent automatic items follow in list order.",
+            2=>"Centre this group in its available region. Subsequent automatic items stay with it.",
+            3=>"Pack towards the end, growing backwards. Subsequent automatic items stay with it.",
+            4=>"Fixed leading edge. Content grows towards the end.",
+            5=>"Exact signed midpoint offset. Negative moves towards the start.",
+            6=>"Fixed trailing edge. Content grows towards the start.",
+            _=>"Existing positioning remains in effect. In a resting group, automatic items follow the preceding group."
         };
-        if(index>0) _hint.Text+=" Grow-to-fill is suspended while locked. If items cannot fit, their allotted space is reduced.";
+        if(index>=4) _hint.Text+=" Grow-to-fill is suspended while locked.";
+        else if(index>0) _hint.Text+=" No offset is saved. List order takes precedence if resting directions conflict.";
     }
 
     private void QueueApply()
@@ -127,11 +139,17 @@ internal sealed class ItemPositionWindow : Window
         if(!_ready) return;
         _applyTimer.Stop(); _applyTimer.Start();
     }
+    private ItemPositionAnchor SelectedAnchor => _anchor.SelectedIndex switch
+    {
+        1=>ItemPositionAnchor.RestStart,2=>ItemPositionAnchor.RestCenter,3=>ItemPositionAnchor.RestEnd,
+        4=>ItemPositionAnchor.Start,5=>ItemPositionAnchor.Center,6=>ItemPositionAnchor.End,_=>ItemPositionAnchor.Automatic
+    };
     private void Apply()
     {
         if(!_definition.Items.Contains(_item)) return;
-        var anchor=(ItemPositionAnchor)Math.Clamp(_anchor.SelectedIndex,0,3);
-        int offset=anchor==ItemPositionAnchor.Center?_offset.Value:Math.Max(0,_offset.Value);
+        var anchor=SelectedAnchor;
+        int offset=anchor==ItemPositionAnchor.Center?_offset.Value:
+            anchor is ItemPositionAnchor.Start or ItemPositionAnchor.End?Math.Max(0,_offset.Value):0;
         if(_item.PositionAnchor==anchor && _item.PositionOffset==offset) return;
         _item.PositionAnchor=anchor; _item.PositionOffset=offset;
         SettingsService.Save(); PanelManager.RefreshDefinition(_definition);

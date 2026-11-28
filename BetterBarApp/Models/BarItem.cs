@@ -24,12 +24,23 @@ public abstract partial class BarItem : ObservableObject
     private int _positionOffset;
 
     [JsonIgnore]
-    public bool HasPositionOverride => PositionAnchor is ItemPositionAnchor.Start or ItemPositionAnchor.Center or ItemPositionAnchor.End;
+    public bool HasFixedPosition => PositionAnchor is ItemPositionAnchor.Start or ItemPositionAnchor.Center or ItemPositionAnchor.End;
 
     [JsonIgnore]
-    public string PositionSummary => HasPositionOverride
-        ? $"Locked · {PositionAnchor} · {PositionOffset:+0;-0;0} px"
-        : "Position: automatic / existing item settings";
+    public bool HasRestPosition => PositionAnchor is ItemPositionAnchor.RestStart or ItemPositionAnchor.RestCenter or ItemPositionAnchor.RestEnd;
+
+    [JsonIgnore]
+    public bool HasPositionOverride => HasFixedPosition || HasRestPosition;
+
+    [JsonIgnore]
+    public string PositionSummary => PositionAnchor switch
+    {
+        ItemPositionAnchor.RestStart => "Rest towards start",
+        ItemPositionAnchor.RestCenter => "Rest towards centre",
+        ItemPositionAnchor.RestEnd => "Rest towards end",
+        _ => HasFixedPosition ? $"Locked · {PositionAnchor} · {PositionOffset:+0;-0;0} px"
+            : "Position: automatic / existing item settings"
+    };
 
     private string _displayName = "New Item";
     public string DisplayName

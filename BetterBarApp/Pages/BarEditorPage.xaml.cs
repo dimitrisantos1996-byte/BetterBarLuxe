@@ -144,6 +144,25 @@ public partial class BarEditorPage : Page
             SettingsWindow.Navigate(ItemPages.PageTypeFor(item), new ItemEditContext(_def, item));
     }
 
+    private void ConvertItemLocks_Click(object sender,RoutedEventArgs e)
+    {
+        if(!_def.Items.Any(i=>i.HasFixedPosition)) return;
+        if(MessageBox.Show(Window.GetWindow(this),
+            "Convert this bar's universal exact position locks into automatic start, centre or end resting groups? Existing separator locks and Start button docking settings are not changed.",
+            "BBL item positions",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes) return;
+        foreach(var item in _def.Items.Where(i=>i.HasFixedPosition))
+        {
+            item.PositionAnchor=item.PositionAnchor switch
+            {
+                ItemPositionAnchor.Start=>ItemPositionAnchor.RestStart,
+                ItemPositionAnchor.Center=>ItemPositionAnchor.RestCenter,
+                _=>ItemPositionAnchor.RestEnd
+            };
+            item.PositionOffset=0;
+        }
+        Apply();
+    }
+
     private void PositionItem_Click(object sender,RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is BarItem item)

@@ -155,6 +155,8 @@ public sealed class BarItemsPanel : Panel
 
     private static LayoutPlan Solve(UIElementCollection children, double[] naturals, double main)
     {
+        if (double.IsFinite(main) && main >= 0 && children.Cast<UIElement>().Any(x => IsRestAnchor(GetPositionAnchor(x))))
+            return SolveResting(children,naturals,main);
         if (double.IsFinite(main) && main > 0 && children.Cast<UIElement>().Any(x => IsExplicitAnchor(GetPositionAnchor(x))))
             return SolveWithItemAnchors(children,naturals,main);
 
@@ -166,6 +168,122 @@ public sealed class BarItemsPanel : Panel
             return SolveWithLockedSeparators(children, naturals, main);
 
         return SolveNormal(children, naturals, main);
+    }
+
+    private static bool IsRestAnchor(ItemPositionAnchor a) =>
+        a is ItemPositionAnchor.RestStart or ItemPositionAnchor.RestCenter or ItemPositionAnchor.RestEnd;
+
+    /// <summary>Automatic resting respects list order. Exact manual locks and
+    /// existing separator/start anchors delimit independent resting regions.
+    /// No captured position or saved offset is used for a resting item.</summary>
+    private static LayoutPlan SolveResting(UIElementCollection children,double[] natural,double main)
+    {
+        int n=children.Count;
+        var lengths=new double[n]; var offsets=new double[n];
+        var legacy=SolveNormal(children,natural,main);
+        int previous=-1;
+        double cursor=0;
+        for(int i=0;i<n;i++)
+        {
+            var child=children[i];
+            var anchor=GetPositionAnchor(child);
+            double size=Math.Min(main,Math.Max(0,natural[i]));
+            double requested;
+            if(IsExplicitAnchor(anchor))
+            {
+                double off=GetPositionOffset(child);
+                requested=anchor switch
+                {
+                    ItemPositionAnchor.End => main-Math.Max(0,off)-size,
+                    ItemPositionAnchor.Center => main/2+off-size/2,
+                    _ => Math.Max(0,off)
+                };
+            }
+            else if(double.IsFinite(GetLockedPosition(child)) && GetLockedPosition(child)>=0)
+                requested=GetLockedPosition(child);
+            else if(GetDock(child)!=StartButtonDock.Flow)
+                requested=legacy.Offsets[i];
+            else continue;
+            double start=Math.Clamp(requested,cursor,Math.Max(cursor,main-size));
+            PlaceRestRegion(children,natural,previous+1,i,cursor,start,lengths,offsets);
+            offsets[i]=start; lengths[i]=Math.Min(size,Math.Max(0,main-start));
+            cursor=start+lengths[i]; previous=i;
+        }
+        PlaceRestRegion(children,natural,previous+1,n,cursor,main,lengths,offsets);
+        return new LayoutPlan(lengths,offsets,main);
+    }
+
+    private static void PlaceRestRegion(UIElementCollection children,double[] natural,
+        int first,int end,double start,double finish,double[] lengths,double[] offsets)
+    {
+        if(first>=end) return;
+        double capacity=Math.Max(0,finish-start);
+        var groups=new[]{new List<int>(),new List<int>(),new List<int>()};
+        int group=0,grow=-1;
+        double fixedSize=0,flexSize=0;
+        for(int i=first;i<end;i++)
+        {
+            // A resting mode starts (or continues) a contiguous group.
+            // Following automatic items inherit it. List order wins over
+            // contradictory alignment choices: groups never cross.
+            int requested=GetPositionAnchor(children[i]) switch
+            {
+                ItemPositionAnchor.RestStart => 0,
+                ItemPositionAnchor.RestCenter => 1,
+                ItemPositionAnchor.RestEnd => 2,
+                _ => group
+            };
+            group=Math.Max(group,requested);
+            groups[group].Add(i);
+            lengths[i]=Math.Max(0,natural[i]);
+            if(grow<0 && GetGrow(children[i])) grow=i;
+            if(GetShrinkable(children[i])) flexSize+=lengths[i]; else fixedSize+=lengths[i];
+        }
+        // Prefer natural sizes of static widgets. Flexible task lists contract
+        // first, then all remaining widths scale only if physical space is
+        // genuinely insufficient. Never give one group a stale pixel offset.
+        if(fixedSize+flexSize>capacity)
+        {
+            double scale=flexSize>0?Math.Clamp((capacity-fixedSize)/flexSize,0,1):0;
+            double fixedScale=fixedSize>0?Math.Min(1,capacity/fixedSize):1;
+            for(int i=first;i<end;i++)
+                lengths[i]*=GetShrinkable(children[i])?scale:fixedScale;
+        }
+        double near=groups[0].Sum(i=>lengths[i]),center=groups[1].Sum(i=>lengths[i]),far=groups[2].Sum(i=>lengths[i]);
+        double centerStart=Math.Clamp(start+(capacity-center)/2,start+near,Math.Max(start+near,finish-far-center));
+        double farStart=Math.Max(start+near+center,finish-far);
+        if(groups[1].Count==0) centerStart=farStart;
+        // Expand only within the available region; the right/bottom cluster
+        // and the centre cluster remain stable when the task count changes.
+        if(grow>=0)
+        {
+            if(groups[0].Contains(grow))
+            {
+                double extra=Math.Max(0,centerStart-start-near);
+                lengths[grow]+=extra; near+=extra;
+            }
+            else if(groups[1].Contains(grow))
+            {
+                double extra=Math.Max(0,farStart-start-near-center);
+                lengths[grow]+=extra; center+=extra; centerStart=start+near;
+            }
+            else
+            {
+                double extra=Math.Max(0,farStart-(groups[1].Count>0?centerStart+center:start+near));
+                lengths[grow]+=extra; far+=extra; farStart-=extra;
+            }
+        }
+        var positions=new[]{start,centerStart,farStart};
+        for(int g=0;g<3;g++)
+        {
+            double pos=positions[g];
+            foreach(int i in groups[g])
+            {
+                offsets[i]=Math.Clamp(pos,start,finish);
+                lengths[i]=Math.Min(lengths[i],Math.Max(0,finish-offsets[i]));
+                pos+=lengths[i];
+            }
+        }
     }
 
     private static bool IsExplicitAnchor(ItemPositionAnchor a) =>

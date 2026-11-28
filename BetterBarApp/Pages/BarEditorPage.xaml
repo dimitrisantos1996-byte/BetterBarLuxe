@@ -107,6 +107,8 @@
                                Icon="{ui:SymbolIcon Add24}" Content="Add item"
                                Click="AddItem_Click"/>
                 </DockPanel>
+                <ui:Button Appearance="Secondary" Content="Convert exact item locks to automatic resting"
+                           Click="ConvertItemLocks_Click" HorizontalAlignment="Left" Margin="0,0,0,8"/>
                 <ItemsControl x:Name="ItemsList" AllowDrop="True"
                               DragOver="Items_DragOver" Drop="Items_Drop">
                     <ItemsControl.ItemTemplate>
