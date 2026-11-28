@@ -112,7 +112,7 @@ internal static class MediaIntegrations
             LastStatus=$"{provider}: previous accessibility request is still finishing.";
             return false;
         }
-        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(7));
         var token=deadline.Token;
         GetCursorPos(out var pointerAtRequest);
         var work=Task.Run(()=>TryNative(provider,title,pointerAtRequest,token));
@@ -191,7 +191,69 @@ internal static class MediaIntegrations
     private static bool IsMiniWindowTitle(string title)
     {
         var text=NormalName(title);
-        return text is "picture in picture" or "miniplayer" or "mini player" or "spotify miniplayer";
+        return text is "picture in picture" or "miniplayer" or "mini player" or "spotify miniplayer" or "spotify mini player";
+    }
+
+    private static bool IsMediaPopupTitle(string title)
+    {
+        var text=NormalName(title);
+        return IsMediaToolbarName(title) || text is "media" or "global media controls dialog" or "media controls dialog";
+    }
+
+    private static string WindowTitle(IntPtr hwnd)
+    {
+        var title=new StringBuilder(Math.Clamp(GetWindowTextLength(hwnd)+1,1,4096));
+        GetWindowText(hwnd,title,title.Capacity);
+        return title.ToString();
+    }
+
+    private static bool IsCompactTopmost(IntPtr hwnd)
+    {
+        if(!GetWindowRect(hwnd,out var r)) return false;
+        int w=r.Right-r.Left,h=r.Bottom-r.Top;
+        return w>=120 && h>=70 && w<=1000 && h<=800 && (GetWindowLong(hwnd,-20)&8)!=0;
+    }
+
+    private static string FinishSpotify(IntPtr main,HashSet<IntPtr> before,CancellationToken token)
+    {
+        // Opening the document-PiP mini-player does not itself minimize the
+        // source. Wait for a distinct native HWND before touching the main one.
+        IntPtr mini=IntPtr.Zero;
+        for(int attempt=0;attempt<15;attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            var possible=WindowsFor(Provider.Spotify).Where(w=>w.Handle!=main &&
+                !IsIconic(w.Handle) && (IsMiniWindowTitle(w.Title) ||
+                (!before.Contains(w.Handle)&&IsCompactTopmost(w.Handle)))).ToArray();
+            if(possible.Length==1) { mini=possible[0].Handle; break; }
+            Thread.Sleep(100);
+        }
+        if(mini==IntPtr.Zero) return Requested+" (Spotify control clicked; separate mini-player window not verified, main left unchanged).";
+        return MinimizeSpotifyMain(main,mini,token);
+    }
+
+    private static string MinimizeSpotifyMain(IntPtr main,IntPtr mini,CancellationToken token)
+    {
+        if(main==IntPtr.Zero||main==mini||!IsWindowVisible(mini))
+            return Requested+" (mini-player detected; source unchanged).";
+        // Windows hides owned popups when their owner is minimized. Do not
+        // risk hiding the mini-player or minimizing an unrelated window.
+        if(GetAncestor(mini,3)==main)
+            return Requested+" (mini-player is owned by the main window; left visible).";
+        if(IsIconic(main)) return Requested+" (main window already minimized).";
+        token.ThrowIfCancellationRequested();
+        ShowWindowAsync(main,6); // SW_MINIMIZE; never close the player.
+        for(int i=0;i<8;i++)
+        {
+            Thread.Sleep(60);
+            if(!IsWindowVisible(mini)||IsIconic(mini))
+            {
+                ShowWindowAsync(main,9);
+                return Requested+" (minimizing also hid the mini-player; main restored).";
+            }
+            if(IsIconic(main)) return Requested+" (Spotify main window minimized).";
+        }
+        return Requested+" (mini-player detected; main window minimize not confirmed).";
     }
 
     private static List<AutomationElement> FindButtons(AutomationElement root,CancellationToken token)
@@ -368,7 +430,8 @@ internal static class MediaIntegrations
             {
                 token.ThrowIfCancellationRequested();
                 if(IsIconic(existing[0].Handle)) ShowWindowAsync(existing[0].Handle,9);
-                if(SetForegroundWindow(existing[0].Handle)) return Requested+" (existing mini-player).";
+                if(SetForegroundWindow(existing[0].Handle))
+                    return MinimizeSpotifyMain(FindWindow(provider,title),existing[0].Handle,token);
             }
             var hwnd=FindWindow(provider,title);
             if(hwnd==IntPtr.Zero) return "No unique visible source window.";
@@ -386,7 +449,9 @@ internal static class MediaIntegrations
             var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
             if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow))
             {
-                if(Invoke(candidates[0],hwnd,pointerAtRequest,token)) return Requested+" (visible native button).";
+                var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
+                if(Invoke(candidates[0],hwnd,pointerAtRequest,token))
+                    return provider==Provider.Spotify?FinishSpotify(hwnd,before,token):Requested+" (visible native button).";
                 return "Native button found, but neither an accessibility action nor a verified click was available."+ControlHints(candidates);
             }
             if(!IsChromium(provider))
@@ -401,7 +466,19 @@ internal static class MediaIntegrations
             token.ThrowIfCancellationRequested();
             if(GetForegroundWindow()!=hwnd && !SetForegroundWindow(hwnd)) return "Could not activate browser to open its media toolbar.";
             var beforePopup=VisibleProcessWindows(hwnd);
-            if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true)) return "Media toolbar has no supported invoke action or verified click.";
+            // UIA Invoke can report success without displaying Chromium's
+            // transient toolbar bubble. Prefer a verified physical click, as
+            // used for Spotify, and never toggle the toolbar a second time
+            // after a click has been sent. An already-expanded menu is reused.
+            bool expanded=toolbars[0].TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out var expandedPattern) &&
+                expandedPattern is ExpandCollapsePattern expansion &&
+                expansion.Current.ExpandCollapseState==ExpandCollapseState.Expanded;
+            string toolbarAction=expanded?"already expanded":"verified click";
+            if(!expanded && !ClickVerified(toolbars[0],hwnd,pointerAtRequest,token))
+            {
+                toolbarAction="accessibility action";
+                if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true)) return "Media toolbar has no supported invoke action or verified click.";
+            }
             int seenPip=0,seenRoots=0;
             var hints=new List<string>();
             for(int attempt=0;attempt<10;attempt++)
@@ -418,7 +495,9 @@ internal static class MediaIntegrations
                     // a top-level accessibility root. Consider only owned
                     // windows or newly visible untitled widgets of this PID.
                     bool owned=GetAncestor(h,3)==hwnd;
-                    if(!owned && (beforePopup.Contains(h)||GetWindowTextLength(h)!=0)) continue;
+                    string popupTitle=WindowTitle(h);
+                    if(!owned && !IsMediaPopupTitle(popupTitle) &&
+                        (beforePopup.Contains(h)||!string.IsNullOrWhiteSpace(popupTitle))) continue;
                     try
                     {
                         var r=AutomationElement.FromHandle(h);
@@ -464,7 +543,7 @@ internal static class MediaIntegrations
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
             }
-            return $"Media toolbar requested; inspected up to {seenRoots} accessibility roots and {seenPip} PiP candidates, but no unique matching card. Media title: {title}."+
+            return $"Media toolbar requested via {toolbarAction}; inspected up to {seenRoots} accessibility roots and {seenPip} PiP candidates, but no unique matching card. Media title: {title}."+
                 string.Join(" ",hints.Distinct().Take(4))+ControlHints(FindButtons(root,token));
         }
         catch(OperationCanceledException) { return "Accessibility request timed out."; }
@@ -483,6 +562,9 @@ internal static class MediaIntegrations
         return result;
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd,int index);
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X,Y; }
     [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT
     { public int X,Y; public uint Data,Flags,Time; public UIntPtr ExtraInfo; }
