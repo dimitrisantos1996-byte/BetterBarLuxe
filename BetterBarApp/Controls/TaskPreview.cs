@@ -21,7 +21,9 @@ internal static class TaskPreview
     private static readonly DispatcherTimer CursorWatch = new()
         { Interval = TimeSpan.FromMilliseconds(120) };
     private static FrameworkElement? _anchor;
-    private static ApplicationWindow? _source;
+    private static Func<IReadOnlyList<ApplicationWindow>>? _source;
+    private static GroupTaskPreviewWindow? _groupWindow;
+    private static long _lastInside;
     private static TaskPreviewWindow? _window;
 
     static TaskPreview()
@@ -29,7 +31,15 @@ internal static class TaskPreview
         Timer.Tick += (_, _) => ShowPending();
         CursorWatch.Tick += (_, _) =>
         {
-            if (_window != null && _anchor != null && !IsCursorOverAnchor(_anchor))
+            if (_anchor == null) return;
+            if (_groupWindow != null)
+            {
+                if (IsCursorOverAnchor(_anchor) || IsCursorOverAnchor(_groupWindow))
+                    _lastInside = Environment.TickCount64;
+                else if (Environment.TickCount64 - _lastInside > 450)
+                    DismissFor(_anchor);
+            }
+            else if (_window != null && !IsCursorOverAnchor(_anchor))
                 DismissFor(_anchor);
         };
     }
@@ -62,6 +72,9 @@ internal static class TaskPreview
     }
 
     public static void Attach(FrameworkElement button, ApplicationWindow window, int delayMs)
+        => Attach(button, () => new[] { window }, delayMs);
+
+    public static void Attach(FrameworkElement button, Func<IReadOnlyList<ApplicationWindow>> windows, int delayMs)
     {
         button.MouseEnter += (_, _) =>
         {
@@ -70,7 +83,7 @@ internal static class TaskPreview
             if (ReferenceEquals(_anchor, button)) return;
             DismissFor(null);
             _anchor = button;
-            _source = window;
+            _source = windows;
             Timer.Interval = TimeSpan.FromMilliseconds(Math.Max(150, delayMs));
             Timer.Start();
         };
@@ -79,7 +92,7 @@ internal static class TaskPreview
             if (!ReferenceEquals(_anchor, button)) return;
             // Immediate dismissal caused the first-monitor flash loop. The watchdog
             // below verifies the PHYSICAL pointer has left the button first.
-            if (!IsCursorOverAnchor(button)) DismissFor(button);
+            if (_groupWindow == null && !IsCursorOverAnchor(button)) DismissFor(button);
         };
         button.PreviewMouseDown += (_, _) =>
         {
@@ -98,16 +111,33 @@ internal static class TaskPreview
             return;
         try
         {
-            _window?.Close();
-            _window = new TaskPreviewWindow(source, anchor);
-            _window.Show();
+            var windows = source();
+            if (windows.Count == 0) { DismissFor(anchor); return; }
+            if (windows.Count > 1)
+            {
+                _lastInside = Environment.TickCount64;
+                _groupWindow = new GroupTaskPreviewWindow(windows, anchor, () => DismissFor(anchor));
+                _groupWindow.Show();
+            }
+            else
+            {
+                _window = new TaskPreviewWindow(windows[0], anchor);
+                _window.Show();
+            }
             CursorWatch.Start();
         }
         catch
         {
-            _window?.Close();
-            _window = null;
+            DismissFor(anchor);
         }
+    }
+
+    public static void ShowNow(FrameworkElement button, IReadOnlyList<ApplicationWindow> windows)
+    {
+        DismissFor(null);
+        _anchor = button;
+        _source = () => windows;
+        ShowPending();
     }
 
     public static void DismissFor(FrameworkElement? source)
@@ -126,6 +156,9 @@ internal static class TaskPreview
         var current = _window;
         _window = null;
         current?.Close();
+        var group = _groupWindow;
+        _groupWindow = null;
+        group?.Close();
     }
 }
 

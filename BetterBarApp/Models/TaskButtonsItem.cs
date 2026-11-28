@@ -34,6 +34,8 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
     [ObservableProperty] private int _horizontalSpacing = 3;
     [ObservableProperty] private int _verticalSpacing = 3;
 
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Description))] private bool _groupByApplication;
+
     // Hover tooltip (window title) on each button.
     [ObservableProperty] private bool _showTooltips = true;
     [ObservableProperty] private bool _showWindowPreviews = true;
@@ -59,6 +61,7 @@ public partial class TaskButtonsItem : BarItem, IGrowToFillItem
                 DisplayMode.ToString(),
                 ShowAllMonitors ? "all monitors" : "this monitor",
             };
+            if (GroupByApplication) parts.Add("grouped");
             if (GrowToFill) parts.Add("grow to fill");
             return string.Join("  ·  ", parts);
         }
