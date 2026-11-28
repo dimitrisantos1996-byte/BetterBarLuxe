@@ -25,8 +25,22 @@ public class MediaIntegrationTests
     [InlineData("Open Miniplayer (Ctrl+M)",true)]
     [InlineData("Show mini-player",true)]
     [InlineData("Close miniplayer",false)]
+    [InlineData("Miniplayer",false)]
+    [InlineData("Play",false)]
+    [InlineData("Pause",false)]
     public void Spotify_names_are_normalized_without_matching_close(string name,bool expected)
         =>Assert.Equal(expected,MediaIntegrations.IsNativeControlName(MediaIntegrations.Provider.Spotify,name));
+    [Theory]
+    [InlineData("Open Miniplayer","",true)]
+    [InlineData("","Open Miniplayer",true)]
+    [InlineData("Miniplayer","Open Miniplayer",true)]
+    [InlineData("Pause","Open Miniplayer",false)]
+    [InlineData("Play","Open Miniplayer",false)]
+    [InlineData("Close Miniplayer","Open Miniplayer",false)]
+    [InlineData("Miniplayer","",false)]
+    public void Spotify_targets_only_explicit_open_controls(string name,string help,bool expected)
+        =>Assert.Equal(expected,MediaIntegrations.IsSpotifyOpenControl(name,help));
+
     [Theory]
     [InlineData("Open Picture-in-Picture (Ctrl+Shift+])",true)]
     [InlineData("Exit Picture-in-Picture",false)]

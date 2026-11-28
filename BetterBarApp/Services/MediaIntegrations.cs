@@ -249,7 +249,7 @@ internal static class MediaIntegrations
     {
         var text=NormalName(name);
         if(provider==Provider.Spotify)
-            return text is "open miniplayer" or "open mini player" or "miniplayer" or "mini player" or "show miniplayer" or "show mini player";
+            return text is "open miniplayer" or "open mini player" or "show miniplayer" or "show mini player";
         return text is "enter picture in picture" or "open picture in picture" or "picture in picture" or "watch in picture in picture" or "turn on picture in picture" or "start picture in picture" or "show picture in picture";
     }
     internal static bool IsMediaToolbarName(string name)
@@ -342,6 +342,24 @@ internal static class MediaIntegrations
             catch(ElementNotAvailableException) { }
         }
         return result;
+    }
+
+    // Spotify's Space shortcut toggles playback even when accessibility
+    // reports a focused button. Only use its explicit open action, never
+    // a generic Miniplayer label or help text attached to a playback control.
+    internal static bool IsSpotifyOpenControl(string name,string help)
+    {
+        if(IsNativeControlName(Provider.Spotify,name)) return true;
+        var normalized=NormalName(name);
+        return (normalized=="" || normalized=="miniplayer" || normalized=="mini player") &&
+            IsNativeControlName(Provider.Spotify,help);
+    }
+
+    private static bool NativeButtonMatches(AutomationElement button,Provider provider)
+    {
+        if(provider!=Provider.Spotify) return Named(button,n=>IsNativeControlName(provider,n));
+        try { return IsSpotifyOpenControl(button.Current.Name??"",button.Current.HelpText??""); }
+        catch(ElementNotAvailableException) { return false; }
     }
 
     private static bool Named(AutomationElement button,Func<string,bool> match)
@@ -632,7 +650,7 @@ internal static class MediaIntegrations
             // Restore/activation can replace the accessibility tree. A short
             // bounded refresh is preferable to immediately launching fallback.
             for(int i=0;i<3 && (browser||provider==Provider.Spotify) &&
-                !buttons.Any(b=>Named(b,n=>IsNativeControlName(provider,n)) ||
+                !buttons.Any(b=>NativeButtonMatches(b,provider) ||
                     (browser&&Named(b,IsMediaToolbarName)));i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -642,17 +660,18 @@ internal static class MediaIntegrations
                 if(freshRoot!=null) { root=freshRoot; buttons=FindButtons(root,token); }
             }
             bool matchingWindow=TitleMatches(root.Current.Name,title);
-            var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
+            var candidates=buttons.Where(b=>NativeButtonMatches(b,provider)).ToArray();
             if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow||
                 (browser&&HasMatchingCard(candidates[0],root,title,token))))
             {
                 if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before direct PiP action");
                 var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
                 if(browser) request.BeforePip=VisibleProcessWindows(hwnd);
+                // Restore the original working Spotify sequence: native
+                // Invoke if available, otherwise click the verified control.
+                // Chromium keyboard activation is deliberately not shared.
                 bool opened=provider==Provider.Spotify
-                    ? (ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false) ||
-                        ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
-                        Invoke(candidates[0],hwnd,pointerAtRequest,token,false,false))
+                    ? Invoke(candidates[0],hwnd,pointerAtRequest,token,false,false)
                     : (browser && (ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
                         ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false))) ||
                         (!browser || !BrowserIntentChanged(request)) && Invoke(candidates[0],hwnd,pointerAtRequest,token,false,!browser);
