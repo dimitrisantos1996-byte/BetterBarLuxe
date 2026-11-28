@@ -190,6 +190,7 @@ public class BarItemsPanelDockTests
             MeasureAndArrange(panel,600,48);
             Assert.Equal(250,VisualTreeHelper.GetOffset(locked).X,2);
             variable.Width=400;
+            BarItemsPanel.InvalidateForChild(variable);
             MeasureAndArrange(panel,600,48);
             Assert.Equal(250,VisualTreeHelper.GetOffset(locked).X,2);
             Assert.True(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(variable).Right<=250);
@@ -209,6 +210,10 @@ public class BarItemsPanelDockTests
             MeasureAndArrange(panel,600,48);
             Assert.Equal(540,VisualTreeHelper.GetOffset(tray).X,2);
             tray.Width=140;
+            // Real variable-width widgets (launcher, tasks, tray, media, clock)
+            // explicitly invalidate the parent because a constrained WPF measure
+            // can otherwise return the same DesiredSize and hide natural growth.
+            BarItemsPanel.InvalidateForChild(tray);
             MeasureAndArrange(panel,600,48);
             Assert.Equal(440,VisualTreeHelper.GetOffset(tray).X,2);
         });
