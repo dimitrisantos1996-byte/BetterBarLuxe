@@ -82,6 +82,8 @@ public partial class TaskButtonsControl : UserControl
         double availableWidth = Math.Max(1, button.W - inset);
         double availableHeight = Math.Max(1, button.H -
             button.Button.Padding.Top - button.Button.Padding.Bottom);
+        if (button.Count.Visibility==Visibility.Visible)
+            availableWidth=Math.Max(1,availableWidth-button.Count.DesiredSize.Width);
         if (button.Icon.Margin.Right > 0)
             availableWidth = Math.Max(1, availableWidth - button.Icon.Margin.Right);
         double size = Math.Max(1, Math.Min(ConfiguredIconSize,

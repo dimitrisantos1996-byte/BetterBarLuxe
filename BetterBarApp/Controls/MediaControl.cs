@@ -21,7 +21,8 @@ public sealed class MediaControl : UserControl
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
     private int _lifetime, _revision;
-    private bool _active, _queued, _commandPending;
+    private bool _active, _queued, _refreshing, _commandPending;
+    private bool _metadataPending, _sessionPending;
     private const ulong MaxArtworkBytes = 4 * 1024 * 1024;
 
     public MediaControl(MediaItem item, bool vertical)
@@ -70,7 +71,7 @@ public sealed class MediaControl : UserControl
             if (_session is not { } session || _commandPending) return;
             _commandPending = true;
             try { await action(session); } catch { }
-            finally { _commandPending = false; QueueRefresh(); }
+            finally { _commandPending = false; QueueRefresh(false); }
         };
         return button;
     }
@@ -85,21 +86,22 @@ public sealed class MediaControl : UserControl
             if (!_active || lifetime != _lifetime) return;
             _manager = manager;
             _manager.CurrentSessionChanged += ManagerChanged;
-            QueueRefresh();
+            QueueRefresh(true,true);
         }
         catch { if (_active && lifetime == _lifetime) SetIdle(); }
     }
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
         _active = false; ++_lifetime; ++_revision;
+        _metadataPending=_sessionPending=false;
         if (_manager != null) _manager.CurrentSessionChanged -= ManagerChanged;
         _manager = null;
         Bind(null);
         _artwork.Source = null;
     }
-    private void ManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => QueueRefresh();
-    private void PropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) => QueueRefresh();
-    private void PlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) => QueueRefresh();
+    private void ManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => QueueRefresh(true,true);
+    private void PropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) => QueueRefresh(true);
+    private void PlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) => QueueRefresh(false);
 
     private void Bind(GlobalSystemMediaTransportControlsSession? session)
     {
@@ -117,51 +119,86 @@ public sealed class MediaControl : UserControl
         }
     }
 
-    private void QueueRefresh()
+    private void QueueRefresh(bool metadata=true,bool sessionChanged=false)
     {
         if (!Dispatcher.CheckAccess())
         {
-            if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(QueueRefresh));
+            if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(()=>QueueRefresh(metadata,sessionChanged)));
             return;
         }
         if (!_active) return;
-        ++_revision;
-        if (_queued) return;
-        _queued = true;
+        if(metadata || sessionChanged) { ++_revision; _metadataPending=true; }
+        _sessionPending|=sessionChanged;
+        ScheduleRefresh();
+    }
+    private void ScheduleRefresh()
+    {
+        if(_queued || _refreshing || !_active) return;
+        _queued=true;
         Dispatcher.BeginInvoke(new Action(async () =>
         {
-            _queued = false;
-            if (_active) await Refresh(_revision);
+            _queued=false;
+            if(!_active) return;
+            _refreshing=true;
+            bool metadata=_metadataPending, sessionChanged=_sessionPending;
+            _metadataPending=_sessionPending=false;
+            int revision=_revision,lifetime=_lifetime;
+            try { await Refresh(revision,lifetime,metadata,sessionChanged); }
+            finally
+            {
+                _refreshing=false;
+                if(_metadataPending || _sessionPending) ScheduleRefresh();
+                else if(_active) RefreshPlayback();
+            }
         }));
     }
-    private async Task Refresh(int revision)
+    private bool IsCurrent(int revision,int lifetime) => _active && revision==_revision && lifetime==_lifetime;
+    private void RefreshPlayback()
     {
         try
         {
-            var session = _manager?.GetCurrentSession();
-            Bind(session);
-            if (session == null) { SetIdle(); return; }
-            var playback = session.GetPlaybackInfo();
-            var controls = playback?.Controls;
-            bool playing = playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            _play.Content = playing ? "Ⅱ" : "▶";
-            _previous.IsEnabled = controls?.IsPreviousEnabled == true;
-            _play.IsEnabled = controls?.IsPlayPauseToggleEnabled == true;
-            _next.IsEnabled = controls?.IsNextEnabled == true;
+            if(_session==null) { SetIdle(); return; }
+            var playback=_session.GetPlaybackInfo();
+            var controls=playback?.Controls;
+            bool playing=playback?.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            _play.Content=playing?"Ⅱ":"▶";
+            _previous.IsEnabled=controls?.IsPreviousEnabled==true;
+            _play.IsEnabled=controls?.IsPlayPauseToggleEnabled==true;
+            _next.IsEnabled=controls?.IsNextEnabled==true;
             SetVisible(true);
-            var properties = await session.TryGetMediaPropertiesAsync();
-            if (!_active || revision != _revision) return;
-            _title.Text = string.IsNullOrWhiteSpace(properties.Title) ? "Media" : properties.Title;
-            _artist.Text = properties.Artist ?? "";
-            ToolTip = string.Join(" — ", new[] { _title.Text, _artist.Text }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            _artwork.Source = null;
-            if (_item.ShowArtwork && properties.Thumbnail != null)
-            {
-                var image = await ReadArtwork(properties.Thumbnail, Math.Clamp(_item.ArtworkSize,12,100));
-                if (_active && revision == _revision) _artwork.Source = image;
-            }
         }
-        catch { if (_active && revision == _revision) SetIdle(); }
+        catch { }
+    }
+    private async Task Refresh(int revision,int lifetime,bool metadata,bool sessionChanged)
+    {
+        try
+        {
+            if(sessionChanged)
+            {
+                Bind(_manager?.GetCurrentSession());
+                _artwork.Source=null;
+                _title.Text="Media"; _artist.Text="";
+            }
+            var session=_session;
+            if(session==null) { SetIdle(); return; }
+            RefreshPlayback();
+            // Playback events only update button state, not album artwork.
+            if(!metadata) return;
+            var properties=await session.TryGetMediaPropertiesAsync();
+            if(!IsCurrent(revision,lifetime)) return;
+            _title.Text=string.IsNullOrWhiteSpace(properties.Title)?"Media":properties.Title;
+            _artist.Text=properties.Artist??"";
+            ToolTip=string.Join(" — ",new[]{_title.Text,_artist.Text}.Where(s=>!string.IsNullOrWhiteSpace(s)));
+            BitmapSource? image=null;
+            if(_item.ShowArtwork && properties.Thumbnail!=null)
+                image=await ReadArtwork(properties.Thumbnail,Math.Clamp(_item.ArtworkSize,12,100));
+            // Keep the prior artwork until its replacement has decoded.
+            if(IsCurrent(revision,lifetime)) _artwork.Source=image;
+        }
+        catch
+        {
+            if(IsCurrent(revision,lifetime)) RefreshPlayback();
+        }
     }
 
     private static async Task<BitmapSource?> ReadArtwork(IRandomAccessStreamReference reference, int size)

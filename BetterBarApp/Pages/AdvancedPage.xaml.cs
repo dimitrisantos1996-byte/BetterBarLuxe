@@ -60,6 +60,9 @@ public partial class AdvancedPage : Page
             $"PID {process.Id} · Handles: {process.HandleCount} · Threads: {process.Threads.Count}\n" +
             $"GC committed: {GC.GetGCMemoryInfo().TotalCommittedBytes / mib:F1} MiB · Allocated lifetime: {GC.GetTotalAllocatedBytes(false) / mib:F1} MiB\n" +
             $"Blur captures: {PanelBackdropCapture.Counters.Captures:N0} · Uploads: {PanelBackdropCapture.Counters.Uploads:N0} · Unchanged: {PanelBackdropCapture.Counters.Unchanged:N0} · Fallbacks: {PanelBackdropCapture.Counters.Fallbacks:N0}\n" +
+            CursorWindowPlacement.Diagnostics + "\n" +
+            "Fullscreen throttling: " + (AppPrefs.AdaptiveFullscreenPerformance ?
+                string.Join(", ",ScreenService.Screens.Where(s=>AdaptivePerformance.IsFullscreenOn(s.Number)).Select(s=>s.Label).DefaultIfEmpty("no foreground fullscreen display")) : "disabled") + "\n" +
             "GPU memory: see Task Manager Details (dedicated/shared GPU memory).";
     }
 

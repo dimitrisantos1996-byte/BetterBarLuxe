@@ -247,7 +247,7 @@ public partial class PanelWindow : AppBarWindow
     }
 
     internal bool IsPerformanceReduced => !_edgeHover && !IsMouseOver &&
-        !StartBarVisibility.IsOpen && AdaptivePerformance.IsFullscreenOn(_panel.MonitorNumber);
+        !StartBarVisibility.IsOpen && !TaskPreview.IsGroupOpenFor(this) && AdaptivePerformance.IsFullscreenOn(_panel.MonitorNumber);
 
     private void MaintainCaptureBackdrop(int generation)
     {
@@ -683,7 +683,7 @@ public partial class PanelWindow : AppBarWindow
 
     protected override bool ShouldAllowAutoHide()
     {
-        if (_edgeHover || StartBarVisibility.IsOpen || !base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || StartBarVisibility.IsOpen || TaskPreview.IsGroupOpenFor(this) || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);

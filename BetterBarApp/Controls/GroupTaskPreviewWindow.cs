@@ -27,7 +27,8 @@ internal sealed class GroupTaskPreviewWindow : Window
         Topmost = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = -10000; Top = -10000;
-        var screen = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
+        var point=anchor.PointToScreen(new Point(anchor.ActualWidth/2,anchor.ActualHeight/2));
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)point.X,(int)point.Y));
         var dpi = VisualTreeHelper.GetDpi(anchor);
         double availableWidth = Math.Max(180, screen.WorkingArea.Width / dpi.DpiScaleX - 30);
         double availableHeight = Math.Max(120, screen.WorkingArea.Height / dpi.DpiScaleY - 50);
@@ -70,7 +71,12 @@ internal sealed class GroupTaskPreviewWindow : Window
             _areas.Add((window,area));
         }
         Content = grid;
-        SourceInitialized += (_, _) => FlyoutPlacement.MoveToAnchorMonitor(this, anchor);
+        SourceInitialized += (_, _) =>
+        {
+            FlyoutPlacement.MoveToAnchorMonitor(this, anchor);
+            var hwnd=new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(hwnd)?.AddHook(NonActivatingWindowProc);
+        };
         ContentRendered += (_, _) =>
         {
             if (_registered) return;
@@ -93,16 +99,36 @@ internal sealed class GroupTaskPreviewWindow : Window
             var top = area.TranslatePoint(new Point(0,0),this);
             var tl = transform.Transform(top);
             var br = transform.Transform(new Point(top.X+area.ActualWidth,top.Y+area.ActualHeight));
+            var target=new System.Drawing.Rectangle((int)Math.Round(tl.X),(int)Math.Round(tl.Y),
+                Math.Max(0,(int)Math.Round(br.X)-(int)Math.Round(tl.X)),Math.Max(0,(int)Math.Round(br.Y)-(int)Math.Round(tl.Y)));
+            if(DwmQueryThumbnailSourceSize(thumbnail,out var source)==0)
+                target=TaskPreviewGeometry.Fit(target,source.Width,source.Height);
+            if(target.Width<=0 || target.Height<=0)
+            {
+                DwmUnregisterThumbnail(thumbnail); _thumbnails.Remove(thumbnail); continue;
+            }
             var props = new Properties { Flags = 1|4|8, Destination = new RectI {
-                Left=(int)Math.Round(tl.X), Top=(int)Math.Round(tl.Y), Right=(int)Math.Round(br.X), Bottom=(int)Math.Round(br.Y) },
+                Left=target.Left,Top=target.Top,Right=target.Right,Bottom=target.Bottom },
                 Opacity=255, Visible=true };
+            // DWM occupies the fitted rectangle; don't render fallback text
+            // through its letterboxed margins when a live thumbnail is available.
             if (DwmUpdateThumbnailProperties(thumbnail, ref props) != 0)
             {
                 DwmUnregisterThumbnail(thumbnail);
                 _thumbnails.Remove(thumbnail);
             }
+            else if(area.Child is UIElement fallback) fallback.Visibility=Visibility.Hidden;
         }
     }
+
+    private static IntPtr NonActivatingWindowProc(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
+    {
+        if(message==0x0021) // WM_MOUSEACTIVATE: allow click without taking focus.
+        { handled=true; return new IntPtr(3); } // MA_NOACTIVATE
+        return IntPtr.Zero;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct SIZEI { public int Width,Height; }
+    [DllImport("dwmapi.dll")] private static extern int DwmQueryThumbnailSourceSize(IntPtr thumbnail,out SIZEI size);
     [StructLayout(LayoutKind.Sequential)] private struct RectI { public int Left,Top,Right,Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Properties
     {

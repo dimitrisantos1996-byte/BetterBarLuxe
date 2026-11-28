@@ -14,6 +14,8 @@ internal static class CursorWindowPlacement
     private static readonly WinEventProc Callback = OnEvent;
     private static IntPtr _objects, _focus;
     private static DispatcherTimer? _timer;
+    private static int _attempted,_accepted,_skipped;
+    public static string Diagnostics => $"Cursor placement: {(_objects!=IntPtr.Zero ? "enabled" : "disabled")} · attempted {_attempted} · accepted {_accepted} · skipped {_skipped}";
     private static readonly Dictionary<IntPtr, Candidate> Pending = new();
     private sealed record Candidate(uint Pid, string Device, long Expires, long Created);
 
@@ -74,7 +76,7 @@ internal static class CursorWindowPlacement
             // Brief splash windows, owned dialogs, shell surfaces and protected apps are ignored.
             if (!IsWindowVisible(hwnd)) return;
             Pending.Remove(hwnd);
-            if (!AppPrefs.OpenWindowsOnCursorMonitor || !Eligible(hwnd,candidate.Pid)) return;
+            if (!AppPrefs.OpenWindowsOnCursorMonitor || !Eligible(hwnd,candidate.Pid)) { ++_skipped; return; }
             var destination = Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName.Equals(candidate.Device,StringComparison.OrdinalIgnoreCase));
             if (destination == null) return;
             var source = Forms.Screen.FromHandle(hwnd);
@@ -97,12 +99,14 @@ internal static class CursorWindowPlacement
                 target.Offset(destination.Bounds.Left-destination.WorkingArea.Left,destination.Bounds.Top-destination.WorkingArea.Top);
                 placement.Normal = RECT.From(target);
                 placement.ShowCmd = 3; // preserve maximised state
-                SetWindowPlacement(hwnd,ref placement);
+                ++_attempted;
+                if(SetWindowPlacement(hwnd,ref placement)) ++_accepted;
             }
             else
             {
                 var target = Place(current.Rectangle,source.WorkingArea,destination.WorkingArea);
-                SetWindowPos(hwnd,IntPtr.Zero,target.X,target.Y,target.Width,target.Height,0x4014);
+                ++_attempted;
+                if(SetWindowPos(hwnd,IntPtr.Zero,target.X,target.Y,target.Width,target.Height,0x4014)) ++_accepted;
             }
         }
         catch { }

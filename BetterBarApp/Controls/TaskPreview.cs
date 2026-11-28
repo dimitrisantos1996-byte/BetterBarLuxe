@@ -24,6 +24,8 @@ internal static class TaskPreview
     private static Func<IReadOnlyList<ApplicationWindow>>? _source;
     private static GroupTaskPreviewWindow? _groupWindow;
     private static long _lastInside;
+    private static PanelWindow? _groupPanel;
+    internal static bool IsGroupOpenFor(PanelWindow panel) => ReferenceEquals(_groupPanel,panel) && _groupWindow!=null;
     private static TaskPreviewWindow? _window;
 
     static TaskPreview()
@@ -108,7 +110,7 @@ internal static class TaskPreview
     {
         Timer.Stop();
         if (_anchor is not { IsVisible: true } anchor || _source is not { } source)
-            return;
+        { DismissFor(null); return; }
         try
         {
             var windows = source();
@@ -117,7 +119,9 @@ internal static class TaskPreview
             {
                 _lastInside = Environment.TickCount64;
                 _groupWindow = new GroupTaskPreviewWindow(windows, anchor, () => DismissFor(anchor));
+                _groupPanel=Window.GetWindow(anchor) as PanelWindow;
                 _groupWindow.Show();
+                _groupPanel?.RefreshAutoHideState();
             }
             else
             {
@@ -157,8 +161,11 @@ internal static class TaskPreview
         _window = null;
         current?.Close();
         var group = _groupWindow;
+        var panel = _groupPanel;
         _groupWindow = null;
+        _groupPanel = null;
         group?.Close();
+        panel?.RefreshAutoHideState();
     }
 }
 
