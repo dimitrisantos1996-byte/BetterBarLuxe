@@ -749,31 +749,40 @@ internal static class MediaIntegrations
                 !IsIconic(h) && (GetWindowLong(h,-20)&8)!=0 &&
                 IsFloatingVideoTitle(WindowTitle(h));
         }
-        // Let Chromium finish opening its floating window before changing
-        // the source state. All checks below are Win32-only, no UIA calls.
-        Thread.Sleep(650);
+        // Observe the native PiP immediately instead of blindly waiting
+        // 650ms + 250ms. Keep a conservative minimum settling interval and
+        // require the same independent visible window across multiple samples.
+        // All checks are Win32-only; the working activation path is untouched.
+        var elapsed=Stopwatch.StartNew();
         IntPtr pip=IntPtr.Zero;
-        for(int i=0;i<12;i++)
+        long firstSeen=-1;
+        bool ready=false;
+        while(elapsed.ElapsedMilliseconds<2100)
         {
             if(!SourceStillMatches() || IsIconic(main))
                 return "Browser already minimized or no longer available.";
             if(!SameProcess(GetForegroundWindow(),main))
                 return "Browser state unchanged (foreground changed).";
             var candidates=VisibleProcessWindows(main).Where(h=>!request.BeforePip.Contains(h)&&IsPip(h)).ToArray();
-            if(candidates.Length==1) { pip=candidates[0]; break; }
             if(candidates.Length>1) return "Browser state unchanged (multiple PiP windows).";
-            Thread.Sleep(100);
+            long now=elapsed.ElapsedMilliseconds;
+            if(candidates.Length==0) { pip=IntPtr.Zero; firstSeen=-1; }
+            else
+            {
+                if(candidates[0]!=pip) { pip=candidates[0]; firstSeen=now; }
+                if(GetAncestor(pip,3)==main)
+                    return "Browser left visible (PiP depends on its owner).";
+                if(PipSettled(now,firstSeen)) { ready=true; break; }
+            }
+            Thread.Sleep(50);
         }
-        if(pip==IntPtr.Zero) return "Browser left visible (new PiP window not verified).";
-        if(GetAncestor(pip,3)==main)
-            return "Browser left visible (PiP depends on its owner).";
-        // A second stable sample helps avoid acting on a transient widget.
-        Thread.Sleep(250);
+        if(!ready) return "Browser left visible (new PiP window not stably verified).";
         if(!SourceStillMatches() || IsIconic(main) || !IsPip(pip) ||
             !SameProcess(GetForegroundWindow(),main) ||
             (GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
             (GetAsyncKeyState(4)&0x8000)!=0)
             return "Browser state unchanged (window or user input changed).";
+        long settledMs=elapsed.ElapsedMilliseconds;
         if(!ShowWindowAsync(main,6))
             return "Browser minimization request refused.";
         for(int i=0;i<10;i++)
@@ -785,8 +794,13 @@ internal static class MediaIntegrations
                 return "Browser restored if minimized (PiP no longer visible).";
             }
         }
-        return IsIconic(main)?"Previously minimized browser returned to minimized state.":"Browser minimization not confirmed.";
+        return IsIconic(main)?$"Previously minimized browser returned to minimized state (PiP settled at {settledMs} ms).":"Browser minimization not confirmed.";
     }
+
+    // A fast path is allowed only after at least 450ms since the command
+    // and 350ms of continuous observation of the same PiP HWND.
+    internal static bool PipSettled(long elapsedMs,long firstSeenMs)
+        => firstSeenMs>=0 && elapsedMs>=450 && elapsedMs-firstSeenMs>=350;
 
     private static HashSet<IntPtr> VisibleProcessWindows(IntPtr source)
     {
