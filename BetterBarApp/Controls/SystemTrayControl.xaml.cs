@@ -30,6 +30,7 @@ public partial class SystemTrayControl : UserControl
     private bool _dragInProgress;
     private bool _rebuildPending;
     private bool _suppressLeftMouseUp;
+    private DispatcherTimer? _contextMenuDismissTimer;
     private FrameworkElement? _dragOrigin;
     private Point? _dragStart;
 
@@ -78,6 +79,7 @@ public partial class SystemTrayControl : UserControl
         ThemeService.PaletteChanged -= OnPaletteChanged;
         IconTintService.SettingsChanged -= OnIconTintChanged;
         OverflowPopup.IsOpen = false;
+        StopContextMenuDismiss();
         OverflowPopup.StaysOpen = false;
         _dragInProgress = false;
         _dragOrigin = null;
@@ -107,10 +109,65 @@ public partial class SystemTrayControl : UserControl
 
     private void OnPopupChanged(object? sender, EventArgs e)
     {
-        if (!OverflowPopup.IsOpen && !_dragInProgress)
-            OverflowPopup.StaysOpen = false;
+        if (!OverflowPopup.IsOpen)
+        {
+            StopContextMenuDismiss();
+            if (!_dragInProgress) OverflowPopup.StaysOpen = false;
+        }
         if (Window.GetWindow(this) is BetterBarApp.Windows.PanelWindow panel)
             panel.RefreshAutoHideState();
+    }
+
+    // External tray menus take native mouse capture. Keep the overflow open
+    // without trying to recapture the mouse from the application. While held,
+    // retain left-click light-dismiss using a small, temporary input poll.
+    private void KeepOverflowOpenForContextMenu()
+    {
+        if (!OverflowPopup.IsOpen) return;
+        OverflowPopup.StaysOpen = true;
+        if (_contextMenuDismissTimer != null) return;
+        _contextMenuDismissTimer = new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(25),
+        };
+        _contextMenuDismissTimer.Tick += OnContextMenuDismissTick;
+        _contextMenuDismissTimer.Start();
+    }
+
+    private void StopContextMenuDismiss()
+    {
+        if (_contextMenuDismissTimer == null) return;
+        _contextMenuDismissTimer.Stop();
+        _contextMenuDismissTimer.Tick -= OnContextMenuDismissTick;
+        _contextMenuDismissTimer = null;
+    }
+
+    private void OnContextMenuDismissTick(object? sender, EventArgs e)
+    {
+        if (!OverflowPopup.IsOpen)
+        {
+            StopContextMenuDismiss();
+            return;
+        }
+        if (_dragInProgress ||
+            (System.Windows.Forms.Control.MouseButtons & System.Windows.Forms.MouseButtons.Left) == 0)
+            return;
+
+        var cursor = System.Windows.Forms.Cursor.Position;
+        var point = new Point(cursor.X, cursor.Y);
+        // Let the icon/close/chevron handlers complete their own clicks;
+        // closing on chevron mouse-down would make its Click reopen the popup.
+        if (IsInsideScreenPoint(OverflowPopup.Child as FrameworkElement, point) ||
+            IsInsideScreenPoint(_overflowButton, point)) return;
+        OverflowPopup.IsOpen = false;
+    }
+
+    private static bool IsInsideScreenPoint(FrameworkElement? element, Point screenPoint)
+    {
+        if (element == null || !element.IsVisible ||
+            PresentationSource.FromVisual(element) == null) return false;
+        var local = element.PointFromScreen(screenPoint);
+        return new Rect(0, 0, element.ActualWidth, element.ActualHeight).Contains(local);
     }
 
     private void CloseOverflow_Click(object sender, RoutedEventArgs e) =>
@@ -401,7 +458,7 @@ public partial class SystemTrayControl : UserControl
             // and render the updated pinning only after drag is completely over.
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
-                OverflowPopup.StaysOpen = false;
+                OverflowPopup.StaysOpen = _contextMenuDismissTimer != null;
                 ResetDropHighlight();
                 if (_rebuildPending) { _rebuildPending = false; Rebuild(); }
             }));
@@ -518,6 +575,7 @@ public partial class SystemTrayControl : UserControl
                         owner.IconMouseDown(MouseButton.Left, position, doubleClickMs);
                         owner.IconMouseUp(MouseButton.Left, position, doubleClickMs);
                     });
+                    if (!onBar) OverflowPopup.IsOpen = false;
                     e.Handled = true;
                     return;
                 }
@@ -538,6 +596,7 @@ public partial class SystemTrayControl : UserControl
                 }
 
                 var placement = CapturePlacement(button);
+                if (!onBar) KeepOverflowOpenForContextMenu();
                 TrayHostService.Post(() =>
                 {
                     if (placement.HasValue) owner.Placement = placement.Value;

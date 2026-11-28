@@ -121,7 +121,7 @@ public partial class PanelWindow : AppBarWindow
             OuterGrid.Background = Brushes.Transparent;
             BlurColourOverlay.Background = new SolidColorBrush(
                 PanelBackdropService.BlurTint(
-                    PanelBackdropService.AccentColour(),
+                    PanelBackdropService.ThemeColour(),
                     AppPrefs.TaskbarBlurTint,
                     AppPrefs.EffectiveTaskbarOpacity));
             BlurColourOverlay.Visibility = Visibility.Visible;

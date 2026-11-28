@@ -40,8 +40,12 @@ public partial class ThemeEditorPage : Page
                 });
             }
 
-            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-            row.Children.Add(new TextBlock { Text = key.Display, Width = 200, VerticalAlignment = VerticalAlignment.Center });
+            var row = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+            var labels = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+            labels.Children.Add(new TextBlock { Text = key.Display, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold });
+            var description = new TextBlock { Text = key.Description, TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) };
+            description.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            labels.Children.Add(description);
 
             FrameworkElement editor;
             if (key.Kind == ThemeKeyKind.CornerRadius)
@@ -58,7 +62,10 @@ public partial class ThemeEditorPage : Page
             }
 
             _editors[key.Key] = editor;
+            DockPanel.SetDock(editor, Dock.Right);
+            editor.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(editor);
+            row.Children.Add(labels);
             RowsHost.Children.Add(row);
         }
     }

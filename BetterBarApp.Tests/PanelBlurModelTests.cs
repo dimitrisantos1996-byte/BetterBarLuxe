@@ -50,27 +50,27 @@ public class PanelBlurModelTests
     [InlineData(100, 100, 255)]
     [InlineData(60, 50, 77)]
     [InlineData(60, 0, 0)]
-    public void Accent_tint_percent_is_independent_of_blur_radius(
+    public void Background_tint_percent_is_independent_of_blur_radius(
         int tintStrength, int backgroundOpacity, byte expectedAlpha)
     {
-        var accent = Color.FromArgb(255, 0x30, 0x70, 0xA0);
+        var background = Color.FromArgb(255, 0x30, 0x70, 0xA0);
         var overlay = PanelBackdropService.BlurTint(
-            accent, tintStrength, backgroundOpacity);
+            background, tintStrength, backgroundOpacity);
         Assert.Equal(expectedAlpha, overlay.A);
-        Assert.Equal(accent.R, overlay.R);
-        Assert.Equal(accent.G, overlay.G);
-        Assert.Equal(accent.B, overlay.B);
+        Assert.Equal(background.R, overlay.R);
+        Assert.Equal(background.G, overlay.G);
+        Assert.Equal(background.B, overlay.B);
         Assert.Equal(22.5, PanelBackdropService.BlurRadius(75));
     }
 
     [Fact]
-    public void Accent_tint_preserves_source_alpha_and_clamps_slider()
+    public void Background_tint_preserves_source_alpha_and_clamps_slider()
     {
-        var accent = Color.FromArgb(128, 20, 80, 160);
+        var background = Color.FromArgb(128, 20, 80, 160);
         Assert.Equal((byte)128,
-            PanelBackdropService.BlurTint(accent, 140, 150).A);
+            PanelBackdropService.BlurTint(background, 140, 150).A);
         Assert.Equal((byte)0,
-            PanelBackdropService.BlurTint(accent, -10, 100).A);
+            PanelBackdropService.BlurTint(background, -10, 100).A);
     }
 
     [Fact]
