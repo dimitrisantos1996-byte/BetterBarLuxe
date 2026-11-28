@@ -69,7 +69,7 @@ internal static class BarItemMenu
 
     public static MenuItem MakePositionItem(FrameworkElement owner,BarDefinition def,BarItem item)
     {
-        var panel=Window.GetWindow(owner) as PanelWindow;
+        var panel=owner as PanelWindow ?? Window.GetWindow(owner) as PanelWindow;
         var menu=MakeItem(owner,"Item position…");
         menu.Click+=(_,_)=>owner.Dispatcher.BeginInvoke(new Action(()=>ItemPositionWindow.Open(def,item,panel)));
         return menu;

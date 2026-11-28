@@ -239,6 +239,46 @@ public class BarItemsPanelDockTests
         Assert.False(new ClockItem().HasPositionOverride);
     }
 
+    [Fact]
+    public void Start_lock_near_end_clips_instead_of_moving_its_reference()
+    {
+        RunSta(() =>
+        {
+            var panel=new BarItemsPanel();
+            var item=new Border { Width=200,Height=40 };
+            panel.Children.Add(item);
+            BarItemsPanel.SetPositionAnchor(item,ItemPositionAnchor.Start);
+            BarItemsPanel.SetPositionOffset(item,550);
+            MeasureAndArrange(panel,600,48);
+            var slot=System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(item);
+            Assert.Equal(550,slot.X,2);
+            Assert.Equal(50,slot.Width,2);
+        });
+    }
+
+    [Fact]
+    public void Growing_end_anchor_does_not_displace_preceding_start_lock()
+    {
+        RunSta(() =>
+        {
+            var panel=new BarItemsPanel();
+            var first=new Border { Width=40,Height=40 };
+            var last=new Border { Width=500,Height=40 };
+            panel.Children.Add(first); panel.Children.Add(last);
+            BarItemsPanel.SetPositionAnchor(first,ItemPositionAnchor.Start);
+            BarItemsPanel.SetPositionOffset(first,200);
+            BarItemsPanel.SetPositionAnchor(last,ItemPositionAnchor.End);
+            BarItemsPanel.SetPositionOffset(last,20);
+            MeasureAndArrange(panel,600,48);
+            var left=System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(first);
+            var right=System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(last);
+            Assert.Equal(200,left.X,2);
+            Assert.Equal(40,left.Width,2);
+            Assert.Equal(580,right.Right,2);
+            Assert.True(right.Left>=left.Right);
+        });
+    }
+
     private static void MeasureAndArrange(BarItemsPanel panel, double width, double height)
     {
         panel.Measure(new System.Windows.Size(width, height));

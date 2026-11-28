@@ -215,7 +215,7 @@ public sealed class BarItemsPanel : Panel
                 ItemPositionAnchor.Center => reference-size/2,
                 _ => reference
             };
-            anchors.Add((i,side,reference,Math.Clamp(requested,0,main-size),size));
+            anchors.Add((i,side,reference,Math.Clamp(requested,0,main),size));
         }
         // Reference, not current content width, determines ordering. An expanding
         // end-anchored tray cannot jump ahead of another anchor as it grows.
@@ -228,9 +228,21 @@ public sealed class BarItemsPanel : Panel
             if(k+1<anchors.Count)
             {
                 var next=anchors[k+1];
-                // Reserve the next anchor's requested slot if possible; at a
-                // collision use its reference as the boundary rather than overlap.
-                nextBoundary=Math.Clamp(Math.Max(a.Reference,next.Start),cursor,main);
+                // A start lock owns its leading edge. For an end lock, leave
+                // its trailing edge fixed and let its content contract towards
+                // that edge if it conflicts with the preceding anchored item.
+                // Reserve a full slot for a fixed-size successor where possible.
+                double desiredEnd=a.Side switch
+                {
+                    ItemPositionAnchor.End => a.Reference,
+                    ItemPositionAnchor.Center => a.Reference+a.Size/2,
+                    _ => a.Reference+a.Size
+                };
+                double boundary=next.Side==ItemPositionAnchor.Start ? next.Reference :
+                    GetShrinkable(children[a.Index]) && !GetShrinkable(children[next.Index])
+                        ? Math.Max(a.Reference,next.Start)
+                        : Math.Max(next.Start,Math.Min(desiredEnd,next.Reference));
+                nextBoundary=Math.Clamp(boundary,cursor,main);
             }
             double start=Math.Clamp(a.Start,cursor,main);
             double end=Math.Min(main,start+a.Size);
@@ -243,8 +255,8 @@ public sealed class BarItemsPanel : Panel
             {
                 // Keep the midpoint when there is room on both sides.
                 double radius=Math.Max(0,Math.Min(a.Size/2,Math.Min(a.Reference-cursor,nextBoundary-a.Reference)));
-                if(radius>0) { start=a.Reference-radius; end=a.Reference+radius; }
-                else { start=Math.Clamp(a.Start,cursor,main); end=Math.Min(main,start+a.Size); }
+                double center=Math.Clamp(a.Reference,cursor,nextBoundary);
+                start=center-radius; end=center+radius;
             }
             start=Math.Min(start,nextBoundary);
             end=Math.Clamp(end,start,nextBoundary);
