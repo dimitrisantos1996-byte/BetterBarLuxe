@@ -25,6 +25,16 @@ internal static class MediaIntegrations
     // Used only by the single serialized native worker.
     private static string _clickDiagnostic="",_keyboardDiagnostic="";
     private const string Requested="Native open requested";
+    private const string Cancelled="Native attempt cancelled";
+    private enum NativeOutcome { Unavailable, Requested, Cancelled }
+    private sealed class NativeRequest
+    {
+        public readonly POINT Pointer;
+        public readonly IntPtr Foreground;
+        public IntPtr Source;
+        public bool Activated;
+        public NativeRequest(POINT pointer,IntPtr foreground) { Pointer=pointer; Foreground=foreground; }
+    }
     private static bool IsBrowser(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Firefox or Provider.Brave;
     private static bool IsChromium(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Brave;
 
@@ -70,7 +80,10 @@ internal static class MediaIntegrations
             var provider=Identify(session.SourceAppUserModelId);
             if(action==MediaArtworkAction.Smart && Enabled(provider))
             {
-                if(await AttemptNativeAsync(provider,title)) return;
+                var outcome=await AttemptNativeAsync(provider,title);
+                // A user-aborted or still-running native request must never
+                // restore the source again or open a second player.
+                if(outcome!=NativeOutcome.Unavailable) return;
             }
             else LastStatus=$"{provider}: native integration not selected (action: {action}; enabled: {Enabled(provider)}).";
             if(action==MediaArtworkAction.Source || (action==MediaArtworkAction.Smart && AppPrefs.MediaIntegrationFallback==MediaFallback.Source))
@@ -103,7 +116,7 @@ internal static class MediaIntegrations
         finally { _busy=false; }
     }
 
-    private static async Task<bool> AttemptNativeAsync(Provider provider,string title)
+    private static async Task<NativeOutcome> AttemptNativeAsync(Provider provider,string title)
     {
         // A blocked external accessibility provider must not spawn an unbounded
         // number of workers on repeated clicks. The deadline is cooperative:
@@ -112,19 +125,31 @@ internal static class MediaIntegrations
         if(_nativeWork is { IsCompleted:false })
         {
             LastStatus=$"{provider}: previous accessibility request is still finishing.";
-            return false;
+            return NativeOutcome.Cancelled;
         }
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(7));
         var token=deadline.Token;
         GetCursorPos(out var pointerAtRequest);
-        var work=Task.Run(()=>TryNative(provider,title,pointerAtRequest,token));
+        var request=new NativeRequest(pointerAtRequest,GetForegroundWindow());
+        var work=Task.Run(()=>TryNative(provider,title,request,token));
         _nativeWork=work;
         string result;
         try { result=await work.WaitAsync(token); }
-        catch(OperationCanceledException) { result="Timed out waiting for the application's accessibility controls."; }
+        catch(OperationCanceledException)
+        {
+            LastStatus=$"{provider}: timed out waiting for accessibility; no automatic fallback while the native request may still be active.";
+            return NativeOutcome.Cancelled;
+        }
         catch(Exception ex) { result=ex.GetType().Name; }
         LastStatus=$"{provider}: {result}";
-        return result.StartsWith(Requested,StringComparison.Ordinal);
+        if(result.StartsWith(Requested,StringComparison.Ordinal)) return NativeOutcome.Requested;
+        if(result.StartsWith(Cancelled,StringComparison.Ordinal) ||
+           (IsChromium(provider) && BrowserIntentChanged(request)))
+        {
+            LastStatus+=" Automatic fallback suppressed because the browser or user input changed.";
+            return NativeOutcome.Cancelled;
+        }
+        return NativeOutcome.Unavailable;
     }
 
     private static List<(IntPtr Handle,string Title)> WindowsFor(Provider provider)
@@ -282,9 +307,10 @@ internal static class MediaIntegrations
         try { return match(button.Current.Name??"") || match(button.Current.HelpText??""); }
         catch(ElementNotAvailableException) { return false; }
     }
-    private static bool Invoke(AutomationElement button,IntPtr source,POINT pointerAtRequest,CancellationToken token,bool allowExpand=false)
+    private static bool Invoke(AutomationElement button,IntPtr source,POINT pointerAtRequest,CancellationToken token,bool allowExpand=false,bool allowActivate=true)
     {
         token.ThrowIfCancellationRequested();
+        if(!allowActivate && (IsIconic(source)||!SameWindowFamily(GetForegroundWindow(),source))) return false;
         if(button.TryGetCurrentPattern(InvokePattern.Pattern,out var action) && action is InvokePattern invoke)
         {
             token.ThrowIfCancellationRequested(); invoke.Invoke(); return true;
@@ -295,7 +321,7 @@ internal static class MediaIntegrations
             if(menu.Current.ExpandCollapseState==ExpandCollapseState.Collapsed) menu.Expand();
             return true;
         }
-        return ClickVerified(button,source,pointerAtRequest,token);
+        return ClickVerified(button,source,pointerAtRequest,token,allowActivate);
     }
 
     // Some Chromium/Electron accessibility buttons expose a name and bounds
@@ -304,7 +330,7 @@ internal static class MediaIntegrations
     // target, with foreground, pointer and identity checks. No guessed pixels.
     private static bool ClickFailed(string reason) { _clickDiagnostic=reason; return false; }
 
-    private static bool ClickVerified(AutomationElement button,IntPtr source,POINT original,CancellationToken token)
+    private static bool ClickVerified(AutomationElement button,IntPtr source,POINT original,CancellationToken token,bool allowActivate=true)
     {
         _clickDiagnostic="not attempted";
         try
@@ -313,8 +339,10 @@ internal static class MediaIntegrations
             if(!GetCursorPos(out var before) || !Near(before,original)) return ClickFailed("pointer moved since request");
             if((GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
                 (GetAsyncKeyState(4)&0x8000)!=0) return ClickFailed("mouse button held");
+            if(IsIconic(source)) return ClickFailed("source minimized");
             if(!SameWindowFamily(GetForegroundWindow(),source))
             {
+                if(!allowActivate) return ClickFailed("source lost foreground");
                 if(!SetForegroundWindow(source)) return ClickFailed("foreground activation refused");
             }
             for(int i=0;i<8&&!SameWindowFamily(GetForegroundWindow(),source);i++)
@@ -425,7 +453,7 @@ internal static class MediaIntegrations
         if(root==IntPtr.Zero) return false;
         GetWindowThreadProcessId(root,out uint pid);
         GetWindowThreadProcessId(source,out uint sourcePid);
-        return pid!=0 && pid==sourcePid && GetWindowTextLength(root)==0;
+        return pid!=0 && pid==sourcePid && (GetWindowTextLength(root)==0 || IsMediaPopupTitle(WindowTitle(root)));
     }
     private static string ControlHints(IEnumerable<AutomationElement> buttons)
     {
@@ -475,8 +503,23 @@ internal static class MediaIntegrations
         return false;
     }
 
-    private static string TryNative(Provider provider,string title,POINT pointerAtRequest,CancellationToken token)
+    private static bool BrowserIntentChanged(NativeRequest request)
     {
+        if(!GetCursorPos(out var now)||Math.Abs((long)now.X-request.Pointer.X)>12 ||
+            Math.Abs((long)now.Y-request.Pointer.Y)>12) return true;
+        if((GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
+            (GetAsyncKeyState(4)&0x8000)!=0) return true;
+        var foreground=GetForegroundWindow();
+        if(request.Activated)
+            return request.Source==IntPtr.Zero || IsIconic(request.Source) ||
+                !SameWindowFamily(foreground,request.Source);
+        return foreground!=request.Foreground && !SameWindowFamily(foreground,request.Source);
+    }
+
+    private static string TryNative(Provider provider,string title,NativeRequest request,CancellationToken token)
+    {
+        var pointerAtRequest=request.Pointer;
+        bool browser=IsChromium(provider);
         try
         {
             var existing=WindowsFor(provider).Where(w=>IsMiniWindowTitle(w.Title)).ToArray();
@@ -489,22 +532,43 @@ internal static class MediaIntegrations
             }
             var hwnd=FindWindow(provider,title);
             if(hwnd==IntPtr.Zero) return "No unique visible source window.";
+            request.Source=hwnd;
             token.ThrowIfCancellationRequested();
+            if(browser && BrowserIntentChanged(request)) return Cancelled+" (user input changed before browser activation).";
             if(IsIconic(hwnd))
             {
                 ShowWindowAsync(hwnd,9);
                 for(int i=0;i<12 && IsIconic(hwnd);i++) { token.ThrowIfCancellationRequested(); Thread.Sleep(70); }
                 if(IsIconic(hwnd)) return "Source window could not be restored.";
             }
+            // A browser must be activated before reading the transient toolbar
+            // tree; doing this once avoids stale inactive accessibility nodes.
+            if(browser)
+            {
+                token.ThrowIfCancellationRequested();
+                if(BrowserIntentChanged(request)) return Cancelled+" (user changed focus).";
+                if(!SameWindowFamily(GetForegroundWindow(),hwnd) && !SetForegroundWindow(hwnd))
+                    return "Could not activate browser.";
+                for(int i=0;i<12&&!SameWindowFamily(GetForegroundWindow(),hwnd);i++)
+                { token.ThrowIfCancellationRequested(); Thread.Sleep(40); }
+                if(!SameWindowFamily(GetForegroundWindow(),hwnd)) return "Browser foreground activation not confirmed.";
+                request.Activated=true;
+                Thread.Sleep(150);
+                if(BrowserIntentChanged(request)) return Cancelled+" (browser minimized or focus changed).";
+            }
             var root=AutomationElement.FromHandle(hwnd);
             if(root==null) return "Source window exposes no accessibility root.";
             var buttons=FindButtons(root,token);
             bool matchingWindow=TitleMatches(root.Current.Name,title);
             var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
-            if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow))
+            if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow||
+                (browser&&HasMatchingCard(candidates[0],root,title,token))))
             {
+                if(browser && BrowserIntentChanged(request)) return Cancelled+" (browser or user input changed).";
                 var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
-                if(Invoke(candidates[0],hwnd,pointerAtRequest,token))
+                if((browser && (ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
+                    ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false))) ||
+                    (!browser || !BrowserIntentChanged(request)) && Invoke(candidates[0],hwnd,pointerAtRequest,token,false,!browser))
                     return provider==Provider.Spotify?FinishSpotify(hwnd,before,token):Requested+" (visible native button).";
                 return "Native button found, but neither an accessibility action nor a verified click was available."+ControlHints(candidates);
             }
@@ -516,18 +580,9 @@ internal static class MediaIntegrations
             // then match the media card by title, including background tabs.
             var toolbars=buttons.Where(b=>Named(b,IsMediaToolbarName)).ToArray();
             if(toolbars.Length!=1) return $"Media toolbar not uniquely available ({buttons.Count} accessible buttons, {toolbars.Length} toolbar matches)."+ControlHints(buttons);
-            // Opening a popup requires the browser window to be in front.
+            // Do not reactivate a window once the user has minimized it.
             token.ThrowIfCancellationRequested();
-            if(GetForegroundWindow()!=hwnd && !SetForegroundWindow(hwnd)) return "Could not activate browser to open its media toolbar.";
-            // Refresh toolbar element after activation; Chromium can recreate
-            // the accessibility provider when the window gains focus.
-            for(int i=0;i<8&&!SameWindowFamily(GetForegroundWindow(),hwnd);i++)
-            { token.ThrowIfCancellationRequested(); Thread.Sleep(40); }
-            if(!SameWindowFamily(GetForegroundWindow(),hwnd)) return "Browser foreground activation not confirmed.";
-            root=AutomationElement.FromHandle(hwnd);
-            if(root==null) return "Browser accessibility root disappeared after activation.";
-            toolbars=FindButtons(root,token).Where(b=>Named(b,IsMediaToolbarName)).ToArray();
-            if(toolbars.Length!=1) return "Media toolbar is no longer uniquely identifiable after activation.";
+            if(BrowserIntentChanged(request)) return Cancelled+" (browser minimized or user changed focus).";
             var beforePopup=VisibleProcessWindows(hwnd);
             // UIA Invoke can report success without displaying Chromium's
             // transient toolbar bubble. Prefer a verified physical click, as
@@ -537,14 +592,16 @@ internal static class MediaIntegrations
                 expandedPattern is ExpandCollapsePattern expansion &&
                 expansion.Current.ExpandCollapseState==ExpandCollapseState.Expanded;
             _clickDiagnostic=_keyboardDiagnostic="not attempted";
-            string toolbarAction=expanded?"already expanded":"verified click";
-            if(!expanded && !ClickVerified(toolbars[0],hwnd,pointerAtRequest,token))
+            string toolbarAction=expanded?"already expanded":"verified focused keyboard action";
+            if(!expanded && !ActivateFocusedButton(toolbars[0],hwnd,pointerAtRequest,token))
             {
-                if(ActivateFocusedButton(toolbars[0],hwnd,pointerAtRequest,token)) toolbarAction="verified focused keyboard action";
-                else
+                if(BrowserIntentChanged(request)) return Cancelled+" (user input changed during toolbar focus).";
+                toolbarAction="verified click";
+                if(!ClickVerified(toolbars[0],hwnd,pointerAtRequest,token,false))
                 {
+                    if(BrowserIntentChanged(request)) return Cancelled+" (user input changed during toolbar click).";
                     toolbarAction="accessibility action";
-                    if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true))
+                    if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true,false))
                         return $"Media toolbar could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
                 }
             }
@@ -555,6 +612,7 @@ internal static class MediaIntegrations
             {
                 token.ThrowIfCancellationRequested();
                 Thread.Sleep(140);
+                if(BrowserIntentChanged(request)) return Cancelled+" (browser minimized or focus changed while waiting for media popup).";
                 var roots=new List<(AutomationElement Element,bool Popup)>();
                 var fresh=AutomationElement.FromHandle(hwnd);
                 if(fresh!=null) roots.Add((fresh,false));
@@ -608,9 +666,12 @@ internal static class MediaIntegrations
                 }
                 if(choices.Count==1)
                 {
-                    if(ClickVerified(choices[0],hwnd,pointerAtRequest,token) ||
-                        ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
-                        Invoke(choices[0],hwnd,pointerAtRequest,token)) return Requested+" (matching media-toolbar card).";
+                    if(BrowserIntentChanged(request)) return Cancelled+" (user input changed before PiP activation).";
+                    if(ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
+                        (!BrowserIntentChanged(request) && ClickVerified(choices[0],hwnd,pointerAtRequest,token,false)) ||
+                        (!BrowserIntentChanged(request) && Invoke(choices[0],hwnd,pointerAtRequest,token,false,false)))
+                        return Requested+" (matching media-toolbar card; toolbar via "+toolbarAction+").";
+                    if(BrowserIntentChanged(request)) return Cancelled+" (user input changed during PiP activation).";
                     return $"Matching PiP control found but could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
