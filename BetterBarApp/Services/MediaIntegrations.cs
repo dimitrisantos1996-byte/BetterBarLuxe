@@ -774,7 +774,7 @@ internal static class MediaIntegrations
                     return "Browser left visible (PiP depends on its owner).";
                 if(PipSettled(now,firstSeen)) { ready=true; break; }
             }
-            Thread.Sleep(50);
+            Thread.Sleep(25);
         }
         if(!ready) return "Browser left visible (new PiP window not stably verified).";
         if(!SourceStillMatches() || IsIconic(main) || !IsPip(pip) ||
@@ -797,10 +797,10 @@ internal static class MediaIntegrations
         return IsIconic(main)?$"Previously minimized browser returned to minimized state (PiP settled at {settledMs} ms).":"Browser minimization not confirmed.";
     }
 
-    // A fast path is allowed only after at least 450ms since the command
-    // and 350ms of continuous observation of the same PiP HWND.
+    // A fast path is allowed only after at least 250ms since the command
+    // and 175ms of continuous observation of the same PiP HWND.
     internal static bool PipSettled(long elapsedMs,long firstSeenMs)
-        => firstSeenMs>=0 && elapsedMs>=450 && elapsedMs-firstSeenMs>=350;
+        => firstSeenMs>=0 && elapsedMs>=250 && elapsedMs-firstSeenMs>=175;
 
     private static HashSet<IntPtr> VisibleProcessWindows(IntPtr source)
     {
