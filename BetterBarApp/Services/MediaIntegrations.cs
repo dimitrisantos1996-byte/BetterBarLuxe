@@ -25,9 +25,6 @@ internal static class MediaIntegrations
     // Used only by the single serialized native worker.
     private static string _clickDiagnostic="",_keyboardDiagnostic="";
     private const string Requested="Native open requested";
-    // Remember only a verified native window opened by this integration.
-    // A generic PiP title alone cannot identify the current video on repeat clicks.
-    private static readonly Dictionary<Provider,(IntPtr Window,string Media,uint Pid)> KnownPip=new();
     private static bool IsBrowser(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Firefox or Provider.Brave;
     private static bool IsChromium(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Brave;
 
@@ -199,9 +196,6 @@ internal static class MediaIntegrations
         return text is "picture in picture" or "miniplayer" or "mini player" or "spotify miniplayer" or "spotify mini player";
     }
 
-    internal static bool IsChromiumPipTitle(string title)
-        => NormalName(title)=="picture in picture";
-
     private static bool IsMediaPopupTitle(string title)
     {
         var text=NormalName(title);
@@ -220,79 +214,6 @@ internal static class MediaIntegrations
         if(!GetWindowRect(hwnd,out var r)) return false;
         int w=r.Right-r.Left,h=r.Bottom-r.Top;
         return w>=120 && h>=70 && w<=1000 && h<=800 && (GetWindowLong(hwnd,-20)&8)!=0;
-    }
-
-    private static bool IsVerifiedChromiumPip(IntPtr hwnd)
-    {
-        if(hwnd==IntPtr.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
-            (GetWindowLong(hwnd,-20)&8)==0) return false;
-        if(IsChromiumPipTitle(WindowTitle(hwnd))) return true;
-        // A Chromium native widget can have a different Win32 caption from
-        // its accessibility name. Require the explicit PiP name in either.
-        try
-        {
-            var root=AutomationElement.FromHandle(hwnd);
-            return root!=null && IsChromiumPipTitle(root.Current.Name??"");
-        }
-        catch { return false; }
-    }
-
-    private static string FinishChromium(Provider provider,IntPtr main,string title,HashSet<IntPtr> before,CancellationToken token)
-    {
-        // A successful input request is not proof that PiP actually opened.
-        // Never minimize the browser until a distinct PiP HWND is verified.
-        try
-        {
-            for(int attempt=0;attempt<14&&!token.IsCancellationRequested;attempt++)
-            {
-                var candidates=VisibleProcessWindows(main).Where(h=>h!=main && !before.Contains(h) &&
-                    IsVerifiedChromiumPip(h)).ToArray();
-                if(candidates.Length==1)
-                {
-                    var mini=candidates[0];
-                    GetWindowThreadProcessId(mini,out uint pid);
-                    KnownPip[provider]=(mini,title,pid);
-                    return FinishChromiumWindows(main,mini,token);
-                }
-                if(candidates.Length>1) break;
-                Thread.Sleep(80);
-            }
-        }
-        catch(OperationCanceledException) { }
-        catch { }
-        return Requested+" (PiP control activated; new PiP window not verified, browser left unchanged).";
-    }
-
-    private static string FinishChromiumWindows(IntPtr main,IntPtr mini,CancellationToken token)
-    {
-        if(!IsVerifiedChromiumPip(mini)) return Requested+" (PiP no longer visible; browser left unchanged).";
-        if(token.IsCancellationRequested) return Requested+" (PiP detected; cleanup deadline reached).";
-        // Bringing the actual floating video forward dismisses Chromium's
-        // transient media toolbar by normal focus loss. Never send Escape or
-        // close commands that could accidentally close the video or tab.
-        SetForegroundWindow(mini);
-        Thread.Sleep(80);
-        if(main==IntPtr.Zero||main==mini||IsIconic(main))
-            return Requested+" (PiP foreground requested; browser already out of the way).";
-        if(GetAncestor(mini,3)==main)
-            return Requested+" (PiP is owned by the browser; browser left visible to preserve playback).";
-        if(token.IsCancellationRequested) return Requested+" (PiP detected; cleanup deadline reached).";
-        // Only minimize the exact source window, never all browser windows.
-        ShowWindowAsync(main,6);
-        bool minimized=false;
-        for(int i=0;i<8;i++)
-        {
-            Thread.Sleep(60);
-            if(!IsWindowVisible(mini)||IsIconic(mini))
-            {
-                ShowWindowAsync(main,9);
-                return Requested+" (minimizing hid PiP; browser restored).";
-            }
-            minimized|=IsIconic(main);
-        }
-        if(!minimized) return Requested+" (PiP detected; browser minimization not confirmed).";
-        if(!token.IsCancellationRequested) SetForegroundWindow(mini);
-        return Requested+" (PiP verified; source browser minimized, media toolbar dismissed by focus loss).";
     }
 
     private static string FinishSpotify(IntPtr main,HashSet<IntPtr> before,CancellationToken token)
@@ -567,20 +488,6 @@ internal static class MediaIntegrations
                     return MinimizeSpotifyMain(FindWindow(provider,title),existing[0].Handle,token);
             }
             var hwnd=FindWindow(provider,title);
-            if(IsChromium(provider) && KnownPip.TryGetValue(provider,out var known))
-            {
-                GetWindowThreadProcessId(known.Window,out uint actualPid);
-                if(actualPid==known.Pid && actualPid!=0 &&
-                    string.Equals(known.Media,title,StringComparison.OrdinalIgnoreCase) &&
-                    IsVerifiedChromiumPip(known.Window))
-                {
-                    // Reuse the proven PiP rather than reopening the media menu.
-                    // Check the source window's process before minimizing it.
-                    GetWindowThreadProcessId(hwnd,out uint sourcePid);
-                    return FinishChromiumWindows(sourcePid==actualPid?hwnd:IntPtr.Zero,known.Window,token);
-                }
-                KnownPip.Remove(provider);
-            }
             if(hwnd==IntPtr.Zero) return "No unique visible source window.";
             token.ThrowIfCancellationRequested();
             if(IsIconic(hwnd))
@@ -596,10 +503,9 @@ internal static class MediaIntegrations
             var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
             if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow))
             {
-                var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():VisibleProcessWindows(hwnd);
+                var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
                 if(Invoke(candidates[0],hwnd,pointerAtRequest,token))
-                    return provider==Provider.Spotify?FinishSpotify(hwnd,before,token):
-                        IsChromium(provider)?FinishChromium(provider,hwnd,title,before,token):Requested+" (visible native button).";
+                    return provider==Provider.Spotify?FinishSpotify(hwnd,before,token):Requested+" (visible native button).";
                 return "Native button found, but neither an accessibility action nor a verified click was available."+ControlHints(candidates);
             }
             if(!IsChromium(provider))
@@ -702,11 +608,9 @@ internal static class MediaIntegrations
                 }
                 if(choices.Count==1)
                 {
-                    var beforePip=VisibleProcessWindows(hwnd);
                     if(ClickVerified(choices[0],hwnd,pointerAtRequest,token) ||
                         ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
-                        Invoke(choices[0],hwnd,pointerAtRequest,token))
-                        return FinishChromium(provider,hwnd,title,beforePip,token);
+                        Invoke(choices[0],hwnd,pointerAtRequest,token)) return Requested+" (matching media-toolbar card).";
                     return $"Matching PiP control found but could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";

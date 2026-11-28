@@ -48,15 +48,6 @@ public class MediaIntegrationTests
         Assert.False(MediaIntegrations.TitleMatches("Different tab", "A video title"));
         Assert.False(MediaIntegrations.TitleMatches("Browser",""));
     }
-    [Theory]
-    [InlineData("Picture in picture",true)]
-    [InlineData("Picture-in-Picture",true)]
-    [InlineData("Media controls",false)]
-    [InlineData("Open picture-in-picture",false)]
-    [InlineData("Exit picture-in-picture",false)]
-    public void Only_actual_pip_window_titles_match(string name,bool expected)
-        =>Assert.Equal(expected,MediaIntegrations.IsChromiumPipTitle(name));
-
     [Fact] public void Artwork_action_survives_clone()
     {
         Assert.Equal(MediaArtworkAction.Smart,new MediaItem().ArtworkAction);
