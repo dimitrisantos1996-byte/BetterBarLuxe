@@ -18,6 +18,8 @@ public static class ItemPages
         SystemTrayItem    => typeof(SystemTrayPage),
         PowerItem         => typeof(PowerPage),
         WeatherItem       => typeof(WeatherPage),
+        ShowDesktopItem   => typeof(ShowDesktopPage),
+        MediaItem         => typeof(MediaPage),
         _               => typeof(BarsPage),
     };
 }

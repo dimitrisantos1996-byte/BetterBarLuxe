@@ -1,0 +1,41 @@
+<Page x:Class="BetterBarApp.Pages.MediaPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:controls="clr-namespace:BetterBarApp.Controls" Title="Media Player">
+    <Grid Margin="42,12,42,24" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowLeft24}" Content="Back" Click="Back_Click" Margin="0,0,0,8" HorizontalAlignment="Left"/>
+        <TextBlock Grid.Row="1" Text="Media Player" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
+        <ScrollViewer Grid.Row="2" x:Name="PageScroll" VerticalScrollBarVisibility="Auto"><StackPanel>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Hide when no media session exists" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <ui:ToggleSwitch x:Name="HideWhenIdleBox" Click="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Show album artwork" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <ui:ToggleSwitch x:Name="ShowArtworkBox" Click="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Show track and artist on horizontal bars" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <ui:ToggleSwitch x:Name="ShowTextBox" Click="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Artwork size (px)" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <controls:NumericBox x:Name="ArtworkSizeBox" Minimum="12" Maximum="100" Step="1" MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Text width (px)" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <controls:NumericBox x:Name="TextWidthBox" Minimum="50" Maximum="400" Step="1" MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Playback button size (px)" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <controls:NumericBox x:Name="ButtonSizeBox" Minimum="16" Maximum="64" Step="1" MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Outer margin (px)" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <controls:NumericBox x:Name="MarginBox" Minimum="0" Maximum="20" Step="1" MinWidth="120" ValueChanged="Changed"/>
+                </ui:CardControl>
+        </StackPanel></ScrollViewer>
+    </Grid>
+</Page>

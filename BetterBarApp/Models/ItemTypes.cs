@@ -11,5 +11,7 @@ public static class ItemTypes
     public const string AudioControl  = "AudioControl";
     public const string SystemTray    = "SystemTray";
     public const string Power         = "Power";
+    public const string ShowDesktop = "ShowDesktop";
+    public const string Media = "Media";
     public const string Weather       = "Weather";
 }

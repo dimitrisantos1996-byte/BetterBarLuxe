@@ -1021,6 +1021,8 @@ public partial class PanelWindow : AppBarWindow
             SystemTrayItem    tray   => new SystemTrayControl(tray, IsVertical(_panel.Position)),
             PowerItem         power  => new PowerControl(power),
             WeatherItem       weather => new WeatherControl(weather),
+            ShowDesktopItem desktop => new ShowDesktopControl(desktop, IsVertical(_panel.Position)),
+            MediaItem media => new MediaControl(media, IsVertical(_panel.Position)),
             _                       => null,
         };
         if (ctrl == null) return;

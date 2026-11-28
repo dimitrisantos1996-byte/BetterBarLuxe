@@ -1,0 +1,47 @@
+using System.Windows;
+using System.Windows.Controls;
+using BetterBarApp.Models;
+using BetterBarApp.Services;
+using BetterBarApp.Windows;
+
+namespace BetterBarApp.Pages;
+
+public partial class MediaPage : Page
+{
+    private readonly MediaItem? _item;
+    private readonly BarDefinition? _def;
+    private bool _loaded;
+    public MediaPage()
+    {
+        var context = SettingsWindow.TakeContext() as ItemEditContext;
+        _item = context?.Item as MediaItem;
+        _def = context?.Definition;
+        InitializeComponent();
+        PageScrolling.Attach(PageScroll, GetType().Name);
+        if (_item != null)
+        {
+            HideWhenIdleBox.IsChecked = _item.HideWhenIdle;
+            ShowArtworkBox.IsChecked = _item.ShowArtwork;
+            ShowTextBox.IsChecked = _item.ShowText;
+            ArtworkSizeBox.Value = _item.ArtworkSize;
+            TextWidthBox.Value = _item.TextWidth;
+            ButtonSizeBox.Value = _item.ButtonSize;
+            MarginBox.Value = _item.Margin;
+        }
+        _loaded = true;
+    }
+    private void Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _item == null) return;
+        _item.HideWhenIdle = HideWhenIdleBox.IsChecked == true;
+        _item.ShowArtwork = ShowArtworkBox.IsChecked == true;
+        _item.ShowText = ShowTextBox.IsChecked == true;
+        _item.ArtworkSize = ArtworkSizeBox.Value;
+        _item.TextWidth = TextWidthBox.Value;
+        _item.ButtonSize = ButtonSizeBox.Value;
+        _item.Margin = MarginBox.Value;
+        SettingsService.Save();
+        if (_def != null) PanelManager.RefreshDefinition(_def);
+    }
+    private void Back_Click(object sender, RoutedEventArgs e) => SettingsWindow.Navigate(typeof(BarEditorPage), _def);
+}
