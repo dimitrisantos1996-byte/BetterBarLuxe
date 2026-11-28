@@ -48,6 +48,15 @@ public class MediaIntegrationTests
         Assert.False(MediaIntegrations.TitleMatches("Different tab", "A video title"));
         Assert.False(MediaIntegrations.TitleMatches("Browser",""));
     }
+    [Theory]
+    [InlineData("Picture in picture",true)]
+    [InlineData("Picture-in-Picture",true)]
+    [InlineData("Media controls",false)]
+    [InlineData("Open picture-in-picture",false)]
+    [InlineData("Spotify Miniplayer",false)]
+    public void Cleanup_recognizes_only_native_video_window_title(string name,bool expected)
+        =>Assert.Equal(expected,MediaIntegrations.IsFloatingVideoTitle(name));
+
     [Fact] public void Artwork_action_survives_clone()
     {
         Assert.Equal(MediaArtworkAction.Smart,new MediaItem().ArtworkAction);

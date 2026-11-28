@@ -33,6 +33,9 @@ internal static class MediaIntegrations
         public readonly IntPtr Foreground;
         public IntPtr Source;
         public bool Activated;
+        public bool WasMinimized;
+        public uint SourcePid;
+        public HashSet<IntPtr>? BeforePip;
         public NativeRequest(POINT pointer,IntPtr foreground) { Pointer=pointer; Foreground=foreground; }
     }
     private static bool IsBrowser(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Firefox or Provider.Brave;
@@ -142,7 +145,18 @@ internal static class MediaIntegrations
         }
         catch(Exception ex) { result=ex.GetType().Name; }
         LastStatus=$"{provider}: {result}";
-        if(result.StartsWith(Requested,StringComparison.Ordinal)) return NativeOutcome.Requested;
+        if(result.StartsWith(Requested,StringComparison.Ordinal))
+        {
+            // Activation has already completed successfully. Cleanup is a
+            // separate, bounded, best-effort operation, never a prerequisite
+            // for success and never a reason to launch a second player.
+            if(IsChromium(provider) && request.WasMinimized && request.BeforePip!=null)
+            {
+                try { LastStatus+=" "+await Task.Run(()=>RestoreMinimizedBrowser(request)); }
+                catch { LastStatus+=" Browser state cleanup failed; native activation unchanged."; }
+            }
+            return NativeOutcome.Requested;
+        }
         var interruption=IsChromium(provider)?BrowserInterruption(request):null;
         if(result.StartsWith(Cancelled,StringComparison.Ordinal) ||
            interruption!=null || (IsChromium(provider) && request.Activated &&
@@ -558,6 +572,8 @@ internal static class MediaIntegrations
             var hwnd=FindWindow(provider,title);
             if(hwnd==IntPtr.Zero) return "No unique visible source window.";
             request.Source=hwnd;
+            GetWindowThreadProcessId(hwnd,out request.SourcePid);
+            request.WasMinimized=browser && IsIconic(hwnd);
             token.ThrowIfCancellationRequested();
             if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before browser activation");
             if(IsIconic(hwnd))
@@ -591,6 +607,7 @@ internal static class MediaIntegrations
             {
                 if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before direct PiP action");
                 var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
+                if(browser && request.WasMinimized) request.BeforePip=VisibleProcessWindows(hwnd);
                 if((browser && (ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
                     ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false))) ||
                     (!browser || !BrowserIntentChanged(request)) && Invoke(candidates[0],hwnd,pointerAtRequest,token,false,!browser))
@@ -692,6 +709,7 @@ internal static class MediaIntegrations
                 if(choices.Count==1)
                 {
                     if(BrowserIntentChanged(request)) return Interrupted(request,"before PiP activation");
+                    if(request.WasMinimized) request.BeforePip=VisibleProcessWindows(hwnd);
                     if(ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
                         (!BrowserIntentChanged(request) && ClickVerified(choices[0],hwnd,pointerAtRequest,token,false)) ||
                         (!BrowserIntentChanged(request) && Invoke(choices[0],hwnd,pointerAtRequest,token,false,false)))
@@ -706,6 +724,68 @@ internal static class MediaIntegrations
         }
         catch(OperationCanceledException) { return "Accessibility request timed out."; }
         catch(Exception ex) { return "Accessibility request failed: "+ex.GetType().Name; }
+    }
+
+    internal static bool IsFloatingVideoTitle(string title)
+        => NormalName(title)=="picture in picture";
+
+    // Do not refocus the PiP, close the toolbar, send input, or minimize an
+    // already-open browser. Only return a previously minimized source to its
+    // original state after a new, independent native PiP window has settled.
+    private static string RestoreMinimizedBrowser(NativeRequest request)
+    {
+        var main=request.Source;
+        if(main==IntPtr.Zero || request.SourcePid==0 || request.BeforePip==null)
+            return "Browser state unchanged (source not verified).";
+        bool SourceStillMatches()
+        {
+            GetWindowThreadProcessId(main,out uint pid);
+            return pid==request.SourcePid && IsWindowVisible(main);
+        }
+        bool IsPip(IntPtr h)
+        {
+            GetWindowThreadProcessId(h,out uint pid);
+            return h!=main && pid==request.SourcePid && IsWindowVisible(h) &&
+                !IsIconic(h) && (GetWindowLong(h,-20)&8)!=0 &&
+                IsFloatingVideoTitle(WindowTitle(h));
+        }
+        // Let Chromium finish opening its floating window before changing
+        // the source state. All checks below are Win32-only, no UIA calls.
+        Thread.Sleep(650);
+        IntPtr pip=IntPtr.Zero;
+        for(int i=0;i<12;i++)
+        {
+            if(!SourceStillMatches() || IsIconic(main))
+                return "Browser already minimized or no longer available.";
+            if(!SameProcess(GetForegroundWindow(),main))
+                return "Browser state unchanged (foreground changed).";
+            var candidates=VisibleProcessWindows(main).Where(h=>!request.BeforePip.Contains(h)&&IsPip(h)).ToArray();
+            if(candidates.Length==1) { pip=candidates[0]; break; }
+            if(candidates.Length>1) return "Browser state unchanged (multiple PiP windows).";
+            Thread.Sleep(100);
+        }
+        if(pip==IntPtr.Zero) return "Browser left visible (new PiP window not verified).";
+        if(GetAncestor(pip,3)==main)
+            return "Browser left visible (PiP depends on its owner).";
+        // A second stable sample helps avoid acting on a transient widget.
+        Thread.Sleep(250);
+        if(!SourceStillMatches() || IsIconic(main) || !IsPip(pip) ||
+            !SameProcess(GetForegroundWindow(),main) ||
+            (GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
+            (GetAsyncKeyState(4)&0x8000)!=0)
+            return "Browser state unchanged (window or user input changed).";
+        if(!ShowWindowAsync(main,6))
+            return "Browser minimization request refused.";
+        for(int i=0;i<10;i++)
+        {
+            Thread.Sleep(60);
+            if(!IsPip(pip))
+            {
+                if(SourceStillMatches() && IsIconic(main)) ShowWindowAsync(main,9);
+                return "Browser restored if minimized (PiP no longer visible).";
+            }
+        }
+        return IsIconic(main)?"Previously minimized browser returned to minimized state.":"Browser minimization not confirmed.";
     }
 
     private static HashSet<IntPtr> VisibleProcessWindows(IntPtr source)
