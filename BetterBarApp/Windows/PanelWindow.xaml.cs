@@ -246,12 +246,23 @@ public partial class PanelWindow : AppBarWindow
         PanelBackdropCapture.SetStatus("Blur is off");
     }
 
+    internal bool IsPerformanceReduced => !_edgeHover && !IsMouseOver &&
+        !StartBarVisibility.IsOpen && !TaskPreview.IsGroupOpenFor(this) && AdaptivePerformance.IsFullscreenOn(_panel.MonitorNumber);
+
     private void MaintainCaptureBackdrop(int generation)
     {
         if (generation != _blurGeneration || !_blurSessionRunning ||
             !IsLoaded || !IsVisible || _hwnd == IntPtr.Zero)
             return;
 
+        // Keep the last good frame. Normal health/recovery resumes as soon as
+        // fullscreen ends or the user interacts with this panel.
+        if (IsPerformanceReduced)
+        {
+            UpdateBlurCaptureInterval();
+            return;
+        }
+        UpdateBlurCaptureInterval();
         long now = Environment.TickCount64;
 
         // Windows may silently drop WDA_EXCLUDEFROMCAPTURE on sleep/wake,
@@ -342,7 +353,7 @@ public partial class PanelWindow : AppBarWindow
         finally { _normalCaptureInFlight = false; }
 
         if (generation != _blurGeneration || !_blurSessionRunning ||
-            !_captureExcluded || !IsLoaded || !IsVisible || _hwnd != hwnd)
+            !_captureExcluded || !IsLoaded || !IsVisible || _hwnd != hwnd || IsPerformanceReduced)
             return;
         ApplyLiveBackdropFrame(frame, generation, Environment.TickCount64);
     }
@@ -529,7 +540,7 @@ public partial class PanelWindow : AppBarWindow
             StopAutoHideFrameSync();
             return;
         }
-        AlignBlurImageToDesktop();
+        if (!IsPerformanceReduced) AlignBlurImageToDesktop();
     }
 
     private void AlignBlurImageToDesktop()
@@ -566,6 +577,7 @@ public partial class PanelWindow : AppBarWindow
                 ? AutoHideBlurMotion.AdaptiveNormalIntervalMs(AppPrefs.TaskbarNormalBlurFps, _unchangedBlurFrames,
                     AppPrefs.RenderingMode != BblRenderingMode.Hardware)
                 : AutoHideBlurMotion.IdleCaptureMs;
+        if (IsPerformanceReduced) interval = Math.Max(interval, 500);
         var value = TimeSpan.FromMilliseconds(interval);
         if (_blurCaptureTimer.Interval != value) _blurCaptureTimer.Interval = value;
     }
@@ -671,7 +683,7 @@ public partial class PanelWindow : AppBarWindow
 
     protected override bool ShouldAllowAutoHide()
     {
-        if (_edgeHover || StartBarVisibility.IsOpen || !base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || StartBarVisibility.IsOpen || TaskPreview.IsGroupOpenFor(this) || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);
@@ -1021,12 +1033,14 @@ public partial class PanelWindow : AppBarWindow
             SystemTrayItem    tray   => new SystemTrayControl(tray, IsVertical(_panel.Position)),
             PowerItem         power  => new PowerControl(power),
             WeatherItem       weather => new WeatherControl(weather),
+            ShowDesktopItem desktop => new ShowDesktopControl(desktop, IsVertical(_panel.Position)),
+            MediaItem media => new MediaControl(media, IsVertical(_panel.Position)),
             _                       => null,
         };
         if (ctrl == null) return;
 
         bool isGrow = item is IGrowToFillItem { GrowToFill: true } &&
-            item is not SeparatorItem { LockPosition: true } && !_growUsed;
+            (item is not SeparatorItem { LockPosition: true } || item.HasRestPosition) && !item.HasFixedPosition && !_growUsed;
         if (isGrow) _growUsed = true;
 
         // The panel fills each item's allotted rect; controls stretch into it.
@@ -1035,11 +1049,13 @@ public partial class PanelWindow : AppBarWindow
 
         BarItemsPanel.SetGrow(ctrl, isGrow);
         BarItemsPanel.SetShrinkable(ctrl, item.Shrinkable);
-        if (item is SeparatorItem separator && separator.LockPosition &&
+        BarItemsPanel.SetPositionAnchor(ctrl, item.PositionAnchor);
+        BarItemsPanel.SetPositionOffset(ctrl, item.PositionOffset);
+        if (!item.HasPositionOverride && item is SeparatorItem separator && separator.LockPosition &&
             double.IsFinite(separator.LockedPositionPx) &&
             separator.LockedPositionPx >= 0)
             BarItemsPanel.SetLockedPosition(ctrl, separator.LockedPositionPx);
-        BarItemsPanel.SetDock(ctrl, item is StartButtonItem dockedStart
+        BarItemsPanel.SetDock(ctrl, !item.HasPositionOverride && item is StartButtonItem dockedStart
             ? dockedStart.DockMode : StartButtonDock.Flow);
         SetItem(ctrl, item);   // so a right-click in this area can offer "Configure <type>"
         ItemsHost.Children.Add(ctrl);
@@ -1072,6 +1088,29 @@ public partial class PanelWindow : AppBarWindow
             sb.AppendLine($"  {item.TypeKey}; positionDIP={pos.X:F2},{pos.Y:F2}; sizeDIP={child.ActualWidth:F2}x{child.ActualHeight:F2}{detail}");
         }
         return sb.ToString();
+    }
+
+    public bool TryGetItemPosition(BarItem item, out double start, out double length, out double main)
+    {
+        start=length=0;
+        bool vertical=ItemsHost.ItemOrientation==Orientation.Vertical;
+        main=vertical?ItemsHost.ActualHeight:ItemsHost.ActualWidth;
+        if (!IsLoaded || !double.IsFinite(main) || main<=0) return false;
+        ItemsHost.UpdateLayout();
+        foreach (var control in ItemsHost.Children.OfType<FrameworkElement>())
+        {
+            if (!ReferenceEquals(GetItem(control),item) || !control.IsLoaded) continue;
+            var slot=System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(control);
+            start=vertical?slot.Y:slot.X;
+            length=vertical?slot.Height:slot.Width;
+            if (item is SeparatorItem { GrowToFill:true, LockPosition:false } sep && !item.HasPositionOverride)
+            {
+                double size=2*sep.Margin+(sep.Visible?1:0);
+                start+=Math.Max(0,(length-size)/2); length=size;
+            }
+            return double.IsFinite(start) && double.IsFinite(length) && start>=0 && length>=0;
+        }
+        return false;
     }
 
     public bool TryGetSeparatorPosition(SeparatorItem item, out double offset)
@@ -1144,6 +1183,7 @@ public partial class PanelWindow : AppBarWindow
     }
 
     // ── Context menu / commands ──────────────────────────────────────────────────
+    private MenuItem? _positionItem;
     private MenuItem? _configureItem;   // the dynamically-injected "Configure <type>" entry, if any
 
     private void Grid_MouseRightButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -1153,10 +1193,13 @@ public partial class PanelWindow : AppBarWindow
         // Drop any Configure entry from a previous right-click, then add one for the item under the
         // cursor (right-clicking the bar background, between items, shows just Settings / Exit).
         if (_configureItem != null) { menu.Items.Remove(_configureItem); _configureItem = null; }
+        if (_positionItem != null) { menu.Items.Remove(_positionItem); _positionItem = null; }
         if (FindItem(e.OriginalSource as DependencyObject) is { } item)
         {
             _configureItem = BarItemMenu.MakeConfigureItem(this, _def, item);
             menu.Items.Insert(0, _configureItem);
+            _positionItem=BarItemMenu.MakePositionItem(this,_def,item);
+            menu.Items.Insert(1,_positionItem);
         }
 
         menu.PlacementTarget = this;

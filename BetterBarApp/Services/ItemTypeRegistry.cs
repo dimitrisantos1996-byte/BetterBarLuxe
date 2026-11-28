@@ -21,6 +21,8 @@ public static class ItemTypeRegistry
         new(ItemTypes.AudioControl,  "Audio Control",  () => new AudioControlItem()),
         new(ItemTypes.SystemTray,    "System Tray",    () => new SystemTrayItem()),
         new(ItemTypes.Power,         "Power",          () => new PowerItem()),
+        new(ItemTypes.ShowDesktop, "Show Desktop", () => new ShowDesktopItem()),
+        new(ItemTypes.Media, "Media Player", () => new MediaItem()),
         new(ItemTypes.Weather,       "Weather",        () => new WeatherItem()),
     ];
 

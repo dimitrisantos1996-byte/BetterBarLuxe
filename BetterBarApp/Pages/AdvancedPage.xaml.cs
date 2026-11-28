@@ -17,12 +17,28 @@ public partial class AdvancedPage : Page
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
         Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
         MonitorMoveToggle.IsChecked = AppPrefs.MonitorMoveButton;
+        AdaptiveFullscreenToggle.IsChecked = AppPrefs.AdaptiveFullscreenPerformance;
+        CursorMonitorToggle.IsChecked = AppPrefs.OpenWindowsOnCursorMonitor;
         RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
         _renderModeReady = true;
         RefreshResources();
         RefreshStart11Status();
         RefreshQuickSettingsStatus();
         InitUpdateCard();
+    }
+
+    private void AdaptiveFullscreen_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.AdaptiveFullscreenPerformance = AdaptiveFullscreenToggle.IsChecked == true;
+        AppPrefs.Save();
+    }
+
+    private void CursorMonitor_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.OpenWindowsOnCursorMonitor = CursorMonitorToggle.IsChecked == true;
+        AppPrefs.Save();
+        if (AppPrefs.OpenWindowsOnCursorMonitor) CursorWindowPlacement.Enable();
+        else CursorWindowPlacement.Disable();
     }
 
     private void RenderingMode_Changed(object sender, SelectionChangedEventArgs e)
@@ -44,6 +60,9 @@ public partial class AdvancedPage : Page
             $"PID {process.Id} · Handles: {process.HandleCount} · Threads: {process.Threads.Count}\n" +
             $"GC committed: {GC.GetGCMemoryInfo().TotalCommittedBytes / mib:F1} MiB · Allocated lifetime: {GC.GetTotalAllocatedBytes(false) / mib:F1} MiB\n" +
             $"Blur captures: {PanelBackdropCapture.Counters.Captures:N0} · Uploads: {PanelBackdropCapture.Counters.Uploads:N0} · Unchanged: {PanelBackdropCapture.Counters.Unchanged:N0} · Fallbacks: {PanelBackdropCapture.Counters.Fallbacks:N0}\n" +
+            CursorWindowPlacement.Diagnostics + "\n" +
+            "Fullscreen throttling: " + (AppPrefs.AdaptiveFullscreenPerformance ?
+                string.Join(", ",ScreenService.Screens.Where(s=>AdaptivePerformance.IsFullscreenOn(s.Number)).Select(s=>s.Label).DefaultIfEmpty("no foreground fullscreen display")) : "disabled") + "\n" +
             "GPU memory: see Task Manager Details (dedicated/shared GPU memory).";
     }
 

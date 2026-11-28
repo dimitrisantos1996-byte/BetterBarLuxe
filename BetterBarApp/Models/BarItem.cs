@@ -13,9 +13,35 @@ namespace BetterBarApp.Models;
 [JsonDerivedType(typeof(SystemTrayItem), typeDiscriminator: "SystemTray")]
 [JsonDerivedType(typeof(PowerItem), typeDiscriminator: "Power")]
 [JsonDerivedType(typeof(WeatherItem), typeDiscriminator: "Weather")]
+[JsonDerivedType(typeof(ShowDesktopItem), typeDiscriminator: "ShowDesktop")]
+[JsonDerivedType(typeof(MediaItem), typeDiscriminator: "Media")]
 public abstract partial class BarItem : ObservableObject
 {
     [ObservableProperty] private string _typeKey     = string.Empty;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]
+    private ItemPositionAnchor _positionAnchor;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]
+    private int _positionOffset;
+
+    [JsonIgnore]
+    public bool HasFixedPosition => PositionAnchor is ItemPositionAnchor.Start or ItemPositionAnchor.Center or ItemPositionAnchor.End;
+
+    [JsonIgnore]
+    public bool HasRestPosition => PositionAnchor is ItemPositionAnchor.RestStart or ItemPositionAnchor.RestCenter or ItemPositionAnchor.RestEnd;
+
+    [JsonIgnore]
+    public bool HasPositionOverride => HasFixedPosition || HasRestPosition;
+
+    [JsonIgnore]
+    public string PositionSummary => PositionAnchor switch
+    {
+        ItemPositionAnchor.RestStart => "Rest towards start",
+        ItemPositionAnchor.RestCenter => "Rest towards centre",
+        ItemPositionAnchor.RestEnd => "Rest towards end",
+        _ => HasFixedPosition ? $"Locked · {PositionAnchor} · {PositionOffset:+0;-0;0} px"
+            : "Position: automatic / existing item settings"
+    };
+
     private string _displayName = "New Item";
     public string DisplayName
     {

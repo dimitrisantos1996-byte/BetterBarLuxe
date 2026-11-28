@@ -34,6 +34,8 @@ public partial class TaskButtonsControl : UserControl
         public int RequestedIconPixels;
         public required TextBlock Label;
         public required Rectangle Accent;
+        public required TextBlock Count;
+        public IReadOnlyList<ApplicationWindow> Members = [];
         public ApplicationWindow.WindowState PressedState = ApplicationWindow.WindowState.Unknown;
         public double X, Y, W, H;   // current layout rect, so the accent can be re-placed cheaply
     }
@@ -56,6 +58,7 @@ public partial class TaskButtonsControl : UserControl
     private readonly bool _verticalBar;
     private readonly Dictionary<ApplicationWindow, WindowButton> _buttons = [];
     private List<ApplicationWindow> _order = [];
+    private List<ApplicationWindow> _visibleWindows = [];
     private Brush _accentBrush = Brushes.DodgerBlue;             // focused/selected accent bar
     private Brush _unselectedAccentBrush = Brushes.DodgerBlue;   // running (unfocused) accent bar
 
@@ -79,6 +82,8 @@ public partial class TaskButtonsControl : UserControl
         double availableWidth = Math.Max(1, button.W - inset);
         double availableHeight = Math.Max(1, button.H -
             button.Button.Padding.Top - button.Button.Padding.Bottom);
+        if (button.Count.Visibility==Visibility.Visible)
+            availableWidth=Math.Max(1,availableWidth-button.Count.DesiredSize.Width);
         if (button.Icon.Margin.Right > 0)
             availableWidth = Math.Max(1, availableWidth - button.Icon.Margin.Right);
         double size = Math.Max(1, Math.Min(ConfiguredIconSize,
@@ -188,6 +193,7 @@ public partial class TaskButtonsControl : UserControl
         foreach (var w in _buttons.Keys) w.PropertyChanged -= OnWindowPropertyChanged;
         _buttons.Clear();
         _order = [];
+        _visibleWindows = [];
         ButtonCanvas.Children.Clear();
     }
 
@@ -215,7 +221,7 @@ public partial class TaskButtonsControl : UserControl
     // A window changed monitor (or taskbar visibility) → re-evaluate which windows belong on this bar.
     private void OnWindowMonitorChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ApplicationWindow.HMonitor) or nameof(ApplicationWindow.ShowInTaskbar))
+        if (e.PropertyName is nameof(ApplicationWindow.HMonitor) or nameof(ApplicationWindow.ShowInTaskbar) or nameof(ApplicationWindow.Category))
             QueueSync();
     }
 
@@ -314,8 +320,14 @@ public partial class TaskButtonsControl : UserControl
         if (!IsLoaded) return;
         var desired = ComputeOrderedWindows();
 
-        // The watchdog may run while nothing moved; don't redraw the taskbar.
-        if (_order.SequenceEqual(desired)) return;
+        var groups = TaskGrouping.Partition(desired, w => w.Category, _item.GroupByApplication);
+        var representatives = groups.Select(g => g[0]).ToList();
+        // Keep every member tracked (including hidden buttons) for launcher visibility and state.
+        bool membershipChanged = !_visibleWindows.SequenceEqual(desired);
+        bool groupingChanged = !_order.SequenceEqual(representatives) ||
+            groups.Any(g => !_buttons.TryGetValue(g[0], out var b) || !b.Members.SequenceEqual(g));
+        if (!membershipChanged && !groupingChanged) return;
+        TaskPreview.DismissFor(this);
 
         bool changed = false;
         foreach (var w in _buttons.Keys.Where(w => !desired.Contains(w)).ToList())
@@ -326,12 +338,29 @@ public partial class TaskButtonsControl : UserControl
         foreach (var w in desired)
             if (!_buttons.ContainsKey(w)) { AddButton(w); changed = true; }
 
-        _order = desired;
-        if (changed) RunningShortcutWindows.Publish(this, _order);
+        _visibleWindows = desired;
+        _order = representatives;
+        foreach (var group in groups)
+        {
+            var b = _buttons[group[0]];
+            b.Members = group;
+            b.Count.Text = group.Count.ToString();
+            b.Count.Visibility = group.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            RefreshGroup(b);
+        }
+        if (membershipChanged) RunningShortcutWindows.Publish(this, _visibleWindows);
         // Button count → natural width changed. Invalidate the PANEL (not just ourselves): re-measuring
         // ourselves hits BarItemsPanel's cached finite constraint and reports the stale width, so the
         // bar never reflows until a settings change recreates us. See BarItemsPanel.InvalidateForChild.
-        if (changed) BarItemsPanel.InvalidateForChild(this);
+        if (changed || groupingChanged)
+        {
+            // The desired main-axis length depends on the displayed group count,
+            // not the Canvas children (Canvas reports zero natural size).
+            // Invalidate both levels so an unchanged finite constraint cannot
+            // leave either the item's or its parent's measurement cached.
+            InvalidateMeasure();
+            BarItemsPanel.InvalidateForChild(this);
+        }
         Layout();
         // ...and re-lay out once more AFTER the panel re-measures/arranges (the Render-priority layout
         // pass), so positioning uses the settled width rather than the stale one we may have now.
@@ -383,7 +412,13 @@ public partial class TaskButtonsControl : UserControl
             HorizontalAlignment = labelVisible ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var count = new TextBlock { FontSize = 10, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2,0,2,0),
+            Visibility = Visibility.Collapsed };
+        count.SetResourceReference(TextBlock.ForegroundProperty, "TaskBtnFg");
+        DockPanel.SetDock(count, Dock.Right);
         DockPanel.SetDock(icon, Dock.Left);
+        content.Children.Add(count);
         content.Children.Add(icon);
         content.Children.Add(label);
 
@@ -401,21 +436,21 @@ public partial class TaskButtonsControl : UserControl
         };
         TaskButtonState.SetIsActive(btn, w.State == ApplicationWindow.WindowState.Active);
 
-        // Optional cursor-trailing hover tip; the provider reads the live title so renames show through.
-        if (_item.ShowWindowPreviews)
-            TaskPreview.Attach(btn, w, _item.TooltipDelayMs);
-        else
-            HoverTip.Attach(btn, () => w.Title, _item.ShowTooltips, _item.TooltipDelayMs);
-
         var accent = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
 
         var wb = new WindowButton
         {
-            Window = w, Button = btn, Icon = icon, Label = label, Accent = accent,
+            Window = w, Button = btn, Icon = icon, Label = label, Accent = accent, Count = count, Members = new[] { w },
             LastSourceIcon = initialIcon,
             RequestedIconPixels = TaskIconService.PreferredPixels(
                 ConfiguredIconSize, VisualTreeHelper.GetDpi(this).DpiScaleX),
         };
+
+        if (_item.ShowWindowPreviews)
+            TaskPreview.Attach(btn, () => wb.Members, _item.TooltipDelayMs);
+        else
+            HoverTip.Attach(btn, () => wb.Members.Count > 1 ? $"{w.Category} ({wb.Members.Count} windows)" : w.Title,
+                _item.ShowTooltips, _item.TooltipDelayMs);
 
         // RetroBar's activation logic exactly: capture the window's state on mouse-DOWN (before the
         // asynchronous shell-hook foreground update, so it's still accurate), then on Click minimize
@@ -427,13 +462,18 @@ public partial class TaskButtonsControl : UserControl
         };
         btn.Click += (_, _) =>
         {
+            if (wb.Members.Count > 1)
+            {
+                TaskPreview.ShowNow(btn, wb.Members);
+                return;
+            }
             if (wb.PressedState == ApplicationWindow.WindowState.Active && w.CanMinimize)
                 w.Minimize();
             else
                 w.BringToFront();
         };
         // WindowStyle=None windows don't get WM_CONTEXTMENU, so handle right-click explicitly.
-        btn.PreviewMouseRightButtonUp += (_, e) => { ShowButtonMenu(w, btn); e.Handled = true; };
+        btn.PreviewMouseRightButtonUp += (_, e) => { ShowButtonMenu(wb, btn); e.Handled = true; };
 
         w.PropertyChanged += OnWindowPropertyChanged;
 
@@ -502,7 +542,7 @@ public partial class TaskButtonsControl : UserControl
         {
             double w = double.IsInfinity(constraint.Width) ? 48 : constraint.Width;
             double button = VerticalButtonSize(w);
-            double desired = Math.Max(1, _order.Count) * (button + VGap) + 2 * Pad;
+            double desired = TaskButtonSizing.NaturalLength(_order.Count,button,VGap,Pad);
             return new Size(w, double.IsInfinity(constraint.Height) ? desired : constraint.Height);
         }
         double h = double.IsInfinity(constraint.Height) ? 0 : constraint.Height;
@@ -515,18 +555,26 @@ public partial class TaskButtonsControl : UserControl
         // Need a real arranged size. Laying out at zero/unknown width would fall back to full
         // MaxButtonWidth and overflow buttons into each other; OnSizeChanged / QueueLayout re-runs
         // us once the panel has settled.
-        if (ActualHeight <= 0 || ActualWidth <= 0) return;
         _lastWidth  = ActualWidth;
         _lastHeight = ActualHeight;
 
         int n = _order.Count;
-        if (n == 0) return;
+        if (n == 0 || ActualHeight <= 0 || ActualWidth <= 0)
+        {
+            foreach (var wb in _buttons.Values)
+            {
+                wb.Button.Visibility=Visibility.Collapsed;
+                wb.Accent.Visibility=Visibility.Collapsed;
+            }
+            return;
+        }
 
         if (_verticalBar)
         {
             _accentBrush = AccentBrush();
             _unselectedAccentBrush = UnselectedAccentBrush();
-            double buttonSize = VerticalButtonSize(ActualWidth);
+            var fit=TaskButtonSizing.Fit(n,VerticalButtonSize(ActualWidth),VGap,Pad,ActualHeight);
+            double buttonSize=fit.Button;
             for (int i = 0; i < _order.Count; i++)
             {
                 if (!_buttons.TryGetValue(_order[i], out var wb)) continue;
@@ -535,10 +583,10 @@ public partial class TaskButtonsControl : UserControl
                 // Centre a compact task in the bar's thickness rather than
                 // stretching an invisible hit target across the whole bar.
                 wb.X = Math.Max(0, (ActualWidth - buttonSize) / 2);
-                wb.Y = Pad + i * (buttonSize + VGap);
+                wb.Y = fit.Padding + i * (buttonSize + fit.Gap);
                 wb.Button.Width = wb.W;
                 wb.Button.Height = wb.H;
-                wb.Button.Visibility = Visibility.Visible;
+                wb.Button.Visibility = buttonSize>=1 ? Visibility.Visible : Visibility.Collapsed;
                 FitIcon(wb);
                 Canvas.SetLeft(wb.Button, wb.X);
                 Canvas.SetTop(wb.Button, wb.Y);
@@ -609,10 +657,16 @@ public partial class TaskButtonsControl : UserControl
     private void ApplyAccent(WindowButton wb)
     {
         double accentH = _item.AccentThickness;   // 0 = no bar
-        bool active = wb.Window.State == ApplicationWindow.WindowState.Active;
+        if (wb.Button.Visibility != Visibility.Visible)
+        {
+            wb.Accent.Visibility = Visibility.Collapsed;
+            return;
+        }
+        bool active = wb.Members.Any(w => w.State == ApplicationWindow.WindowState.Active);
         double frac = (active ? _item.SelectedPillPercent : _item.UnselectedPillPercent);
         frac = Math.Clamp(frac, 0, 100) / 100.0;
 
+        accentH=Math.Min(accentH,wb.H);
         if (accentH < 1 || frac <= 0 || wb.W <= 0)
         {
             wb.Accent.Visibility = Visibility.Collapsed;
@@ -669,8 +723,12 @@ public partial class TaskButtonsControl : UserControl
         switch (e.PropertyName)
         {
             case nameof(ApplicationWindow.State):
-                TaskButtonState.SetIsActive(wb.Button, w.State == ApplicationWindow.WindowState.Active);
-                ApplyAccent(wb);
+                var representative = _order.Select(key => _buttons[key]).FirstOrDefault(b => b.Members.Contains(w));
+                if (representative != null)
+                {
+                    RefreshGroup(representative);
+                    ApplyAccent(representative);
+                }
                 break;
             case nameof(ApplicationWindow.Icon):
                 // Keep the last good image if the shell transiently supplies null.
@@ -678,7 +736,7 @@ public partial class TaskButtonsControl : UserControl
                 UpdateButtonIconIfAvailable(wb, w.Icon);
                 break;
             case nameof(ApplicationWindow.Title):
-                wb.Label.Text = w.Title;   // the hover tip reads w.Title live, so no separate update needed
+                if (wb.Members.Count <= 1) wb.Label.Text = w.Title;
                 if (!string.IsNullOrWhiteSpace(_item.PriorityOrder)) QueueSync();   // title may change order
                 break;
             case nameof(ApplicationWindow.ShowInTaskbar):
@@ -689,15 +747,34 @@ public partial class TaskButtonsControl : UserControl
 
     // ── Right-click menu — styled like the Windows window menu (RetroBar-style), with BetterBar's
     //    own items at the TOP above a divider, then the standard Marlett window-action commands. ──
-    private void ShowButtonMenu(ApplicationWindow w, Button btn)
+    private static void RefreshGroup(WindowButton b)
+    {
+        var active = b.Members.Any(w => w.State == ApplicationWindow.WindowState.Active);
+        TaskButtonState.SetIsActive(b.Button, active);
+        b.Label.Text = b.Members.Count > 1 ? b.Window.Category ?? b.Window.Title : b.Window.Title;
+    }
+
+    private void ShowButtonMenu(WindowButton wb, Button btn)
     {
         var menu = BarItemMenu.Create(this, btn);
 
         if (Window.GetWindow(this) is PanelWindow pw)
+        {
             menu.Items.Add(BarItemMenu.MakeConfigureItem(this, pw.Definition, _item));
+            menu.Items.Add(BarItemMenu.MakePositionItem(this, pw.Definition, _item));
+        }
         BarItemMenu.AddBetterBarCommands(this, menu);   // BetterBar's items at the TOP
         menu.Items.Add(MakeSeparator());
-        AddSystemCommands(menu, w);
+        if (wb.Members.Count == 1) AddSystemCommands(menu, wb.Window);
+        else
+        {
+            foreach (var window in wb.Members)
+            {
+                var member = MakeItem(window.Title ?? "Window", null, true);
+                member.Click += (_, _) => window.BringToFront();
+                menu.Items.Add(member);
+            }
+        }
 
         menu.IsOpen = true;
     }

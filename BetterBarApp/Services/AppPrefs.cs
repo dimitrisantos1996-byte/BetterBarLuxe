@@ -39,6 +39,8 @@ public static class AppPrefs
     public static string? QuickSettingsClass { get; set; }
     public static string? QuickSettingsExecutable { get; set; }
     public static bool MonitorMoveButton { get; set; }
+    public static bool AdaptiveFullscreenPerformance { get; set; }
+    public static bool OpenWindowsOnCursorMonitor { get; set; }
     public static List<ScreenAssignment> ScreenAssignments { get; set; } = new();
     public const string DefaultMonitorMoveIconColour = "#B09AAF";
     public const string DefaultMonitorMoveBackground = "#00000000";
@@ -100,6 +102,8 @@ public static class AppPrefs
         public string? QuickSettingsClass { get; set; }
         public string? QuickSettingsExecutable { get; set; }
         public bool MonitorMoveButton { get; set; }
+        public bool AdaptiveFullscreenPerformance { get; set; }
+        public bool OpenWindowsOnCursorMonitor { get; set; }
         public List<ScreenAssignment> ScreenAssignments { get; set; } = new();
         public string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
         public string MonitorMoveBackground { get; set; } = DefaultMonitorMoveBackground;
@@ -141,6 +145,8 @@ public static class AppPrefs
                 QuickSettingsClass = model.QuickSettingsClass;
                 QuickSettingsExecutable = model.QuickSettingsExecutable;
                 MonitorMoveButton = model.MonitorMoveButton;
+                AdaptiveFullscreenPerformance = model.AdaptiveFullscreenPerformance;
+                OpenWindowsOnCursorMonitor = model.OpenWindowsOnCursorMonitor;
                 ScreenAssignments = (model.ScreenAssignments ?? new()).Where(a=>a != null && a.Number>=0 && !string.IsNullOrWhiteSpace(a.DeviceName)).GroupBy(a=>a.Number).Select(g=>g.First()).ToList();
                 MonitorMoveIconColour = model.MonitorMoveIconColour ?? DefaultMonitorMoveIconColour;
                 MonitorMoveBackground = model.MonitorMoveBackground ?? DefaultMonitorMoveBackground;
@@ -194,6 +200,8 @@ public static class AppPrefs
                     QuickSettingsClass = QuickSettingsClass,
                     QuickSettingsExecutable = QuickSettingsExecutable,
                     MonitorMoveButton = MonitorMoveButton,
+                    AdaptiveFullscreenPerformance = AdaptiveFullscreenPerformance,
+                    OpenWindowsOnCursorMonitor = OpenWindowsOnCursorMonitor,
                     ScreenAssignments = ScreenAssignments,
                     MonitorMoveIconColour = MonitorMoveIconColour,
                     MonitorMoveBackground = MonitorMoveBackground,

@@ -81,6 +81,16 @@ public static class PanelManager
     /// <summary>Capture the current main-axis coordinate of a separator in
     /// an enabled placement of its bar definition. Primary monitor is preferred
     /// if a definition is shared by multiple displays.</summary>
+    public static bool TryGetItemPosition(BarDefinition def,BarItem item,PanelWindow? preferred,
+        out double start,out double length,out double main)
+    {
+        if (preferred!=null && ReferenceEquals(preferred.Definition,def) &&
+            preferred.TryGetItemPosition(item,out start,out length,out main)) return true;
+        foreach(var window in LivePanels())
+            if(ReferenceEquals(window.Definition,def) && window.TryGetItemPosition(item,out start,out length,out main)) return true;
+        start=length=main=0; return false;
+    }
+
     public static bool TryGetSeparatorPosition(
         BarDefinition def, SeparatorItem item, out double position)
     {

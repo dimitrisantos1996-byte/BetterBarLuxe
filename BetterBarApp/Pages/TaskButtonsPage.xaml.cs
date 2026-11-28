@@ -22,6 +22,7 @@ public partial class TaskButtonsPage : Page
 
         if (_item != null)
         {
+            GroupBox.IsChecked = _item.GroupByApplication;
             MonitorCombo.SelectedIndex = _item.ShowAllMonitors ? 1 : 0;
             DisplayModeBox.SelectedIndex = (int)_item.DisplayMode;
             RowsBox.Value = _item.Rows;
@@ -55,6 +56,7 @@ public partial class TaskButtonsPage : Page
     private void Changed(object sender, RoutedEventArgs e)
     {
         if (!_loaded || _item == null) return;
+        _item.GroupByApplication = GroupBox.IsChecked == true;
         _item.Rows = RowsBox.Value;
         _item.MaxButtonWidth = MaxWidthBox.Value;
         _item.IconSize = IconSizeBox.Value;
