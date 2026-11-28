@@ -31,6 +31,9 @@ public class MediaIntegrationTests
     [InlineData("Open Picture-in-Picture (Ctrl+Shift+])",true)]
     [InlineData("Exit Picture-in-Picture",false)]
     [InlineData("Watch in Picture-in-Picture",true)]
+    [InlineData("Start picture-in-picture",true)]
+    [InlineData("Show picture-in-picture",true)]
+    [InlineData("Close picture-in-picture",false)]
     public void Browser_names_match_open_actions(string name,bool expected)
         =>Assert.Equal(expected,MediaIntegrations.IsNativeControlName(MediaIntegrations.Provider.Chrome,name));
     [Theory]

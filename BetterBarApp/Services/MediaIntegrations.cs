@@ -13,7 +13,8 @@ using Windows.Media.Control;
 namespace BetterBarApp.Services;
 
 /// <summary>Optional, click-only native handoff. No hooks, browser debugging,
-/// injected scripts, simulated keys or persistent processes. Ambiguity falls
+/// injected scripts, simulated keys or persistent processes. A verified control
+/// may receive a single explicit user-requested click. Ambiguity falls
 /// back to the BBL media session player.</summary>
 internal static class MediaIntegrations
 {
@@ -113,7 +114,8 @@ internal static class MediaIntegrations
         }
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var token=deadline.Token;
-        var work=Task.Run(()=>TryNative(provider,title,token));
+        GetCursorPos(out var pointerAtRequest);
+        var work=Task.Run(()=>TryNative(provider,title,pointerAtRequest,token));
         _nativeWork=work;
         string result;
         try { result=await work.WaitAsync(token); }
@@ -179,7 +181,7 @@ internal static class MediaIntegrations
         var text=NormalName(name);
         if(provider==Provider.Spotify)
             return text is "open miniplayer" or "open mini player" or "miniplayer" or "mini player" or "show miniplayer" or "show mini player";
-        return text is "enter picture in picture" or "open picture in picture" or "picture in picture" or "watch in picture in picture" or "turn on picture in picture";
+        return text is "enter picture in picture" or "open picture in picture" or "picture in picture" or "watch in picture in picture" or "turn on picture in picture" or "start picture in picture" or "show picture in picture";
     }
     internal static bool IsMediaToolbarName(string name)
     {
@@ -198,7 +200,9 @@ internal static class MediaIntegrations
         var condition=new OrCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.MenuItem),
-            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.SplitButton));
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.SplitButton),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Custom),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Hyperlink));
         var result=new List<AutomationElement>();
         foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,condition))
         {
@@ -214,7 +218,7 @@ internal static class MediaIntegrations
         try { return match(button.Current.Name??"") || match(button.Current.HelpText??""); }
         catch(ElementNotAvailableException) { return false; }
     }
-    private static bool Invoke(AutomationElement button,CancellationToken token,bool allowExpand=false)
+    private static bool Invoke(AutomationElement button,IntPtr source,POINT pointerAtRequest,CancellationToken token,bool allowExpand=false)
     {
         token.ThrowIfCancellationRequested();
         if(button.TryGetCurrentPattern(InvokePattern.Pattern,out var action) && action is InvokePattern invoke)
@@ -227,7 +231,85 @@ internal static class MediaIntegrations
             if(menu.Current.ExpandCollapseState==ExpandCollapseState.Collapsed) menu.Expand();
             return true;
         }
+        return ClickVerified(button,source,pointerAtRequest,token);
+    }
+
+    // Some Chromium/Electron accessibility buttons expose a name and bounds
+    // but no InvokePattern (Spotify's Open Miniplayer is one example).
+    // Only after the explicit artwork/test click, use the element's live hit
+    // target, with foreground, pointer and identity checks. No guessed pixels.
+    private static bool ClickVerified(AutomationElement button,IntPtr source,POINT original,CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if(!GetCursorPos(out var before) || !Near(before,original) || (GetAsyncKeyState(1)&0x8000)!=0 ||
+                (GetAsyncKeyState(2)&0x8000)!=0 || (GetAsyncKeyState(4)&0x8000)!=0) return false;
+            if(!SameWindowFamily(GetForegroundWindow(),source))
+            {
+                if(!SetForegroundWindow(source)) return false;
+                Thread.Sleep(100);
+            }
+            if(!SameWindowFamily(GetForegroundWindow(),source) ||
+                !button.Current.IsEnabled || button.Current.IsOffscreen) return false;
+            Point point;
+            if(!button.TryGetClickablePoint(out point))
+            {
+                var bounds=button.Current.BoundingRectangle;
+                if(bounds.IsEmpty || bounds.Width<=0 || bounds.Height<=0) return false;
+                point=new Point(bounds.Left+bounds.Width/2,bounds.Top+bounds.Height/2);
+            }
+            if(!double.IsFinite(point.X)||!double.IsFinite(point.Y)) return false;
+            var target=new POINT{X=(int)Math.Round(point.X),Y=(int)Math.Round(point.Y)};
+            if(!SameWindowFamily(WindowFromPoint(target),source)) return false;
+            // UIA must confirm the exact element (or its descendant), not just
+            // a window belonging to the same browser process.
+            var hit=AutomationElement.FromPoint(point);
+            if(hit==null || !IsWithin(hit,button)) return false;
+            token.ThrowIfCancellationRequested();
+            if(!GetCursorPos(out before)||!Near(before,original) || (GetAsyncKeyState(1)&0x8000)!=0) return false;
+            if(!SetCursorPos(target.X,target.Y)) return false;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if(!GetCursorPos(out var current)||!Near(current,target)||
+                    !SameWindowFamily(GetForegroundWindow(),source)||!SameWindowFamily(WindowFromPoint(target),source)) return false;
+                var events=new[]{new INPUT{Type=0,Mouse=new MOUSEINPUT{Flags=2}},
+                                 new INPUT{Type=0,Mouse=new MOUSEINPUT{Flags=4}}};
+                uint sent=SendInput(2,events,Marshal.SizeOf<INPUT>());
+                if(sent==1) SendInput(1,new[]{events[1]},Marshal.SizeOf<INPUT>());
+                return sent==2;
+            }
+            finally
+            {
+                if(GetCursorPos(out var after)&&Near(after,target)) SetCursorPos(before.X,before.Y);
+            }
+        }
+        catch(OperationCanceledException) { throw; }
+        catch { return false; }
+    }
+    private static bool Near(POINT a,POINT b)=>Math.Abs((long)a.X-b.X)<=3 && Math.Abs((long)a.Y-b.Y)<=3;
+    private static bool IsWithin(AutomationElement hit,AutomationElement expected)
+    {
+        var walker=TreeWalker.RawViewWalker;
+        for(int i=0;i<12 && hit!=null;i++)
+        {
+            if(hit.Equals(expected)) return true;
+            hit=walker.GetParent(hit);
+        }
         return false;
+    }
+    private static bool SameWindowFamily(IntPtr candidate,IntPtr source)
+    {
+        if(candidate==IntPtr.Zero||source==IntPtr.Zero) return false;
+        if(candidate==source||GetAncestor(candidate,2)==source||GetAncestor(candidate,3)==source) return true;
+        // Unowned Chromium popup windows may still be separate HWNDs. Only
+        // accept an untitled popup of the same process, never another tab window.
+        var root=GetAncestor(candidate,2);
+        if(root==IntPtr.Zero) return false;
+        GetWindowThreadProcessId(root,out uint pid);
+        GetWindowThreadProcessId(source,out uint sourcePid);
+        return pid!=0 && pid==sourcePid && GetWindowTextLength(root)==0;
     }
     private static string ControlHints(IEnumerable<AutomationElement> buttons)
     {
@@ -254,12 +336,17 @@ internal static class MediaIntegrations
         // Only accept a media card whose local ancestor contains the exact
         // current title. Never match against the entire browser window/document.
         if(string.IsNullOrWhiteSpace(title)) return false;
-        var walker=TreeWalker.ControlViewWalker;
+        var walker=TreeWalker.RawViewWalker;
         var parent=walker.GetParent(button);
-        for(int level=0;level<4 && parent!=null && !parent.Equals(root);level++,parent=walker.GetParent(parent))
+        for(int level=0;level<8 && parent!=null;level++,parent=walker.GetParent(parent))
         {
             token.ThrowIfCancellationRequested();
-            if(parent.Current.ControlType==ControlType.Window || parent.Current.ControlType==ControlType.Document) return false;
+            // A separate popup may itself be the media card's container.
+            // Never use the full browser window/document as title evidence.
+            if(parent.Current.ControlType==ControlType.Document ||
+                (parent.Current.ControlType==ControlType.Window && !parent.Equals(root))) return false;
+            if(parent.Equals(root) && parent.Current.ControlType==ControlType.Window &&
+                !string.IsNullOrWhiteSpace(parent.Current.Name) && TitleMatches(parent.Current.Name,title)) return false;
             var titleNode=parent.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,title,PropertyConditionFlags.IgnoreCase));
             if(titleNode!=null && !titleNode.Current.IsOffscreen)
             {
@@ -267,11 +354,12 @@ internal static class MediaIntegrations
                 int count=FindButtons(parent,token).Count(b=>Named(b,n=>IsNativeControlName(Provider.Chrome,n)));
                 if(count==1) return true;
             }
+            if(parent.Equals(root)) break;
         }
         return false;
     }
 
-    private static string TryNative(Provider provider,string title,CancellationToken token)
+    private static string TryNative(Provider provider,string title,POINT pointerAtRequest,CancellationToken token)
     {
         try
         {
@@ -298,8 +386,8 @@ internal static class MediaIntegrations
             var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
             if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow))
             {
-                if(Invoke(candidates[0],token)) return Requested+" (visible native button).";
-                return "Native button found but it has no supported invoke action."+ControlHints(candidates);
+                if(Invoke(candidates[0],hwnd,pointerAtRequest,token)) return Requested+" (visible native button).";
+                return "Native button found, but neither an accessibility action nor a verified click was available."+ControlHints(candidates);
             }
             if(!IsChromium(provider))
                 return $"Native button not uniquely available ({buttons.Count} accessible buttons, {candidates.Length} matches; matching media title: {matchingWindow})."+ControlHints(buttons);
@@ -312,42 +400,98 @@ internal static class MediaIntegrations
             // Opening a popup requires the browser window to be in front.
             token.ThrowIfCancellationRequested();
             if(GetForegroundWindow()!=hwnd && !SetForegroundWindow(hwnd)) return "Could not activate browser to open its media toolbar.";
-            if(!Invoke(toolbars[0],token,true)) return "Media toolbar has no supported invoke action.";
+            var beforePopup=VisibleProcessWindows(hwnd);
+            if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true)) return "Media toolbar has no supported invoke action or verified click.";
+            int seenPip=0,seenRoots=0;
+            var hints=new List<string>();
             for(int attempt=0;attempt<10;attempt++)
             {
                 token.ThrowIfCancellationRequested();
                 Thread.Sleep(140);
-                var roots=new List<AutomationElement>{root};
-                // Some Chromium versions expose the popup as another HWND.
-                // Restrict additional roots to the same process and owned
-                // windows of the selected browser.
-                GetWindowThreadProcessId(hwnd,out uint process);
-                EnumWindows((h,_)=>{
-                    if(h==hwnd||!IsWindowVisible(h)||GetAncestor(h,3)!=hwnd) return true;
-                    GetWindowThreadProcessId(h,out uint pid);
-                    if(pid==process) try { var r=AutomationElement.FromHandle(h); if(r!=null) roots.Add(r); } catch { }
-                    return true;
-                },IntPtr.Zero);
-                var choices=new List<AutomationElement>();
-                foreach(var r in roots)
+                var roots=new List<(AutomationElement Element,bool Popup)>();
+                var fresh=AutomationElement.FromHandle(hwnd);
+                if(fresh!=null) roots.Add((fresh,false));
+                foreach(var h in VisibleProcessWindows(hwnd))
                 {
-                    var possible=FindButtons(r,token).Where(b=>Named(b,n=>IsNativeControlName(provider,n)));
+                    if(h==hwnd) continue;
+                    // Chromium often exposes an unowned, untitled widget as
+                    // a top-level accessibility root. Consider only owned
+                    // windows or newly visible untitled widgets of this PID.
+                    bool owned=GetAncestor(h,3)==hwnd;
+                    if(!owned && (beforePopup.Contains(h)||GetWindowTextLength(h)!=0)) continue;
+                    try
+                    {
+                        var r=AutomationElement.FromHandle(h);
+                        if(r!=null && !roots.Any(x=>x.Element.Equals(r))) roots.Add((r,true));
+                    }
+                    catch { }
+                }
+                // Focus can be inside an accessibility popup not enumerated
+                // as an HWND. Walk its raw parents, never the desktop tree.
+                try
+                {
+                    var focus=AutomationElement.FocusedElement;
+                    if(focus!=null)
+                    {
+                        GetWindowThreadProcessId(hwnd,out uint pid);
+                        var walker=TreeWalker.RawViewWalker;
+                        for(int level=0;level<8&&focus!=null;level++,focus=walker.GetParent(focus))
+                        {
+                            if(focus.Current.ProcessId!=(int)pid) break;
+                            if(focus.Equals(fresh)) break;
+                            if(focus.Current.ControlType==ControlType.Window &&
+                                !roots.Any(x=>x.Element.Equals(focus)))
+                                roots.Add((focus,true));
+                        }
+                    }
+                }
+                catch { }
+                seenRoots=Math.Max(seenRoots,roots.Count);
+                var choices=new List<AutomationElement>();
+                foreach(var (r,popup) in roots)
+                {
+                    var all=FindButtons(r,token);
+                    var possible=all.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
+                    seenPip=Math.Max(seenPip,possible.Length);
+                    if(possible.Length>0 || popup) hints.Add(ControlHints(all));
                     foreach(var b in possible)
                         if(HasMatchingCard(b,r,title,token) && !choices.Any(c=>c.Equals(b))) choices.Add(b);
                 }
                 if(choices.Count==1)
                 {
-                    if(Invoke(choices[0],token)) return Requested+" (matching media-toolbar card).";
-                    return "Matching PiP control has no supported invoke action.";
+                    if(Invoke(choices[0],hwnd,pointerAtRequest,token)) return Requested+" (matching media-toolbar card).";
+                    return "Matching PiP control found, but no accessibility action or verified click was available.";
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
             }
-            return "Media toolbar opened, but no unique PiP control matched the current media title."+ControlHints(FindButtons(root,token));
+            return $"Media toolbar requested; inspected up to {seenRoots} accessibility roots and {seenPip} PiP candidates, but no unique matching card. Media title: {title}."+
+                string.Join(" ",hints.Distinct().Take(4))+ControlHints(FindButtons(root,token));
         }
         catch(OperationCanceledException) { return "Accessibility request timed out."; }
         catch(Exception ex) { return "Accessibility request failed: "+ex.GetType().Name; }
     }
 
+    private static HashSet<IntPtr> VisibleProcessWindows(IntPtr source)
+    {
+        GetWindowThreadProcessId(source,out uint pid);
+        var result=new HashSet<IntPtr>();
+        EnumWindows((h,_)=>{
+            GetWindowThreadProcessId(h,out uint candidate);
+            if(pid!=0&&candidate==pid&&IsWindowVisible(h)) result.Add(h);
+            return true;
+        },IntPtr.Zero);
+        return result;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X,Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT
+    { public int X,Y; public uint Data,Flags,Time; public UIntPtr ExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint Type; public MOUSEINPUT Mouse; }
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern uint SendInput(uint count,INPUT[] input,int size);
     private delegate bool EnumWindowProc(IntPtr hwnd,IntPtr param);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowProc proc,IntPtr param);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
