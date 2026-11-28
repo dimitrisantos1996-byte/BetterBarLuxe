@@ -219,7 +219,7 @@ public class BarItemsPanelDockTests
     {
         RunSta(() =>
         {
-            var panel=new BarItemsPanel { ItemOrientation=Orientation.Vertical };
+            var panel=new BarItemsPanel { ItemOrientation=System.Windows.Controls.Orientation.Vertical };
             var item=new Border { Width=40,Height=40 };
             panel.Children.Add(item);
             BarItemsPanel.SetPositionAnchor(item,ItemPositionAnchor.Center);
