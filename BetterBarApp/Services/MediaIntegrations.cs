@@ -143,10 +143,12 @@ internal static class MediaIntegrations
         catch(Exception ex) { result=ex.GetType().Name; }
         LastStatus=$"{provider}: {result}";
         if(result.StartsWith(Requested,StringComparison.Ordinal)) return NativeOutcome.Requested;
+        var interruption=IsChromium(provider)?BrowserInterruption(request):null;
         if(result.StartsWith(Cancelled,StringComparison.Ordinal) ||
-           (IsChromium(provider) && BrowserIntentChanged(request)))
+           interruption!=null || (IsChromium(provider) && request.Activated &&
+               (!GetCursorPos(out var now) || !Near(now,request.Pointer))))
         {
-            LastStatus+=" Automatic fallback suppressed because the browser or user input changed.";
+            LastStatus+=" Automatic fallback suppressed"+(interruption==null?".":": "+interruption+".");
             return NativeOutcome.Cancelled;
         }
         return NativeOutcome.Unavailable;
@@ -310,7 +312,7 @@ internal static class MediaIntegrations
     private static bool Invoke(AutomationElement button,IntPtr source,POINT pointerAtRequest,CancellationToken token,bool allowExpand=false,bool allowActivate=true)
     {
         token.ThrowIfCancellationRequested();
-        if(!allowActivate && (IsIconic(source)||!SameWindowFamily(GetForegroundWindow(),source))) return false;
+        if(!allowActivate && (IsIconic(source)||!SameProcess(GetForegroundWindow(),source))) return false;
         if(button.TryGetCurrentPattern(InvokePattern.Pattern,out var action) && action is InvokePattern invoke)
         {
             token.ThrowIfCancellationRequested(); invoke.Invoke(); return true;
@@ -398,11 +400,13 @@ internal static class MediaIntegrations
         try
         {
             token.ThrowIfCancellationRequested();
-            if(!GetCursorPos(out var cursor)||!Near(cursor,original))
-            { _keyboardDiagnostic="pointer moved"; return false; }
+            // No pointer coordinates are used in this path. Moving the mouse
+            // must not prevent activation of a positively focused UIA button.
             if(new[]{1,2,4,0x10,0x11,0x12,0x5B,0x5C,0x20}.Any(key=>(GetAsyncKeyState(key)&0x8000)!=0))
             { _keyboardDiagnostic="input already held"; return false; }
-            if(!SameWindowFamily(GetForegroundWindow(),source) || !button.Current.IsEnabled ||
+            GetWindowThreadProcessId(source,out uint sourcePid);
+            if(IsIconic(source) || !SameProcess(GetForegroundWindow(),source) ||
+                button.Current.ProcessId!=(int)sourcePid || !button.Current.IsEnabled ||
                 button.Current.IsOffscreen || !button.Current.IsKeyboardFocusable)
             { _keyboardDiagnostic="button not focusable in active source"; return false; }
             button.SetFocus();
@@ -415,8 +419,8 @@ internal static class MediaIntegrations
             }
             token.ThrowIfCancellationRequested();
             var focused=AutomationElement.FocusedElement;
-            if(focused==null || !focused.Equals(button) || !SameWindowFamily(GetForegroundWindow(),source) ||
-                !GetCursorPos(out cursor)||!Near(cursor,original))
+            if(focused==null || !focused.Equals(button) || IsIconic(source) ||
+                !SameProcess(GetForegroundWindow(),source) || focused.Current.ProcessId!=(int)sourcePid)
             { _keyboardDiagnostic="exact button focus could not be verified"; return false; }
             if(new[]{1,2,4,0x10,0x11,0x12,0x5B,0x5C,0x20}.Any(key=>(GetAsyncKeyState(key)&0x8000)!=0))
             { _keyboardDiagnostic="input changed"; return false; }
@@ -503,18 +507,39 @@ internal static class MediaIntegrations
         return false;
     }
 
-    private static bool BrowserIntentChanged(NativeRequest request)
+    private static bool SameProcess(IntPtr a,IntPtr b)
     {
-        if(!GetCursorPos(out var now)||Math.Abs((long)now.X-request.Pointer.X)>12 ||
-            Math.Abs((long)now.Y-request.Pointer.Y)>12) return true;
-        if((GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
-            (GetAsyncKeyState(4)&0x8000)!=0) return true;
+        if(a==IntPtr.Zero||b==IntPtr.Zero) return false;
+        GetWindowThreadProcessId(a,out uint first);
+        GetWindowThreadProcessId(b,out uint second);
+        return first!=0 && first==second;
+    }
+
+    private static string? BrowserInterruption(NativeRequest request)
+    {
+        // Pointer movement alone is not a cancellation: keyboard/UIA actions
+        // do not use mouse coordinates. The mouse path retains its own strict
+        // pointer and hit-test checks. Never restore a minimized source again.
         var foreground=GetForegroundWindow();
         if(request.Activated)
-            return request.Source==IntPtr.Zero || IsIconic(request.Source) ||
-                !SameWindowFamily(foreground,request.Source);
-        return foreground!=request.Foreground && !SameWindowFamily(foreground,request.Source);
+        {
+            if(request.Source==IntPtr.Zero||!IsWindowVisible(request.Source)) return "source window disappeared";
+            if(IsIconic(request.Source)) return "source minimized";
+            if(foreground!=IntPtr.Zero && !SameProcess(foreground,request.Source))
+                return "foreground moved to another process";
+        }
+        else if(foreground!=IntPtr.Zero && foreground!=request.Foreground &&
+                !SameProcess(foreground,request.Source))
+            return "foreground changed before activation";
+        if((GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
+            (GetAsyncKeyState(4)&0x8000)!=0) return "mouse button held";
+        return null;
     }
+    private static bool BrowserIntentChanged(NativeRequest request)=>BrowserInterruption(request)!=null;
+    private static string Interrupted(NativeRequest request,string stage)
+        =>Cancelled+" ("+stage+": "+(BrowserInterruption(request)??"input changed")+
+            "). Mouse: "+_clickDiagnostic+". Keyboard: "+_keyboardDiagnostic+".";
+
 
     private static string TryNative(Provider provider,string title,NativeRequest request,CancellationToken token)
     {
@@ -534,7 +559,7 @@ internal static class MediaIntegrations
             if(hwnd==IntPtr.Zero) return "No unique visible source window.";
             request.Source=hwnd;
             token.ThrowIfCancellationRequested();
-            if(browser && BrowserIntentChanged(request)) return Cancelled+" (user input changed before browser activation).";
+            if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before browser activation");
             if(IsIconic(hwnd))
             {
                 ShowWindowAsync(hwnd,9);
@@ -546,7 +571,7 @@ internal static class MediaIntegrations
             if(browser)
             {
                 token.ThrowIfCancellationRequested();
-                if(BrowserIntentChanged(request)) return Cancelled+" (user changed focus).";
+                if(BrowserIntentChanged(request)) return Interrupted(request,"before foreground activation");
                 if(!SameWindowFamily(GetForegroundWindow(),hwnd) && !SetForegroundWindow(hwnd))
                     return "Could not activate browser.";
                 for(int i=0;i<12&&!SameWindowFamily(GetForegroundWindow(),hwnd);i++)
@@ -554,7 +579,7 @@ internal static class MediaIntegrations
                 if(!SameWindowFamily(GetForegroundWindow(),hwnd)) return "Browser foreground activation not confirmed.";
                 request.Activated=true;
                 Thread.Sleep(150);
-                if(BrowserIntentChanged(request)) return Cancelled+" (browser minimized or focus changed).";
+                if(BrowserIntentChanged(request)) return Interrupted(request,"after foreground activation");
             }
             var root=AutomationElement.FromHandle(hwnd);
             if(root==null) return "Source window exposes no accessibility root.";
@@ -564,7 +589,7 @@ internal static class MediaIntegrations
             if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow||
                 (browser&&HasMatchingCard(candidates[0],root,title,token))))
             {
-                if(browser && BrowserIntentChanged(request)) return Cancelled+" (browser or user input changed).";
+                if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before direct PiP action");
                 var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
                 if((browser && (ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
                     ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false))) ||
@@ -582,7 +607,7 @@ internal static class MediaIntegrations
             if(toolbars.Length!=1) return $"Media toolbar not uniquely available ({buttons.Count} accessible buttons, {toolbars.Length} toolbar matches)."+ControlHints(buttons);
             // Do not reactivate a window once the user has minimized it.
             token.ThrowIfCancellationRequested();
-            if(BrowserIntentChanged(request)) return Cancelled+" (browser minimized or user changed focus).";
+            if(BrowserIntentChanged(request)) return Interrupted(request,"before toolbar activation");
             var beforePopup=VisibleProcessWindows(hwnd);
             // UIA Invoke can report success without displaying Chromium's
             // transient toolbar bubble. Prefer a verified physical click, as
@@ -595,11 +620,11 @@ internal static class MediaIntegrations
             string toolbarAction=expanded?"already expanded":"verified focused keyboard action";
             if(!expanded && !ActivateFocusedButton(toolbars[0],hwnd,pointerAtRequest,token))
             {
-                if(BrowserIntentChanged(request)) return Cancelled+" (user input changed during toolbar focus).";
+                if(BrowserIntentChanged(request)) return Interrupted(request,"during toolbar focus");
                 toolbarAction="verified click";
                 if(!ClickVerified(toolbars[0],hwnd,pointerAtRequest,token,false))
                 {
-                    if(BrowserIntentChanged(request)) return Cancelled+" (user input changed during toolbar click).";
+                    if(BrowserIntentChanged(request)) return Interrupted(request,"during toolbar click");
                     toolbarAction="accessibility action";
                     if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true,false))
                         return $"Media toolbar could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
@@ -612,7 +637,7 @@ internal static class MediaIntegrations
             {
                 token.ThrowIfCancellationRequested();
                 Thread.Sleep(140);
-                if(BrowserIntentChanged(request)) return Cancelled+" (browser minimized or focus changed while waiting for media popup).";
+                if(BrowserIntentChanged(request)) return Interrupted(request,"while waiting for media popup");
                 var roots=new List<(AutomationElement Element,bool Popup)>();
                 var fresh=AutomationElement.FromHandle(hwnd);
                 if(fresh!=null) roots.Add((fresh,false));
@@ -666,12 +691,12 @@ internal static class MediaIntegrations
                 }
                 if(choices.Count==1)
                 {
-                    if(BrowserIntentChanged(request)) return Cancelled+" (user input changed before PiP activation).";
+                    if(BrowserIntentChanged(request)) return Interrupted(request,"before PiP activation");
                     if(ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
                         (!BrowserIntentChanged(request) && ClickVerified(choices[0],hwnd,pointerAtRequest,token,false)) ||
                         (!BrowserIntentChanged(request) && Invoke(choices[0],hwnd,pointerAtRequest,token,false,false)))
                         return Requested+" (matching media-toolbar card; toolbar via "+toolbarAction+").";
-                    if(BrowserIntentChanged(request)) return Cancelled+" (user input changed during PiP activation).";
+                    if(BrowserIntentChanged(request)) return Interrupted(request,"during PiP activation");
                     return $"Matching PiP control found but could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
