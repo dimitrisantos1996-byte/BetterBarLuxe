@@ -19,6 +19,28 @@
 
         <TextBlock Grid.Row="0" Text="Advanced"
                    FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16"/>
+        <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <Expander Header="Media Player Integrations">
+                <StackPanel Margin="0,10,0,0">
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Text="Smart artwork clicks try native Miniplayer or Picture-in-Picture controls when identifiable. Availability depends on the app, its version and current media. No background integration service."/>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="SpotifyMediaIntegrationToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Spotify Miniplayer"/></DockPanel>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="XenonMediaIntegrationToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Xenon picture-in-picture"/></DockPanel>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="ChromeMediaIntegrationToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Chrome picture-in-picture"/></DockPanel>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="EdgeMediaIntegrationToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Edge picture-in-picture"/></DockPanel>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="FirefoxMediaIntegrationToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Firefox picture-in-picture"/></DockPanel>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="BraveMediaIntegrationToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Brave picture-in-picture"/></DockPanel>
+                    <DockPanel Margin="0,8,0,0"><ui:ToggleSwitch DockPanel.Dock="Right" x:Name="MediaMiniPlayerTopmostToggle" Click="MediaIntegrations_Changed"/><TextBlock VerticalAlignment="Center" Text="Keep BBL mini-player on top"/></DockPanel>
+                    <TextBlock Text="When native integration is unavailable" Margin="0,12,0,4"/>
+                    <ComboBox x:Name="MediaFallbackCombo" SelectionChanged="MediaFallback_Changed">
+                        <ComboBoxItem Content="Open BBL mini-player"/>
+                        <ComboBoxItem Content="Open source app"/>
+                        <ComboBoxItem Content="Do nothing"/>
+                    </ComboBox>
+                    <TextBlock x:Name="MediaIntegrationStatus" TextWrapping="Wrap" FontSize="12" Margin="0,10,0,4"/>
+                    <ui:Button Content="Test current media session" Click="TestMediaIntegration_Click" HorizontalAlignment="Left"/>
+                </StackPanel>
+            </Expander>
+        </Border>
 
         <Border Margin="0,0,0,10" Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <StackPanel>

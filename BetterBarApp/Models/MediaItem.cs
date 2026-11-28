@@ -8,6 +8,7 @@ public partial class MediaItem : BarItem
     public MediaItem() { TypeKey = ItemTypes.Media; DisplayName = "Media Player"; }
     [ObservableProperty] private bool _hideWhenIdle = true;
     [ObservableProperty] private bool _showArtwork = true;
+    [ObservableProperty] private MediaArtworkAction _artworkAction = MediaArtworkAction.Smart;
     [ObservableProperty] private bool _showText = true;
     [ObservableProperty] private int _artworkSize = 26;
     [ObservableProperty] private int _textWidth = 130;
