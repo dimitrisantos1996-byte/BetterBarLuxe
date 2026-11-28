@@ -34,6 +34,9 @@ internal static class MediaIntegrations
         public IntPtr Source;
         public bool Activated;
         public bool WasMinimized;
+        public bool NativeCommandSent;
+        public string MediaTitle="";
+        public IntPtr ConfirmedPlayer;
         public uint SourcePid;
         public HashSet<IntPtr>? BeforePip;
         public NativeRequest(POINT pointer,IntPtr foreground) { Pointer=pointer; Foreground=foreground; }
@@ -83,6 +86,14 @@ internal static class MediaIntegrations
             var provider=Identify(session.SourceAppUserModelId);
             if(action==MediaArtworkAction.Smart && Enabled(provider))
             {
+                // The bar can still be showing the previous session's title
+                // when Windows switches from Spotify to a browser (or vice versa).
+                try
+                {
+                    var properties=await session.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromMilliseconds(700));
+                    if(!string.IsNullOrWhiteSpace(properties.Title)) title=properties.Title;
+                }
+                catch { }
                 var outcome=await AttemptNativeAsync(provider,title);
                 // A user-aborted or still-running native request must never
                 // restore the source again or open a second player.
@@ -133,7 +144,7 @@ internal static class MediaIntegrations
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(7));
         var token=deadline.Token;
         GetCursorPos(out var pointerAtRequest);
-        var request=new NativeRequest(pointerAtRequest,GetForegroundWindow());
+        var request=new NativeRequest(pointerAtRequest,GetForegroundWindow()){MediaTitle=title};
         var work=Task.Run(()=>TryNative(provider,title,request,token));
         _nativeWork=work;
         string result;
@@ -145,15 +156,20 @@ internal static class MediaIntegrations
         }
         catch(Exception ex) { result=ex.GetType().Name; }
         LastStatus=$"{provider}: {result}";
-        if(result.StartsWith(Requested,StringComparison.Ordinal))
+        if(result.StartsWith(Requested,StringComparison.Ordinal) || request.NativeCommandSent)
         {
-            // Activation has already completed successfully. Cleanup is a
-            // separate, bounded, best-effort operation, never a prerequisite
-            // for success and never a reason to launch a second player.
-            if(IsChromium(provider) && request.WasMinimized && request.BeforePip!=null)
+            // Once a native open action has actually been dispatched, do not
+            // open a second player on the strength of a late UIA error.
+            if(IsChromium(provider) && request.BeforePip!=null)
             {
-                try { LastStatus+=" "+await Task.Run(()=>RestoreMinimizedBrowser(request)); }
-                catch { LastStatus+=" Browser state cleanup failed; native activation unchanged."; }
+                try
+                {
+                    var confirmed=await Task.Run(()=>WaitForNativePlayer(provider,request));
+                    LastStatus+=" "+confirmed;
+                    if(request.ConfirmedPlayer!=IntPtr.Zero && request.WasMinimized)
+                        LastStatus+=" "+await Task.Run(()=>RestoreMinimizedBrowser(request));
+                }
+                catch { LastStatus+=" Native verification failed; no duplicate fallback launched."; }
             }
             return NativeOutcome.Requested;
         }
@@ -164,6 +180,15 @@ internal static class MediaIntegrations
         {
             LastStatus+=" Automatic fallback suppressed"+(interruption==null?".":": "+interruption+".");
             return NativeOutcome.Cancelled;
+        }
+        // A failed native attempt may have temporarily restored the app.
+        // Return it to its prior state for a flyout/no-action fallback only;
+        // the explicit source fallback is meant to show the source window.
+        if(request.WasMinimized && request.Activated && AppPrefs.MediaIntegrationFallback!=MediaFallback.Source &&
+           request.Source!=IntPtr.Zero && !IsIconic(request.Source) && SameProcess(GetForegroundWindow(),request.Source))
+        {
+            GetWindowThreadProcessId(request.Source,out uint pid);
+            if(pid==request.SourcePid) ShowWindowAsync(request.Source,6);
         }
         return NativeOutcome.Unavailable;
     }
@@ -200,7 +225,8 @@ internal static class MediaIntegrations
 
     internal static IntPtr FindWindow(Provider provider,string title)
     {
-        var candidates=WindowsFor(provider).Where(w=>!IsMiniWindowTitle(w.Title)&&!IsMediaPopupTitle(w.Title)).ToArray();
+        var candidates=WindowsFor(provider).Where(w=>!IsMiniWindowTitle(w.Title)&&!IsMediaPopupTitle(w.Title)&&
+            !(provider==Provider.Spotify && IsCompactTopmost(w.Handle))).ToArray();
         var match=candidates.Where(c=>TitleMatches(c.Title,title)).ToArray();
         if(match.Length==1) return match[0].Handle;
         return candidates.Length==1?candidates[0].Handle:IntPtr.Zero;
@@ -561,19 +587,22 @@ internal static class MediaIntegrations
         bool browser=IsChromium(provider);
         try
         {
-            var existing=WindowsFor(provider).Where(w=>IsMiniWindowTitle(w.Title)).ToArray();
+            var existing=WindowsFor(provider).Where(w=>IsMiniWindowTitle(w.Title) ||
+                (provider==Provider.Spotify && IsCompactTopmost(w.Handle))).ToArray();
             if(existing.Length==1 && provider==Provider.Spotify)
             {
                 token.ThrowIfCancellationRequested();
                 if(IsIconic(existing[0].Handle)) ShowWindowAsync(existing[0].Handle,9);
-                if(SetForegroundWindow(existing[0].Handle))
-                    return MinimizeSpotifyMain(FindWindow(provider,title),existing[0].Handle,token);
+                // The player already exists: failure to gain foreground is
+                // not a reason to open a second player or the source fallback.
+                SetForegroundWindow(existing[0].Handle);
+                return MinimizeSpotifyMain(FindWindow(provider,title),existing[0].Handle,token);
             }
             var hwnd=FindWindow(provider,title);
             if(hwnd==IntPtr.Zero) return "No unique visible source window.";
             request.Source=hwnd;
             GetWindowThreadProcessId(hwnd,out request.SourcePid);
-            request.WasMinimized=browser && IsIconic(hwnd);
+            request.WasMinimized=(browser||provider==Provider.Spotify) && IsIconic(hwnd);
             token.ThrowIfCancellationRequested();
             if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before browser activation");
             if(IsIconic(hwnd))
@@ -584,7 +613,7 @@ internal static class MediaIntegrations
             }
             // A browser must be activated before reading the transient toolbar
             // tree; doing this once avoids stale inactive accessibility nodes.
-            if(browser)
+            if(browser||provider==Provider.Spotify)
             {
                 token.ThrowIfCancellationRequested();
                 if(BrowserIntentChanged(request)) return Interrupted(request,"before foreground activation");
@@ -594,12 +623,24 @@ internal static class MediaIntegrations
                 { token.ThrowIfCancellationRequested(); Thread.Sleep(40); }
                 if(!SameWindowFamily(GetForegroundWindow(),hwnd)) return "Browser foreground activation not confirmed.";
                 request.Activated=true;
-                Thread.Sleep(150);
+                Thread.Sleep(provider==Provider.Spotify?250:150);
                 if(BrowserIntentChanged(request)) return Interrupted(request,"after foreground activation");
             }
             var root=AutomationElement.FromHandle(hwnd);
             if(root==null) return "Source window exposes no accessibility root.";
             var buttons=FindButtons(root,token);
+            // Restore/activation can replace the accessibility tree. A short
+            // bounded refresh is preferable to immediately launching fallback.
+            for(int i=0;i<3 && (browser||provider==Provider.Spotify) &&
+                !buttons.Any(b=>Named(b,n=>IsNativeControlName(provider,n)) ||
+                    (browser&&Named(b,IsMediaToolbarName)));i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if(BrowserIntentChanged(request)) return Interrupted(request,"waiting for source controls");
+                Thread.Sleep(100);
+                var freshRoot=AutomationElement.FromHandle(hwnd);
+                if(freshRoot!=null) { root=freshRoot; buttons=FindButtons(root,token); }
+            }
             bool matchingWindow=TitleMatches(root.Current.Name,title);
             var candidates=buttons.Where(b=>Named(b,n=>IsNativeControlName(provider,n))).ToArray();
             if(candidates.Length==1 && (!IsBrowser(provider)||matchingWindow||
@@ -607,12 +648,20 @@ internal static class MediaIntegrations
             {
                 if(browser && BrowserIntentChanged(request)) return Interrupted(request,"before direct PiP action");
                 var before=provider==Provider.Spotify?WindowsFor(provider).Select(w=>w.Handle).ToHashSet():new HashSet<IntPtr>();
-                if(browser && request.WasMinimized) request.BeforePip=VisibleProcessWindows(hwnd);
-                if((browser && (ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
-                    ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false))) ||
-                    (!browser || !BrowserIntentChanged(request)) && Invoke(candidates[0],hwnd,pointerAtRequest,token,false,!browser))
+                if(browser) request.BeforePip=VisibleProcessWindows(hwnd);
+                bool opened=provider==Provider.Spotify
+                    ? (ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false) ||
+                        ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
+                        Invoke(candidates[0],hwnd,pointerAtRequest,token,false,false))
+                    : (browser && (ActivateFocusedButton(candidates[0],hwnd,pointerAtRequest,token) ||
+                        ClickVerified(candidates[0],hwnd,pointerAtRequest,token,false))) ||
+                        (!browser || !BrowserIntentChanged(request)) && Invoke(candidates[0],hwnd,pointerAtRequest,token,false,!browser);
+                if(opened)
+                {
+                    request.NativeCommandSent=true;
                     return provider==Provider.Spotify?FinishSpotify(hwnd,before,token):Requested+" (visible native button).";
-                return "Native button found, but neither an accessibility action nor a verified click was available."+ControlHints(candidates);
+                }
+                return $"Native button found but could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}."+ControlHints(candidates);
             }
             if(!IsChromium(provider))
                 return $"Native button not uniquely available ({buttons.Count} accessible buttons, {candidates.Length} matches; matching media title: {matchingWindow})."+ControlHints(buttons);
@@ -630,9 +679,8 @@ internal static class MediaIntegrations
             // transient toolbar bubble. Prefer a verified physical click, as
             // used for Spotify, and never toggle the toolbar a second time
             // after a click has been sent. An already-expanded menu is reused.
-            bool expanded=toolbars[0].TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out var expandedPattern) &&
-                expandedPattern is ExpandCollapsePattern expansion &&
-                expansion.Current.ExpandCollapseState==ExpandCollapseState.Expanded;
+            bool expanded=buttons.Any(b=>Named(b,n=>IsNativeControlName(provider,n))) ||
+                VisibleProcessWindows(hwnd).Any(h=>h!=hwnd && IsMediaPopupTitle(WindowTitle(h)));
             _clickDiagnostic=_keyboardDiagnostic="not attempted";
             string toolbarAction=expanded?"already expanded":"verified focused keyboard action";
             if(!expanded && !ActivateFocusedButton(toolbars[0],hwnd,pointerAtRequest,token))
@@ -709,15 +757,31 @@ internal static class MediaIntegrations
                 if(choices.Count==1)
                 {
                     if(BrowserIntentChanged(request)) return Interrupted(request,"before PiP activation");
-                    if(request.WasMinimized) request.BeforePip=VisibleProcessWindows(hwnd);
+                    request.BeforePip=VisibleProcessWindows(hwnd);
                     if(ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
                         (!BrowserIntentChanged(request) && ClickVerified(choices[0],hwnd,pointerAtRequest,token,false)) ||
                         (!BrowserIntentChanged(request) && Invoke(choices[0],hwnd,pointerAtRequest,token,false,false)))
+                    {
+                        request.NativeCommandSent=true;
                         return Requested+" (matching media-toolbar card; toolbar via "+toolbarAction+").";
+                    }
                     if(BrowserIntentChanged(request)) return Interrupted(request,"during PiP activation");
                     return $"Matching PiP control found but could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
+                if(attempt==4 && toolbarAction=="accessibility action" && seenRoots==1 && seenPip==0 &&
+                    !BrowserIntentChanged(request) && fresh!=null)
+                {
+                    var freshToolbar=FindButtons(fresh,token).Where(b=>Named(b,IsMediaToolbarName)).ToArray();
+                    bool popupVisible=VisibleProcessWindows(hwnd).Any(h=>h!=hwnd &&
+                        (!beforePopup.Contains(h)||IsMediaPopupTitle(WindowTitle(h))));
+                    // Do not toggle a popup which might already be open.
+                    if(!popupVisible && freshToolbar.Length==1 &&
+                        freshToolbar[0].TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out var state) &&
+                        state is ExpandCollapsePattern menu && menu.Current.ExpandCollapseState==ExpandCollapseState.Collapsed &&
+                        ActivateFocusedButton(freshToolbar[0],hwnd,pointerAtRequest,token))
+                        toolbarAction="verified keyboard retry";
+                }
             }
             return $"Media toolbar requested via {toolbarAction}; inspected up to {seenRoots} accessibility roots and {seenPip} PiP candidates, but no unique matching card. Media title: {title}."+
                 toolbarDiagnostics+string.Join(" ",hints.Distinct().Take(4))+ControlHints(FindButtons(root,token));
@@ -728,6 +792,34 @@ internal static class MediaIntegrations
 
     internal static bool IsFloatingVideoTitle(string title)
         => NormalName(title)=="picture in picture";
+
+    private static bool IsNativeVideoWindow(IntPtr h,NativeRequest request)
+    {
+        GetWindowThreadProcessId(h,out uint pid);
+        return h!=request.Source && pid==request.SourcePid && IsWindowVisible(h) &&
+            !IsIconic(h) && (GetWindowLong(h,-20)&8)!=0 && IsFloatingVideoTitle(WindowTitle(h));
+    }
+
+    private static string WaitForNativePlayer(Provider provider,NativeRequest request)
+    {
+        if(request.BeforePip==null||request.SourcePid==0) return "Native player verification unavailable.";
+        // Positive confirmation is separate from UIA reporting an input
+        // request. The old cleanup delay is retained for stability.
+        var clock=Stopwatch.StartNew();
+        while(clock.ElapsedMilliseconds<1600)
+        {
+            var candidates=VisibleProcessWindows(request.Source)
+                .Where(h=>!request.BeforePip.Contains(h)&&IsNativeVideoWindow(h,request)).ToArray();
+            if(candidates.Length==1)
+            {
+                request.ConfirmedPlayer=candidates[0];
+                return $"Native PiP window verified ({clock.ElapsedMilliseconds} ms).";
+            }
+            if(candidates.Length>1) return "Multiple PiP windows; no automatic fallback or cleanup.";
+            Thread.Sleep(40);
+        }
+        return "Native command sent, but PiP window not verified; automatic fallback suppressed to avoid duplicate players.";
+    }
 
     // Do not refocus the PiP, close the toolbar, send input, or minimize an
     // already-open browser. Only return a previously minimized source to its
@@ -774,7 +866,7 @@ internal static class MediaIntegrations
                     return "Browser left visible (PiP depends on its owner).";
                 if(PipSettled(now,firstSeen)) { ready=true; break; }
             }
-            Thread.Sleep(25);
+            Thread.Sleep(50);
         }
         if(!ready) return "Browser left visible (new PiP window not stably verified).";
         if(!SourceStillMatches() || IsIconic(main) || !IsPip(pip) ||
@@ -797,10 +889,10 @@ internal static class MediaIntegrations
         return IsIconic(main)?$"Previously minimized browser returned to minimized state (PiP settled at {settledMs} ms).":"Browser minimization not confirmed.";
     }
 
-    // A fast path is allowed only after at least 250ms since the command
-    // and 175ms of continuous observation of the same PiP HWND.
+    // Restore the previously user-verified timing rather than chase speed
+    // while activation itself is intermittent.
     internal static bool PipSettled(long elapsedMs,long firstSeenMs)
-        => firstSeenMs>=0 && elapsedMs>=250 && elapsedMs-firstSeenMs>=175;
+        => firstSeenMs>=0 && elapsedMs>=450 && elapsedMs-firstSeenMs>=350;
 
     private static HashSet<IntPtr> VisibleProcessWindows(IntPtr source)
     {

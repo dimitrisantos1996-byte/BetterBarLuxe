@@ -58,11 +58,11 @@ public class MediaIntegrationTests
         =>Assert.Equal(expected,MediaIntegrations.IsFloatingVideoTitle(name));
 
     [Theory]
-    [InlineData(249,0,false)]
-    [InlineData(250,75,true)]
-    [InlineData(250,76,false)]
-    [InlineData(774,600,false)]
-    [InlineData(775,600,true)]
+    [InlineData(449,0,false)]
+    [InlineData(450,100,true)]
+    [InlineData(450,101,false)]
+    [InlineData(900,600,false)]
+    [InlineData(950,600,true)]
     [InlineData(2000,-1,false)]
     public void Fast_cleanup_requires_minimum_age_and_stable_pip(long elapsed,long firstSeen,bool expected)
         =>Assert.Equal(expected,MediaIntegrations.PipSettled(elapsed,firstSeen));
