@@ -120,6 +120,7 @@
                                                    PreviewMouseLeftButtonDown="Items_PreviewDown"
                                                    PreviewMouseMove="Items_PreviewMove"/>
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding PositionSummary}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                         <TextBlock Text="{Binding Description}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                    FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -132,6 +133,7 @@
                                                Click="MoveItemDown_Click" ToolTip="Move down" Margin="0,0,8,0"/>
                                     <ui:Button Icon="{ui:SymbolIcon Edit24}" Content="Edit"
                                                Click="EditItem_Click" Margin="0,0,8,0"/>
+                                    <ui:Button Appearance="Transparent" Content="Position" Click="PositionItem_Click" Margin="0,0,6,0"/>
                                     <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Copy24}"
                                                Click="CloneItem_Click" ToolTip="Clone" Margin="0,0,8,0"/>
                                     <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Delete24}"

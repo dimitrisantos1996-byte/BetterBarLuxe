@@ -18,6 +18,19 @@ namespace BetterBarApp.Models;
 public abstract partial class BarItem : ObservableObject
 {
     [ObservableProperty] private string _typeKey     = string.Empty;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]
+    private ItemPositionAnchor _positionAnchor;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]
+    private int _positionOffset;
+
+    [JsonIgnore]
+    public bool HasPositionOverride => PositionAnchor is ItemPositionAnchor.Start or ItemPositionAnchor.Center or ItemPositionAnchor.End;
+
+    [JsonIgnore]
+    public string PositionSummary => HasPositionOverride
+        ? $"Locked · {PositionAnchor} · {PositionOffset:+0;-0;0} px"
+        : "Position: automatic / existing item settings";
+
     private string _displayName = "New Item";
     public string DisplayName
     {

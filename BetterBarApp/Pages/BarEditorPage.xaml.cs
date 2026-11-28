@@ -144,6 +144,12 @@ public partial class BarEditorPage : Page
             SettingsWindow.Navigate(ItemPages.PageTypeFor(item), new ItemEditContext(_def, item));
     }
 
+    private void PositionItem_Click(object sender,RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BarItem item)
+            ItemPositionWindow.Open(_def,item,null,Window.GetWindow(this));
+    }
+
     private void CloneItem_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not BarItem item) return;
@@ -151,6 +157,9 @@ public partial class BarEditorPage : Page
         var clone = SettingsService.CloneItem(item);
         // Only one grow-to-fill item is honoured per panel, so a clone never inherits it.
         if (clone is IGrowToFillItem g) g.GrowToFill = false;
+        // A duplicate should not immediately collide with its original's new anchor.
+        clone.PositionAnchor=ItemPositionAnchor.Automatic;
+        clone.PositionOffset=0;
         // A copy is a separate widget: give it a fresh identity and its own quick-launch folder
         // rather than a second view of the original's shortcuts.
         QuickLaunchFolders.ResetForClone(clone);

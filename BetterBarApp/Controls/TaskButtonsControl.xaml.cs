@@ -740,7 +740,10 @@ public partial class TaskButtonsControl : UserControl
         var menu = BarItemMenu.Create(this, btn);
 
         if (Window.GetWindow(this) is PanelWindow pw)
+        {
             menu.Items.Add(BarItemMenu.MakeConfigureItem(this, pw.Definition, _item));
+            menu.Items.Add(BarItemMenu.MakePositionItem(this, pw.Definition, _item));
+        }
         BarItemMenu.AddBetterBarCommands(this, menu);   // BetterBar's items at the TOP
         menu.Items.Add(MakeSeparator());
         if (wb.Members.Count == 1) AddSystemCommands(menu, wb.Window);

@@ -67,6 +67,14 @@ internal static class BarItemMenu
         return mi;
     }
 
+    public static MenuItem MakePositionItem(FrameworkElement owner,BarDefinition def,BarItem item)
+    {
+        var panel=Window.GetWindow(owner) as PanelWindow;
+        var menu=MakeItem(owner,"Item position…");
+        menu.Click+=(_,_)=>owner.Dispatcher.BeginInvoke(new Action(()=>ItemPositionWindow.Open(def,item,panel)));
+        return menu;
+    }
+
     /// <summary>Adds BetterBar's own items (Settings, Restart, Exit) — placed at the TOP of every bar-item menu.</summary>
     public static void AddBetterBarCommands(FrameworkElement owner, ContextMenu menu)
     {

@@ -175,6 +175,70 @@ public class BarItemsPanelDockTests
         });
     }
 
+    [Fact]
+    public void Universal_start_lock_resists_variable_preceding_items()
+    {
+        RunSta(() =>
+        {
+            var panel=new BarItemsPanel();
+            var variable=new Border { Width=100,Height=40 };
+            var locked=new Border { Width=40,Height=40 };
+            panel.Children.Add(variable); panel.Children.Add(locked);
+            BarItemsPanel.SetShrinkable(variable,true);
+            BarItemsPanel.SetPositionAnchor(locked,ItemPositionAnchor.Start);
+            BarItemsPanel.SetPositionOffset(locked,250);
+            MeasureAndArrange(panel,600,48);
+            Assert.Equal(250,VisualTreeHelper.GetOffset(locked).X,2);
+            variable.Width=400;
+            MeasureAndArrange(panel,600,48);
+            Assert.Equal(250,VisualTreeHelper.GetOffset(locked).X,2);
+            Assert.True(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(variable).Right<=250);
+        });
+    }
+
+    [Fact]
+    public void Universal_end_anchor_keeps_trailing_edge_as_content_grows()
+    {
+        RunSta(() =>
+        {
+            var panel=new BarItemsPanel();
+            var tray=new Border { Width=40,Height=40 };
+            panel.Children.Add(tray);
+            BarItemsPanel.SetPositionAnchor(tray,ItemPositionAnchor.End);
+            BarItemsPanel.SetPositionOffset(tray,20);
+            MeasureAndArrange(panel,600,48);
+            Assert.Equal(540,VisualTreeHelper.GetOffset(tray).X,2);
+            tray.Width=140;
+            MeasureAndArrange(panel,600,48);
+            Assert.Equal(440,VisualTreeHelper.GetOffset(tray).X,2);
+        });
+    }
+
+    [Fact]
+    public void Universal_center_offset_works_on_vertical_bars()
+    {
+        RunSta(() =>
+        {
+            var panel=new BarItemsPanel { ItemOrientation=Orientation.Vertical };
+            var item=new Border { Width=40,Height=40 };
+            panel.Children.Add(item);
+            BarItemsPanel.SetPositionAnchor(item,ItemPositionAnchor.Center);
+            BarItemsPanel.SetPositionOffset(item,-25);
+            MeasureAndArrange(panel,48,600);
+            Assert.Equal(255,VisualTreeHelper.GetOffset(item).Y,2);
+        });
+    }
+
+    [Fact]
+    public void Universal_anchor_settings_survive_clone_and_default_to_automatic()
+    {
+        var source=new ClockItem { PositionAnchor=ItemPositionAnchor.End,PositionOffset=25 };
+        var clone=Assert.IsType<ClockItem>(BetterBarApp.Services.SettingsService.CloneItem(source));
+        Assert.Equal(ItemPositionAnchor.End,clone.PositionAnchor);
+        Assert.Equal(25,clone.PositionOffset);
+        Assert.False(new ClockItem().HasPositionOverride);
+    }
+
     private static void MeasureAndArrange(BarItemsPanel panel, double width, double height)
     {
         panel.Measure(new System.Windows.Size(width, height));

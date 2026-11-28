@@ -329,7 +329,10 @@ public partial class LauncherControl : UserControl
         var menu = BarItemMenu.Create(this, placementTarget);
 
         if (Window.GetWindow(this) is PanelWindow pw)
+        {
             menu.Items.Add(BarItemMenu.MakeConfigureItem(this, pw.Definition, _item));
+            menu.Items.Add(BarItemMenu.MakePositionItem(this, pw.Definition, _item));
+        }
         BarItemMenu.AddBetterBarCommands(this, menu);     // BetterBar's items at the TOP
         menu.Items.Add(BarItemMenu.MakeSeparator(this));
 

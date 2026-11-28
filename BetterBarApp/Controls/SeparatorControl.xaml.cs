@@ -30,7 +30,7 @@ public partial class SeparatorControl : UserControl
             Line.Margin = new Thickness(6, 0, 6, 0);
         }
 
-        if (_item.GrowToFill && !_item.LockPosition)
+        if (_item.GrowToFill && !_item.LockPosition && !_item.HasPositionOverride)
         {
             // Panel gives this a star column; fill it. The line (if visible) is
             // centered in the filled space — invisible + grow = a pure spacer.

@@ -44,6 +44,19 @@ public sealed class BarItemsPanel : Panel
     public static double GetLockedPosition(UIElement element) =>
         (double)element.GetValue(LockedPositionProperty);
 
+    public static readonly DependencyProperty PositionAnchorProperty = DependencyProperty.RegisterAttached(
+        "PositionAnchor", typeof(ItemPositionAnchor), typeof(BarItemsPanel),
+        new FrameworkPropertyMetadata(ItemPositionAnchor.Automatic,
+            FrameworkPropertyMetadataOptions.AffectsParentMeasure | FrameworkPropertyMetadataOptions.AffectsParentArrange));
+    public static void SetPositionAnchor(UIElement e, ItemPositionAnchor value) => e.SetValue(PositionAnchorProperty,value);
+    public static ItemPositionAnchor GetPositionAnchor(UIElement e) => (ItemPositionAnchor)e.GetValue(PositionAnchorProperty);
+
+    public static readonly DependencyProperty PositionOffsetProperty = DependencyProperty.RegisterAttached(
+        "PositionOffset", typeof(int), typeof(BarItemsPanel),
+        new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsParentMeasure | FrameworkPropertyMetadataOptions.AffectsParentArrange));
+    public static void SetPositionOffset(UIElement e,int value) => e.SetValue(PositionOffsetProperty,value);
+    public static int GetPositionOffset(UIElement e) => (int)e.GetValue(PositionOffsetProperty);
+
     private double[] _naturals = [];
 
     /// <summary>
@@ -142,6 +155,9 @@ public sealed class BarItemsPanel : Panel
 
     private static LayoutPlan Solve(UIElementCollection children, double[] naturals, double main)
     {
+        if (double.IsFinite(main) && main > 0 && children.Cast<UIElement>().Any(x => IsExplicitAnchor(GetPositionAnchor(x))))
+            return SolveWithItemAnchors(children,naturals,main);
+
         // A normal bar takes the exact existing layout route, with zero
         // behavioural change for items that have no position locks.
         if (!double.IsInfinity(main) && !double.IsNaN(main) && main > 0 &&
@@ -150,6 +166,113 @@ public sealed class BarItemsPanel : Panel
             return SolveWithLockedSeparators(children, naturals, main);
 
         return SolveNormal(children, naturals, main);
+    }
+
+    private static bool IsExplicitAnchor(ItemPositionAnchor a) =>
+        a is ItemPositionAnchor.Start or ItemPositionAnchor.Center or ItemPositionAnchor.End;
+
+    /// <summary>Resolve universal anchors independently of the order of locked items.
+    /// Reserve their slots before distributing ordinary flow into the gaps.
+    /// Legacy-only bars continue to use the old solver unchanged.</summary>
+    private static LayoutPlan SolveWithItemAnchors(UIElementCollection children,double[] naturals,double main)
+    {
+        int n=children.Count;
+        var lengths=new double[n];
+        var offsets=new double[n];
+        var legacy=SolveNormal(children,naturals,main);
+        var anchors=new List<(int Index,ItemPositionAnchor Side,double Reference,double Start,double Size)>();
+        for (int i=0;i<n;i++)
+        {
+            var child=children[i];
+            var side=GetPositionAnchor(child);
+            double size=Math.Min(main,Math.Max(0,naturals[i]));
+            double reference;
+            if (IsExplicitAnchor(side))
+            {
+                int offset=GetPositionOffset(child);
+                reference=side switch
+                {
+                    ItemPositionAnchor.Start => Math.Clamp((double)offset,0,main),
+                    ItemPositionAnchor.End => Math.Clamp(main-Math.Max(0,(double)offset),0,main),
+                    _ => Math.Clamp(main/2+offset,0,main)
+                };
+            }
+            else if (double.IsFinite(GetLockedPosition(child)) && GetLockedPosition(child)>=0)
+            {
+                side=ItemPositionAnchor.Start;
+                reference=Math.Clamp(GetLockedPosition(child),0,main);
+            }
+            else if (GetDock(child)!=StartButtonDock.Flow)
+            {
+                // Preserve the legacy solver's placement for docked Start controls.
+                side=ItemPositionAnchor.Start;
+                reference=Math.Clamp(legacy.Offsets[i],0,main);
+            }
+            else continue;
+            double requested=side switch
+            {
+                ItemPositionAnchor.End => reference-size,
+                ItemPositionAnchor.Center => reference-size/2,
+                _ => reference
+            };
+            anchors.Add((i,side,reference,Math.Clamp(requested,0,main-size),size));
+        }
+        // Reference, not current content width, determines ordering. An expanding
+        // end-anchored tray cannot jump ahead of another anchor as it grows.
+        anchors=anchors.OrderBy(a=>a.Reference).ThenBy(a=>a.Index).ToList();
+        double cursor=0;
+        for(int k=0;k<anchors.Count;k++)
+        {
+            var a=anchors[k];
+            double nextBoundary=main;
+            if(k+1<anchors.Count)
+            {
+                var next=anchors[k+1];
+                // Reserve the next anchor's requested slot if possible; at a
+                // collision use its reference as the boundary rather than overlap.
+                nextBoundary=Math.Clamp(Math.Max(a.Reference,next.Start),cursor,main);
+            }
+            double start=Math.Clamp(a.Start,cursor,main);
+            double end=Math.Min(main,start+a.Size);
+            if(a.Side==ItemPositionAnchor.End)
+            {
+                end=Math.Clamp(a.Reference,cursor,main);
+                start=Math.Max(cursor,end-a.Size);
+            }
+            else if(a.Side==ItemPositionAnchor.Center)
+            {
+                // Keep the midpoint when there is room on both sides.
+                double radius=Math.Max(0,Math.Min(a.Size/2,Math.Min(a.Reference-cursor,nextBoundary-a.Reference)));
+                if(radius>0) { start=a.Reference-radius; end=a.Reference+radius; }
+                else { start=Math.Clamp(a.Start,cursor,main); end=Math.Min(main,start+a.Size); }
+            }
+            start=Math.Min(start,nextBoundary);
+            end=Math.Clamp(end,start,nextBoundary);
+            offsets[a.Index]=start;
+            lengths[a.Index]=end-start;
+            cursor=end;
+        }
+
+        // Each ordinary item belongs to the gap before the next anchor in
+        // list order (or after the preceding anchor if there is no next).
+        // Reordering in Settings changes its region without changing anchor coordinates.
+        var anchorIndex=anchors.Select((a,k)=>(a.Index,k)).ToDictionary(x=>x.Index,x=>x.k);
+        var gaps=Enumerable.Range(0,anchors.Count+1).Select(_=>new List<int>()).ToArray();
+        int nextGap=anchors.Count;
+        for(int i=n-1;i>=0;i--)
+        {
+            if(anchorIndex.TryGetValue(i,out int k)) nextGap=k;
+            else gaps[nextGap].Insert(0,i);
+        }
+        // Trailing flow uses the last physical gap, which is consistent with
+        // the normal list order for ordinary layouts.
+        for(int k=0;k<gaps.Length;k++)
+        {
+            double start=k==0?0:offsets[anchors[k-1].Index]+lengths[anchors[k-1].Index];
+            double end=k==anchors.Count?main:offsets[anchors[k].Index];
+            PlaceFlow(children,naturals,gaps[k],start,Math.Max(0,end-start),lengths,offsets);
+        }
+        return new LayoutPlan(lengths,offsets,main);
     }
 
     private static LayoutPlan SolveNormal(UIElementCollection children, double[] naturals, double main)
