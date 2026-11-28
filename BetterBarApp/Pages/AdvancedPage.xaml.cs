@@ -55,7 +55,7 @@ public partial class AdvancedPage : Page
         if(sender is FrameworkElement button) button.IsEnabled=false;
         try
         {
-            var manager=await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var manager=await global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             var session=manager.GetCurrentSession();
             MediaIntegrationStatus.Text=session==null?"No active Windows media session.":
                 MediaIntegrations.Describe(session.SourceAppUserModelId);
