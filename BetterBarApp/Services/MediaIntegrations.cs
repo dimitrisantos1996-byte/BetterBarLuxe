@@ -13,8 +13,8 @@ using Windows.Media.Control;
 namespace BetterBarApp.Services;
 
 /// <summary>Optional, click-only native handoff. No hooks, browser debugging,
-/// injected scripts, simulated keys or persistent processes. A verified control
-/// may receive a single explicit user-requested click. Ambiguity falls
+/// injected scripts or persistent processes. A verified control may receive
+/// an explicit user-requested click or keyboard activation. Ambiguity falls
 /// back to the BBL media session player.</summary>
 internal static class MediaIntegrations
 {
@@ -22,6 +22,8 @@ internal static class MediaIntegrations
     internal static string LastStatus { get; private set; }="No native integration attempted yet.";
     private static bool _busy;
     private static Task<string>? _nativeWork;
+    // Used only by the single serialized native worker.
+    private static string _clickDiagnostic="",_keyboardDiagnostic="";
     private const string Requested="Native open requested";
     private static bool IsBrowser(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Firefox or Provider.Brave;
     private static bool IsChromium(Provider p)=>p is Provider.Xenon or Provider.Chrome or Provider.Edge or Provider.Brave;
@@ -157,7 +159,7 @@ internal static class MediaIntegrations
 
     internal static IntPtr FindWindow(Provider provider,string title)
     {
-        var candidates=WindowsFor(provider).Where(w=>!IsMiniWindowTitle(w.Title)).ToArray();
+        var candidates=WindowsFor(provider).Where(w=>!IsMiniWindowTitle(w.Title)&&!IsMediaPopupTitle(w.Title)).ToArray();
         var match=candidates.Where(c=>TitleMatches(c.Title,title)).ToArray();
         if(match.Length==1) return match[0].Handle;
         return candidates.Length==1?candidates[0].Handle:IntPtr.Zero;
@@ -300,47 +302,55 @@ internal static class MediaIntegrations
     // but no InvokePattern (Spotify's Open Miniplayer is one example).
     // Only after the explicit artwork/test click, use the element's live hit
     // target, with foreground, pointer and identity checks. No guessed pixels.
+    private static bool ClickFailed(string reason) { _clickDiagnostic=reason; return false; }
+
     private static bool ClickVerified(AutomationElement button,IntPtr source,POINT original,CancellationToken token)
     {
+        _clickDiagnostic="not attempted";
         try
         {
             token.ThrowIfCancellationRequested();
-            if(!GetCursorPos(out var before) || !Near(before,original) || (GetAsyncKeyState(1)&0x8000)!=0 ||
-                (GetAsyncKeyState(2)&0x8000)!=0 || (GetAsyncKeyState(4)&0x8000)!=0) return false;
+            if(!GetCursorPos(out var before) || !Near(before,original)) return ClickFailed("pointer moved since request");
+            if((GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0 ||
+                (GetAsyncKeyState(4)&0x8000)!=0) return ClickFailed("mouse button held");
             if(!SameWindowFamily(GetForegroundWindow(),source))
             {
-                if(!SetForegroundWindow(source)) return false;
-                Thread.Sleep(100);
+                if(!SetForegroundWindow(source)) return ClickFailed("foreground activation refused");
             }
-            if(!SameWindowFamily(GetForegroundWindow(),source) ||
-                !button.Current.IsEnabled || button.Current.IsOffscreen) return false;
+            for(int i=0;i<8&&!SameWindowFamily(GetForegroundWindow(),source);i++)
+            { token.ThrowIfCancellationRequested(); Thread.Sleep(40); }
+            if(!SameWindowFamily(GetForegroundWindow(),source)) return ClickFailed("browser did not gain foreground");
+            if(!button.Current.IsEnabled || button.Current.IsOffscreen) return ClickFailed("control disabled or offscreen");
             Point point;
             if(!button.TryGetClickablePoint(out point))
             {
                 var bounds=button.Current.BoundingRectangle;
-                if(bounds.IsEmpty || bounds.Width<=0 || bounds.Height<=0) return false;
+                if(bounds.IsEmpty || bounds.Width<=0 || bounds.Height<=0) return ClickFailed("no usable accessibility bounds");
                 point=new Point(bounds.Left+bounds.Width/2,bounds.Top+bounds.Height/2);
             }
-            if(!double.IsFinite(point.X)||!double.IsFinite(point.Y)) return false;
+            if(!double.IsFinite(point.X)||!double.IsFinite(point.Y)) return ClickFailed("invalid clickable point");
             var target=new POINT{X=(int)Math.Round(point.X),Y=(int)Math.Round(point.Y)};
-            if(!SameWindowFamily(WindowFromPoint(target),source)) return false;
+            if(!SameWindowFamily(WindowFromPoint(target),source)) return ClickFailed("click point covered by another window");
             // UIA must confirm the exact element (or its descendant), not just
             // a window belonging to the same browser process.
             var hit=AutomationElement.FromPoint(point);
-            if(hit==null || !IsWithin(hit,button)) return false;
+            if(hit==null || !IsWithin(hit,button))
+                return ClickFailed("accessibility hit-test did not identify the target button"+(hit==null?"":" ("+hit.Current.ControlType.ProgrammaticName+")"));
             token.ThrowIfCancellationRequested();
-            if(!GetCursorPos(out before)||!Near(before,original) || (GetAsyncKeyState(1)&0x8000)!=0) return false;
-            if(!SetCursorPos(target.X,target.Y)) return false;
+            if(!GetCursorPos(out before)||!Near(before,original) || (GetAsyncKeyState(1)&0x8000)!=0) return ClickFailed("pointer or button state changed");
+            if(!SetCursorPos(target.X,target.Y)) return ClickFailed("cursor positioning refused");
             try
             {
                 token.ThrowIfCancellationRequested();
                 if(!GetCursorPos(out var current)||!Near(current,target)||
-                    !SameWindowFamily(GetForegroundWindow(),source)||!SameWindowFamily(WindowFromPoint(target),source)) return false;
-                var events=new[]{new INPUT{Type=0,Mouse=new MOUSEINPUT{Flags=2}},
-                                 new INPUT{Type=0,Mouse=new MOUSEINPUT{Flags=4}}};
+                    !SameWindowFamily(GetForegroundWindow(),source)||!SameWindowFamily(WindowFromPoint(target),source)) return ClickFailed("target changed before click");
+                var events=new[]{new INPUT{Type=0,Data=new INPUTUNION{Mouse=new MOUSEINPUT{Flags=2}}},
+                                 new INPUT{Type=0,Data=new INPUTUNION{Mouse=new MOUSEINPUT{Flags=4}}}};
                 uint sent=SendInput(2,events,Marshal.SizeOf<INPUT>());
                 if(sent==1) SendInput(1,new[]{events[1]},Marshal.SizeOf<INPUT>());
-                return sent==2;
+                if(sent!=2) return ClickFailed("Windows refused mouse input");
+                _clickDiagnostic="click sent";
+                return true;
             }
             finally
             {
@@ -348,7 +358,51 @@ internal static class MediaIntegrations
             }
         }
         catch(OperationCanceledException) { throw; }
-        catch { return false; }
+        catch(Exception ex) { return ClickFailed(ex.GetType().Name); }
+    }
+
+    // Chromium's native Views toolbar may expose Invoke but no useful mouse
+    // hit-test. Focus the named button and verify exact accessibility focus
+    // before pressing Space. Never send shortcuts to a page or address bar.
+    private static bool ActivateFocusedButton(AutomationElement button,IntPtr source,POINT original,CancellationToken token)
+    {
+        _keyboardDiagnostic="not attempted";
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if(!GetCursorPos(out var cursor)||!Near(cursor,original))
+            { _keyboardDiagnostic="pointer moved"; return false; }
+            if(new[]{1,2,4,0x10,0x11,0x12,0x5B,0x5C,0x20}.Any(key=>(GetAsyncKeyState(key)&0x8000)!=0))
+            { _keyboardDiagnostic="input already held"; return false; }
+            if(!SameWindowFamily(GetForegroundWindow(),source) || !button.Current.IsEnabled ||
+                button.Current.IsOffscreen || !button.Current.IsKeyboardFocusable)
+            { _keyboardDiagnostic="button not focusable in active source"; return false; }
+            button.SetFocus();
+            for(int i=0;i<5;i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var focus=AutomationElement.FocusedElement;
+                if(focus!=null && focus.Equals(button)) break;
+                Thread.Sleep(50);
+            }
+            token.ThrowIfCancellationRequested();
+            var focused=AutomationElement.FocusedElement;
+            if(focused==null || !focused.Equals(button) || !SameWindowFamily(GetForegroundWindow(),source) ||
+                !GetCursorPos(out cursor)||!Near(cursor,original))
+            { _keyboardDiagnostic="exact button focus could not be verified"; return false; }
+            if(new[]{1,2,4,0x10,0x11,0x12,0x5B,0x5C,0x20}.Any(key=>(GetAsyncKeyState(key)&0x8000)!=0))
+            { _keyboardDiagnostic="input changed"; return false; }
+            var events=new[]{
+                new INPUT{Type=1,Data=new INPUTUNION{Keyboard=new KEYBDINPUT{VirtualKey=0x20}}},
+                new INPUT{Type=1,Data=new INPUTUNION{Keyboard=new KEYBDINPUT{VirtualKey=0x20,Flags=2}}}
+            };
+            uint sent=SendInput(2,events,Marshal.SizeOf<INPUT>());
+            if(sent==1) SendInput(1,new[]{events[1]},Marshal.SizeOf<INPUT>());
+            _keyboardDiagnostic=sent==2?"Space sent to verified focused button":"Windows refused keyboard input";
+            return sent==2;
+        }
+        catch(OperationCanceledException) { throw; }
+        catch(Exception ex) { _keyboardDiagnostic=ex.GetType().Name; return false; }
     }
     private static bool Near(POINT a,POINT b)=>Math.Abs((long)a.X-b.X)<=3 && Math.Abs((long)a.Y-b.Y)<=3;
     private static bool IsWithin(AutomationElement hit,AutomationElement expected)
@@ -465,6 +519,15 @@ internal static class MediaIntegrations
             // Opening a popup requires the browser window to be in front.
             token.ThrowIfCancellationRequested();
             if(GetForegroundWindow()!=hwnd && !SetForegroundWindow(hwnd)) return "Could not activate browser to open its media toolbar.";
+            // Refresh toolbar element after activation; Chromium can recreate
+            // the accessibility provider when the window gains focus.
+            for(int i=0;i<8&&!SameWindowFamily(GetForegroundWindow(),hwnd);i++)
+            { token.ThrowIfCancellationRequested(); Thread.Sleep(40); }
+            if(!SameWindowFamily(GetForegroundWindow(),hwnd)) return "Browser foreground activation not confirmed.";
+            root=AutomationElement.FromHandle(hwnd);
+            if(root==null) return "Browser accessibility root disappeared after activation.";
+            toolbars=FindButtons(root,token).Where(b=>Named(b,IsMediaToolbarName)).ToArray();
+            if(toolbars.Length!=1) return "Media toolbar is no longer uniquely identifiable after activation.";
             var beforePopup=VisibleProcessWindows(hwnd);
             // UIA Invoke can report success without displaying Chromium's
             // transient toolbar bubble. Prefer a verified physical click, as
@@ -473,12 +536,19 @@ internal static class MediaIntegrations
             bool expanded=toolbars[0].TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out var expandedPattern) &&
                 expandedPattern is ExpandCollapsePattern expansion &&
                 expansion.Current.ExpandCollapseState==ExpandCollapseState.Expanded;
+            _clickDiagnostic=_keyboardDiagnostic="not attempted";
             string toolbarAction=expanded?"already expanded":"verified click";
             if(!expanded && !ClickVerified(toolbars[0],hwnd,pointerAtRequest,token))
             {
-                toolbarAction="accessibility action";
-                if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true)) return "Media toolbar has no supported invoke action or verified click.";
+                if(ActivateFocusedButton(toolbars[0],hwnd,pointerAtRequest,token)) toolbarAction="verified focused keyboard action";
+                else
+                {
+                    toolbarAction="accessibility action";
+                    if(!Invoke(toolbars[0],hwnd,pointerAtRequest,token,true))
+                        return $"Media toolbar could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
+                }
             }
+            string toolbarDiagnostics=$" Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
             int seenPip=0,seenRoots=0;
             var hints=new List<string>();
             for(int attempt=0;attempt<10;attempt++)
@@ -538,13 +608,15 @@ internal static class MediaIntegrations
                 }
                 if(choices.Count==1)
                 {
-                    if(Invoke(choices[0],hwnd,pointerAtRequest,token)) return Requested+" (matching media-toolbar card).";
-                    return "Matching PiP control found, but no accessibility action or verified click was available.";
+                    if(ClickVerified(choices[0],hwnd,pointerAtRequest,token) ||
+                        ActivateFocusedButton(choices[0],hwnd,pointerAtRequest,token) ||
+                        Invoke(choices[0],hwnd,pointerAtRequest,token)) return Requested+" (matching media-toolbar card).";
+                    return $"Matching PiP control found but could not activate. Mouse: {_clickDiagnostic}. Keyboard: {_keyboardDiagnostic}.";
                 }
                 if(choices.Count>1) return "Multiple PiP controls match the current media; no action taken.";
             }
             return $"Media toolbar requested via {toolbarAction}; inspected up to {seenRoots} accessibility roots and {seenPip} PiP candidates, but no unique matching card. Media title: {title}."+
-                string.Join(" ",hints.Distinct().Take(4))+ControlHints(FindButtons(root,token));
+                toolbarDiagnostics+string.Join(" ",hints.Distinct().Take(4))+ControlHints(FindButtons(root,token));
         }
         catch(OperationCanceledException) { return "Accessibility request timed out."; }
         catch(Exception ex) { return "Accessibility request failed: "+ex.GetType().Name; }
@@ -568,7 +640,14 @@ internal static class MediaIntegrations
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X,Y; }
     [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT
     { public int X,Y; public uint Data,Flags,Time; public UIntPtr ExtraInfo; }
-    [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint Type; public MOUSEINPUT Mouse; }
+    [StructLayout(LayoutKind.Sequential)] private struct KEYBDINPUT
+    { public ushort VirtualKey,Scan; public uint Flags,Time; public UIntPtr ExtraInfo; }
+    [StructLayout(LayoutKind.Explicit)] private struct INPUTUNION
+    {
+        [FieldOffset(0)] public MOUSEINPUT Mouse;
+        [FieldOffset(0)] public KEYBDINPUT Keyboard;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint Type; public INPUTUNION Data; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
