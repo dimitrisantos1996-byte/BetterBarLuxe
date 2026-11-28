@@ -17,12 +17,28 @@ public partial class AdvancedPage : Page
         HideTaskbarToggle.IsChecked = AppPrefs.HideNativeTaskbar;
         Start11CompatibilityToggle.IsChecked = AppPrefs.Start11CompatibilityPatch;
         MonitorMoveToggle.IsChecked = AppPrefs.MonitorMoveButton;
+        AdaptiveFullscreenToggle.IsChecked = AppPrefs.AdaptiveFullscreenPerformance;
+        CursorMonitorToggle.IsChecked = AppPrefs.OpenWindowsOnCursorMonitor;
         RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
         _renderModeReady = true;
         RefreshResources();
         RefreshStart11Status();
         RefreshQuickSettingsStatus();
         InitUpdateCard();
+    }
+
+    private void AdaptiveFullscreen_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.AdaptiveFullscreenPerformance = AdaptiveFullscreenToggle.IsChecked == true;
+        AppPrefs.Save();
+    }
+
+    private void CursorMonitor_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppPrefs.OpenWindowsOnCursorMonitor = CursorMonitorToggle.IsChecked == true;
+        AppPrefs.Save();
+        if (AppPrefs.OpenWindowsOnCursorMonitor) CursorWindowPlacement.Enable();
+        else CursorWindowPlacement.Disable();
     }
 
     private void RenderingMode_Changed(object sender, SelectionChangedEventArgs e)

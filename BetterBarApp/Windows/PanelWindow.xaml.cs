@@ -246,12 +246,23 @@ public partial class PanelWindow : AppBarWindow
         PanelBackdropCapture.SetStatus("Blur is off");
     }
 
+    internal bool IsPerformanceReduced => !_edgeHover && !IsMouseOver &&
+        !StartBarVisibility.IsOpen && AdaptivePerformance.IsFullscreenOn(_panel.MonitorNumber);
+
     private void MaintainCaptureBackdrop(int generation)
     {
         if (generation != _blurGeneration || !_blurSessionRunning ||
             !IsLoaded || !IsVisible || _hwnd == IntPtr.Zero)
             return;
 
+        // Keep the last good frame. Normal health/recovery resumes as soon as
+        // fullscreen ends or the user interacts with this panel.
+        if (IsPerformanceReduced)
+        {
+            UpdateBlurCaptureInterval();
+            return;
+        }
+        UpdateBlurCaptureInterval();
         long now = Environment.TickCount64;
 
         // Windows may silently drop WDA_EXCLUDEFROMCAPTURE on sleep/wake,
@@ -342,7 +353,7 @@ public partial class PanelWindow : AppBarWindow
         finally { _normalCaptureInFlight = false; }
 
         if (generation != _blurGeneration || !_blurSessionRunning ||
-            !_captureExcluded || !IsLoaded || !IsVisible || _hwnd != hwnd)
+            !_captureExcluded || !IsLoaded || !IsVisible || _hwnd != hwnd || IsPerformanceReduced)
             return;
         ApplyLiveBackdropFrame(frame, generation, Environment.TickCount64);
     }
@@ -529,7 +540,7 @@ public partial class PanelWindow : AppBarWindow
             StopAutoHideFrameSync();
             return;
         }
-        AlignBlurImageToDesktop();
+        if (!IsPerformanceReduced) AlignBlurImageToDesktop();
     }
 
     private void AlignBlurImageToDesktop()
@@ -566,6 +577,7 @@ public partial class PanelWindow : AppBarWindow
                 ? AutoHideBlurMotion.AdaptiveNormalIntervalMs(AppPrefs.TaskbarNormalBlurFps, _unchangedBlurFrames,
                     AppPrefs.RenderingMode != BblRenderingMode.Hardware)
                 : AutoHideBlurMotion.IdleCaptureMs;
+        if (IsPerformanceReduced) interval = Math.Max(interval, 500);
         var value = TimeSpan.FromMilliseconds(interval);
         if (_blurCaptureTimer.Interval != value) _blurCaptureTimer.Interval = value;
     }

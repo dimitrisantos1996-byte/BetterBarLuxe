@@ -166,6 +166,8 @@ public partial class AudioControlControl : UserControl
 
     private void OnTick(object? sender, EventArgs e)
     {
+        var interval = TimeSpan.FromMilliseconds(AdaptivePerformance.IsReducedFor(this) ? 200 : 40);
+        if (_timer.Interval != interval) _timer.Interval = interval;
         // Metering must never throw out of the timer — a transient COM hiccup shouldn't kill the bar.
         try
         {

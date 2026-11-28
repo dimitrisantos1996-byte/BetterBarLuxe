@@ -54,6 +54,7 @@ namespace BetterBarApp
             // Migrate saved search preferences; build indexes only when BBL's menu is used.
             MigrateStartButtons();
             if (AppPrefs.MonitorMoveButton) MonitorMoveService.Enable();
+            if (AppPrefs.OpenWindowsOnCursorMonitor) CursorWindowPlacement.Enable();
             StartBarVisibility.Enable();
 
             // BBL does not install its old intercepting Win-key hook. The calibrated
@@ -136,6 +137,7 @@ namespace BetterBarApp
 
         protected override void OnExit(ExitEventArgs e)
         {
+            try { CursorWindowPlacement.Disable(); } catch { }
             try { MonitorMoveService.Disable(); } catch { }
             try { WinKeyHook.Uninstall(); } catch { }
             try { StartBarVisibility.Disable(); } catch { }

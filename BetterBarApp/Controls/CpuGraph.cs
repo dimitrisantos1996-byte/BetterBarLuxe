@@ -1,3 +1,4 @@
+using BetterBarApp.Services;
 using System.Windows;
 using System.Windows.Media;
 using BetterBarApp.Models;
@@ -83,6 +84,8 @@ public sealed class CpuGraph : FrameworkElement
         {
             // Only diff two real RenderingTime values (never a sentinel — TimeSpan.MinValue overflows).
             if (_haveRendered && args.RenderingTime - _lastRenderTime < MinRenderInterval) return;
+            if (_haveRendered && args.RenderingTime - _lastRenderTime < TimeSpan.FromMilliseconds(250) &&
+                AdaptivePerformance.IsReducedFor(this)) return;
             _lastRenderTime = args.RenderingTime;
             _haveRendered = true;
         }
