@@ -65,6 +65,8 @@ internal static class MediaIntegrations
         Provider.Chrome=>AppPrefs.ChromeMediaIntegration, Provider.Edge=>AppPrefs.EdgeMediaIntegration,
         Provider.Firefox=>AppPrefs.FirefoxMediaIntegration, Provider.Brave=>AppPrefs.BraveMediaIntegration,_=>false
     };
+    private static bool CanProbeXenon(Provider p) =>
+        AppPrefs.XenonMediaIntegration && p is Provider.Xenon or Provider.Chrome;
     private static string? ProcessName(Provider p) => p switch
     {
         Provider.Spotify=>"Spotify",Provider.Xenon=>"xenon",Provider.Chrome=>"chrome",Provider.Edge=>"msedge",
@@ -84,7 +86,7 @@ internal static class MediaIntegrations
         try
         {
             var provider=Identify(session.SourceAppUserModelId);
-            if(action==MediaArtworkAction.Smart && Enabled(provider))
+            if(action==MediaArtworkAction.Smart && (Enabled(provider)||CanProbeXenon(provider)))
             {
                 // The bar can still be showing the previous session's title
                 // when Windows switches from Spotify to a browser (or vice versa).
@@ -122,7 +124,7 @@ internal static class MediaIntegrations
         try
         {
             var properties=await session.TryGetMediaPropertiesAsync();
-            if(Enabled(provider)) await AttemptNativeAsync(provider,properties.Title);
+            if(Enabled(provider)||CanProbeXenon(provider)) await AttemptNativeAsync(provider,properties.Title);
             else LastStatus=$"{provider}: no enabled native integration for this source.";
             return Describe(session.SourceAppUserModelId);
         }
@@ -146,26 +148,35 @@ internal static class MediaIntegrations
         GetCursorPos(out var pointerAtRequest);
         var request=new NativeRequest(pointerAtRequest,GetForegroundWindow()){MediaTitle=title};
         string bridgeStatus="";
-        if(provider==Provider.Xenon)
+        if(CanProbeXenon(provider))
         {
-            // Probe only a live Xenon process, without bringing its window
-            // forward. Older builds do not have a pipe and use the same UIA
-            // path as before. A lost reply after dispatch must not open twice.
-            var hwnd=FindWindow(provider,title);
-            uint pid=0;
-            if(hwnd!=IntPtr.Zero) GetWindowThreadProcessId(hwnd,out pid);
-            var native=await XenonPipBridge.TryEnterAsync(pid,title,token);
-            if(native==XenonPipBridge.Outcome.Accepted)
+            // Resolve the Windows media title to one browser process, not
+            // merely one window: several windows may belong to the same PID.
+            // Never send a command to a second browser after an ambiguous match.
+            var windows=WindowsFor(provider).Where(w=>!IsMiniWindowTitle(w.Title)&&!IsMediaPopupTitle(w.Title)).ToArray();
+            var candidates=windows.Select(w=>
             {
-                LastStatus="Xenon: direct native PiP command accepted; no browser activation requested.";
+                GetWindowThreadProcessId(w.Handle,out uint id);
+                return (Pid:id,TitleMatch:TitleMatches(w.Title,title));
+            }).Where(w=>w.Pid!=0).ToArray();
+            uint pid=ResolveNativeBrowserPid(candidates);
+            var native=await XenonPipBridge.TryEnterAsync(pid,title,token);
+            if(native.Outcome==XenonPipBridge.Outcome.Accepted)
+            {
+                LastStatus=$"Xenon: direct native PiP command accepted (Windows source: {provider}); no browser activation requested.";
                 return NativeOutcome.Requested;
             }
-            if(native==XenonPipBridge.Outcome.Indeterminate)
+            if(native.Outcome==XenonPipBridge.Outcome.Indeterminate)
             {
-                LastStatus="Xenon: direct native PiP reply not confirmed; duplicate activation suppressed.";
+                LastStatus=$"Xenon: direct native PiP reply not confirmed ({native.Detail}); duplicate activation suppressed.";
                 return NativeOutcome.Cancelled;
             }
-            bridgeStatus="Direct Xenon endpoint unavailable; ";
+            bridgeStatus=$"Direct Xenon endpoint unavailable ({native.Detail}); ";
+            if(!Enabled(provider))
+            {
+                LastStatus=$"{provider}: {bridgeStatus}accessibility integration disabled.";
+                return NativeOutcome.Unavailable;
+            }
         }
         var work=Task.Run(()=>TryNative(provider,title,request,token));
         _nativeWork=work;
@@ -236,6 +247,16 @@ internal static class MediaIntegrations
             return true;
         },IntPtr.Zero);
         return result;
+    }
+
+    internal static uint ResolveNativeBrowserPid(IEnumerable<(uint Pid,bool TitleMatch)> windows)
+    {
+        var candidates=windows.Where(w=>w.Pid!=0).ToArray();
+        var matching=candidates.Where(w=>w.TitleMatch).Select(w=>w.Pid).Distinct().ToArray();
+        if(matching.Length==1) return matching[0];
+        if(matching.Length>1) return 0;
+        var all=candidates.Select(w=>w.Pid).Distinct().ToArray();
+        return all.Length==1?all[0]:0;
     }
 
     internal static bool TitleMatches(string? window,string? media)

@@ -7,6 +7,24 @@ namespace BetterBarApp.Tests;
 
 public sealed class XenonPipBridgeTests
 {
+    [Theory]
+    [InlineData("chrome",true)]
+    [InlineData("XENON",true)]
+    [InlineData("msedge",false)]
+    [InlineData("chrome-helper",false)]
+    public void OnlyExpectedBrowserProcessNamesAreCandidates(string name,bool expected)
+        =>Assert.Equal(expected,XenonPipBridge.IsCandidateProcess(name));
+
+    [Fact]
+    public void BrowserPidResolutionUsesUniqueProcessNotUniqueWindow()
+    {
+        Assert.Equal(7u,MediaIntegrations.ResolveNativeBrowserPid(new[]{(7u,false),(7u,false)}));
+        Assert.Equal(7u,MediaIntegrations.ResolveNativeBrowserPid(new[]{(7u,true),(7u,true),(8u,false)}));
+        Assert.Equal(0u,MediaIntegrations.ResolveNativeBrowserPid(new[]{(7u,true),(8u,true)}));
+        Assert.Equal(0u,MediaIntegrations.ResolveNativeBrowserPid(new[]{(7u,false),(8u,false)}));
+        Assert.Equal(0u,MediaIntegrations.ResolveNativeBrowserPid(Array.Empty<(uint,bool)>()));
+    }
+
     [Fact]
     public void RequestIsBoundedAndEscapedAsSingleJsonLine()
     {

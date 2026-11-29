@@ -16,6 +16,12 @@ internal static class XenonPipBridge
     internal enum Outcome { Unavailable, Accepted, Indeterminate }
     internal const int MaxRequestBytes=4096, MaxResponseBytes=512;
     internal static string PipeName(uint pid)=>$"Xenon.NativePip.v1.{pid}";
+    // Xenon retains Chromium's executable basename and may also advertise
+    // Chrome's Windows media source ID. A verified per-PID Xenon endpoint,
+    // not the executable basename, proves the capability.
+    internal static bool IsCandidateProcess(string name) =>
+        string.Equals(name,"xenon",StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name,"chrome",StringComparison.OrdinalIgnoreCase);
     internal static byte[]? EncodeRequest(string title)
     {
         if(string.IsNullOrWhiteSpace(title)) return null;
@@ -44,23 +50,25 @@ internal static class XenonPipBridge
         catch(JsonException) { return Outcome.Indeterminate; }
     }
 
-    internal static async Task<Outcome> TryEnterAsync(uint pid,string title,CancellationToken token)
+    internal static async Task<(Outcome Outcome,string Detail)> TryEnterAsync(uint pid,string title,CancellationToken token)
     {
         var payload=EncodeRequest(title);
-        if(pid==0 || payload==null) return Outcome.Unavailable;
+        if(pid==0) return (Outcome.Unavailable,"no unambiguous browser process");
+        if(payload==null) return (Outcome.Unavailable,"missing or oversized media title");
         bool mayHaveSent=false;
         try
         {
             using var target=Process.GetProcessById(checked((int)pid));
             using var current=Process.GetCurrentProcess();
-            if(!string.Equals(target.ProcessName,"xenon",StringComparison.OrdinalIgnoreCase) ||
-                target.SessionId!=current.SessionId || target.HasExited) return Outcome.Unavailable;
+            if(!IsCandidateProcess(target.ProcessName) ||
+                target.SessionId!=current.SessionId || target.HasExited)
+                return (Outcome.Unavailable,"unexpected process or Windows session");
             using var pipe=new NamedPipeClientStream(".",PipeName(pid),PipeDirection.InOut,
                 PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
             await pipe.ConnectAsync(100,token).ConfigureAwait(false);
             // The PID in the name is not sufficient proof of server identity.
             if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out uint actual)||actual!=pid||
-                target.HasExited) return Outcome.Unavailable;
+                target.HasExited) return (Outcome.Unavailable,"pipe server PID verification failed");
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromMilliseconds(850));
             var ct=deadline.Token;
@@ -74,18 +82,28 @@ internal static class XenonPipBridge
             while(length<bytes.Length)
             {
                 int read=await pipe.ReadAsync(bytes.AsMemory(length,bytes.Length-length),ct).ConfigureAwait(false);
-                if(read==0) return Outcome.Indeterminate;
+                if(read==0) return (Outcome.Indeterminate,"endpoint closed without a complete reply");
                 int newline=Array.IndexOf(bytes,(byte)10,length,read);
                 length+=read;
-                if(newline>=0) return ParseResponse(new UTF8Encoding(false,true).GetString(bytes,0,newline));
+                if(newline>=0)
+                {
+                    var outcome=ParseResponse(new UTF8Encoding(false,true).GetString(bytes,0,newline));
+                    return (outcome,outcome switch
+                    {
+                        Outcome.Accepted=>"verified Xenon endpoint accepted",
+                        Outcome.Unavailable=>"verified Xenon endpoint declined or found ambiguous media",
+                        _=>"verified Xenon endpoint returned an invalid response"
+                    });
+                }
             }
-            return Outcome.Indeterminate;
+            return (Outcome.Indeterminate,"response exceeded size limit");
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or
             OperationCanceledException or TimeoutException or ArgumentException or InvalidOperationException or
             System.ComponentModel.Win32Exception)
         {
-            return mayHaveSent?Outcome.Indeterminate:Outcome.Unavailable;
+            return (mayHaveSent?Outcome.Indeterminate:Outcome.Unavailable,
+                (mayHaveSent?"after dispatch: ":"before dispatch: ")+ex.GetType().Name);
         }
     }
 
