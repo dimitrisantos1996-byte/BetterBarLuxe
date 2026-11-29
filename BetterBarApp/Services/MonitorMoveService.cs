@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Diagnostics;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -6,7 +8,8 @@ using Forms = System.Windows.Forms;
 namespace BetterBarApp.Services;
 
 /// <summary>Nonactivating native caption companions for exposed standard titlebars.
-/// Event-driven refresh, no injection, foreign subclassing or idle polling.</summary>
+/// Event-driven refresh; a bounded hover timer is used only for live Chromium
+/// PiP targets. No injection or foreign subclassing.</summary>
 public static class MonitorMoveService
 {
     private const uint ForegroundEvent = 3, DestroyEvent = 0x8001, HideEvent = 0x8003, LocationEvent = 0x800B;
@@ -15,6 +18,14 @@ public static class MonitorMoveService
     private static IntPtr _foregroundHook, _objectHook, _minimizeHook;
     private static readonly Dictionary<IntPtr, CaptionButton> Buttons = new();
     private static readonly Dictionary<IntPtr, CaptionSnapshot> Captions = new();
+    private static readonly Dictionary<IntPtr, PipTarget> PipTargets = new();
+    private sealed class PipTarget(uint pid, Rectangle frame)
+    {
+        internal readonly uint Pid=pid;
+        internal Rectangle Frame=frame;
+        internal readonly PipHoverState Hover=new();
+    }
+    private static DispatcherTimer? _pipHoverTimer;
     private sealed record CaptionSnapshot(uint Pid, uint Style, uint ExStyle, uint Dpi, bool Maximized, Size FrameSize, Rectangle Relative);
     private static readonly Queue<string> Log = new();
     private static string? _lastDiagnostic;
@@ -56,13 +67,14 @@ public static class MonitorMoveService
         _foregroundHook = _objectHook = _minimizeHook = IntPtr.Zero;
         HideButtons();
         Captions.Clear();
+        ClearPipTargets();
     }
 
     private static void DisplayChanged(object? sender, EventArgs e)
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.HasShutdownStarted)
-            dispatcher.BeginInvoke(new Action(() => { HideButtons(); Captions.Clear(); QueueRefresh(); }));
+            dispatcher.BeginInvoke(new Action(() => { HideButtons(); Captions.Clear(); ClearPipTargets(); QueueRefresh(); }));
     }
 
     internal static System.Windows.Media.Color ParseAppearanceColour(string value, string fallback)
@@ -104,6 +116,8 @@ public static class MonitorMoveService
             {
                 RemoveButton(hwnd);
                 Captions.Remove(hwnd);
+                PipTargets.Remove(hwnd);
+                UpdatePipTimer();
                 QueueRefresh();
             }
             else if ((evt is 0x8002 or 0x8004 or LocationEvent or 0x17) &&
@@ -153,11 +167,75 @@ public static class MonitorMoveService
         return frame.Width>0 && frame.Height>0;
     }
 
+    private static bool IsChromiumPip(IntPtr hwnd,bool topmost,out uint pid)
+    {
+        pid=0;
+        if(!topmost || GetAncestor(hwnd,2)!=hwnd) return false;
+        var title=new StringBuilder(128);
+        if(GetWindowText(hwnd,title,title.Capacity)==0 ||
+            !MediaIntegrations.IsFloatingVideoTitle(title.ToString())) return false;
+        GetWindowThreadProcessId(hwnd,out pid);
+        if(pid==0 || pid==(uint)Environment.ProcessId) return false;
+        try
+        {
+            using var process=Process.GetProcessById((int)pid);
+            return MonitorMovePolicy.IsChromiumPipProcess(process.ProcessName);
+        }
+        catch { return false; }
+    }
+
+    private static bool OverPip(IntPtr hwnd,Rectangle frame,Point cursor)
+    {
+        if(!frame.Contains(cursor)) return false;
+        var hit=WindowFromPoint(cursor);
+        return hit==hwnd || GetAncestor(hit,2)==hwnd ||
+            (Buttons.TryGetValue(hwnd,out var button) && hit==button.Handle);
+    }
+
+    private static void ClearPipTargets()
+    {
+        PipTargets.Clear();
+        UpdatePipTimer();
+    }
+
+    private static void UpdatePipTimer()
+    {
+        if(!_enabled || PipTargets.Count==0)
+        {
+            _pipHoverTimer?.Stop(); _pipHoverTimer=null;
+            return;
+        }
+        if(_pipHoverTimer!=null) return;
+        _pipHoverTimer=new DispatcherTimer(DispatcherPriority.Background)
+            { Interval=TimeSpan.FromMilliseconds(50) };
+        _pipHoverTimer.Tick+=(_,_)=>PollPipHover();
+        _pipHoverTimer.Start();
+    }
+
+    private static void PollPipHover()
+    {
+        // No scan of desktop windows on each tick. Only inspect the cursor
+        // and already identified PiP windows; suspend during a captured click.
+        if(!_enabled || _move!=null || _pressed!=null || !GetCursorPos(out var cursor)) return;
+        bool changed=false;
+        long now=Environment.TickCount64;
+        foreach(var (hwnd,target) in PipTargets.ToArray())
+        {
+            GetWindowThreadProcessId(hwnd,out uint pid);
+            if(pid!=target.Pid || !VisibleFrame(hwnd,out var frame))
+            { PipTargets.Remove(hwnd); RemoveButton(hwnd); changed=true; continue; }
+            target.Frame=frame;
+            changed|=target.Hover.Update(OverPip(hwnd,frame,cursor),cursor,now);
+        }
+        UpdatePipTimer();
+        if(changed) RefreshButtons();
+    }
+
     private static void RefreshButtons()
     {
         try
         {
-            if (Forms.Screen.AllScreens.Length < 2) { HideButtons(); return; }
+            if (Forms.Screen.AllScreens.Length < 2) { HideButtons(); ClearPipTargets(); return; }
             // Walk the actual Z order explicitly rather than assuming enumeration
             // order. Windows composes covered surfaces; bounding rectangles are
             // NOT opacity masks (transparent shell overlays can cover a display).
@@ -168,6 +246,9 @@ public static class MonitorMoveService
             var own = Buttons.Values.Select(b=>b.Handle).ToHashSet();
             var seen = new HashSet<IntPtr>();
             var liveWindows = new HashSet<IntPtr>();
+            var livePip=new HashSet<IntPtr>();
+            bool haveCursor=GetCursorPos(out var cursor);
+            long now=Environment.TickCount64;
             IntPtr previousNormal = IntPtr.Zero, previousTopmost = IntPtr.Zero;
             foreach (var hwnd in windows)
             {
@@ -178,19 +259,32 @@ public static class MonitorMoveService
                 else previousNormal = hwnd;
                 if (!VisibleFrame(hwnd,out var frame)) continue;
                 liveWindows.Add(hwnd);
-                if (TryTarget(hwnd,out var pid,out _,out var caption))
+                bool pip=IsChromiumPip(hwnd,topmost,out uint pid);
+                Rectangle caption=Rectangle.Empty;
+                if(pip)
+                {
+                    livePip.Add(hwnd);
+                    if(!PipTargets.TryGetValue(hwnd,out var target) || target.Pid!=pid)
+                        PipTargets[hwnd]=target=new PipTarget(pid,frame);
+                    target.Frame=frame;
+                    target.Hover.Update(haveCursor&&OverPip(hwnd,frame,cursor),cursor,now);
+                    if(!target.Hover.Visible) continue;
+                }
+                if (pip || TryTarget(hwnd,out pid,out _,out caption))
                 {
                     var screen = Forms.Screen.FromHandle(hwnd);
                     uint dpi = GetDpiForWindow(hwnd);
                     int size = Math.Clamp((int)Math.Round(22*(dpi==0?96:dpi)/96.0),18,64);
-                    var bounds = MonitorMovePolicy.ButtonBounds(caption,Rectangle.Intersect(frame,screen.Bounds),size);
+                    var visible=Rectangle.Intersect(frame,screen.Bounds);
+                    var bounds = pip ? MonitorMovePolicy.PipButtonBounds(frame,visible,dpi) :
+                        MonitorMovePolicy.ButtonBounds(caption,visible,size);
                     if (!bounds.IsEmpty)
                     {
-                        if (Buttons.TryGetValue(hwnd,out var button) && button.TargetPid!=pid)
+                        if (Buttons.TryGetValue(hwnd,out var button) && (button.TargetPid!=pid || button.IsPip!=pip))
                         { RemoveButton(hwnd); button=null; }
                         if (button == null)
                         {
-                            button = new CaptionButton { Target=hwnd, TargetPid=pid };
+                            button = new CaptionButton { Target=hwnd, TargetPid=pid, IsPip=pip };
                             ApplyAppearance(button);
                             Buttons[hwnd]=button;
                         }
@@ -220,8 +314,10 @@ public static class MonitorMoveService
             }
             foreach (var hwnd in Buttons.Keys.Where(h=>!seen.Contains(h)).ToArray()) RemoveButton(hwnd);
             foreach (var hwnd in Captions.Keys.Where(h=>!liveWindows.Contains(h)).ToArray()) Captions.Remove(hwnd);
+            foreach (var hwnd in PipTargets.Keys.Where(h=>!livePip.Contains(h)).ToArray()) PipTargets.Remove(hwnd);
+            UpdatePipTimer();
         }
-        catch (Exception ex) { Record("refresh failed: "+ex.GetType().Name); HideButtons(); }
+        catch (Exception ex) { Record("refresh failed: "+ex.GetType().Name); HideButtons(); ClearPipTargets(); }
     }
 
     private static IntPtr PreviousRealWindow(IntPtr hwnd,HashSet<IntPtr> companions)
@@ -436,7 +532,7 @@ public static class MonitorMoveService
         internal IntPtr Target, Predecessor;
         internal uint TargetPid;
         internal Rectangle Bounds;
-        internal bool Topmost;
+        internal bool Topmost, IsPip;
         internal Color Ink = Color.FromArgb(176,154,175);
         internal Color Background = Color.Transparent;
         private Size _surfaceSize;
@@ -468,7 +564,7 @@ public static class MonitorMoveService
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 // Optical alignment: raise the glyph about 3 DIPs without
                 // changing the already-working hit rectangle.
-                g.TranslateTransform(0,-h*0.12f);
+                if(!IsPip) g.TranslateTransform(0,-h*0.12f);
                 using var pen = new Pen(Ink,Math.Max(1.25f,w/15f));
                 g.DrawRectangle(pen,w*.17f,h*.23f,w*.49f,h*.54f);
                 g.DrawLine(pen,w*.42f,h*.5f,w*.84f,h*.5f);
@@ -580,6 +676,7 @@ public static class MonitorMoveService
     [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc,ref BitmapInfoHeader info,uint usage,out IntPtr pixels,IntPtr section,uint offset);
     [DllImport("user32.dll",SetLastError=true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr dest,ref Point position,ref Size size,IntPtr source,ref Point origin,uint key,ref BlendFunction blend,uint flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd,StringBuilder title,int max);
     [DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     private delegate void WinEventProc(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time);
@@ -613,8 +710,44 @@ public static class MonitorMoveService
     [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")] private static extern int DwmGetRect(IntPtr hwnd,uint attribute,out NativeRect value,int size);
 }
 
+// Pure hover policy, independent of desktop hooks and native windows.
+internal sealed class PipHoverState
+{
+    private bool _over;
+    private Point _lastPoint;
+    private long _lastActivity;
+    internal bool Visible { get; private set; }
+    internal bool Update(bool over,Point cursor,long now)
+    {
+        bool previous=Visible;
+        if(!over) { _over=false; Visible=false; }
+        else
+        {
+            if(!_over || cursor!=_lastPoint) _lastActivity=now;
+            _over=true;
+            Visible=now-_lastActivity<4000;
+        }
+        _lastPoint=cursor;
+        return previous!=Visible;
+    }
+}
+
 internal static class MonitorMovePolicy
 {
+    internal static bool IsChromiumPipProcess(string processName)
+        => processName.ToLowerInvariant() is "chrome" or "xenon" or "msedge" or "brave" or "vivaldi" or "opera" or "chromium";
+
+    internal static Rectangle PipButtonBounds(Rectangle frame,Rectangle visible,uint dpi)
+    {
+        // Chromium draws three controls in the upper-right video overlay.
+        // Reserve their row rather than using the native DWM caption metrics.
+        int Dip(int value)=>(int)Math.Round(value*(dpi==0?96:dpi)/96.0);
+        int size=Math.Clamp(Dip(22),18,64);
+        var bounds=new Rectangle(frame.Right-Dip(104)-size,frame.Top+Dip(9),size,size);
+        // On unusually narrow windows, leave the origin/title region alone.
+        return bounds.Left>=frame.Left+Dip(72) && visible.Contains(bounds)?bounds:Rectangle.Empty;
+    }
+
     internal static Rectangle ButtonBounds(Rectangle caption, Rectangle visible, int preferredSize)
     {
         var row = Rectangle.Intersect(caption,visible);
