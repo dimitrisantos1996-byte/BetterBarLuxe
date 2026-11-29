@@ -145,6 +145,28 @@ internal static class MediaIntegrations
         var token=deadline.Token;
         GetCursorPos(out var pointerAtRequest);
         var request=new NativeRequest(pointerAtRequest,GetForegroundWindow()){MediaTitle=title};
+        string bridgeStatus="";
+        if(provider==Provider.Xenon)
+        {
+            // Probe only a live Xenon process, without bringing its window
+            // forward. Older builds do not have a pipe and use the same UIA
+            // path as before. A lost reply after dispatch must not open twice.
+            var hwnd=FindWindow(provider,title);
+            uint pid=0;
+            if(hwnd!=IntPtr.Zero) GetWindowThreadProcessId(hwnd,out pid);
+            var native=await XenonPipBridge.TryEnterAsync(pid,title,token);
+            if(native==XenonPipBridge.Outcome.Accepted)
+            {
+                LastStatus="Xenon: direct native PiP command accepted; no browser activation requested.";
+                return NativeOutcome.Requested;
+            }
+            if(native==XenonPipBridge.Outcome.Indeterminate)
+            {
+                LastStatus="Xenon: direct native PiP reply not confirmed; duplicate activation suppressed.";
+                return NativeOutcome.Cancelled;
+            }
+            bridgeStatus="Direct Xenon endpoint unavailable; ";
+        }
         var work=Task.Run(()=>TryNative(provider,title,request,token));
         _nativeWork=work;
         string result;
@@ -155,7 +177,7 @@ internal static class MediaIntegrations
             return NativeOutcome.Cancelled;
         }
         catch(Exception ex) { result=ex.GetType().Name; }
-        LastStatus=$"{provider}: {result}";
+        LastStatus=$"{provider}: {bridgeStatus}{result}";
         if(result.StartsWith(Requested,StringComparison.Ordinal) || request.NativeCommandSent)
         {
             // Once a native open action has actually been dispatched, do not
