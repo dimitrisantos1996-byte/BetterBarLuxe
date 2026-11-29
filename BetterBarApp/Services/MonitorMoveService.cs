@@ -8,8 +8,8 @@ using Forms = System.Windows.Forms;
 namespace BetterBarApp.Services;
 
 /// <summary>Nonactivating native caption companions for exposed standard titlebars.
-/// Event-driven refresh; a bounded hover timer is used only for live Chromium
-/// PiP targets. No injection or foreign subclassing.</summary>
+/// Standard captions remain event-driven. Only live Chromium PiP targets
+/// use a small independent hover timer. No injection or foreign subclassing.</summary>
 public static class MonitorMoveService
 {
     private const uint ForegroundEvent = 3, DestroyEvent = 0x8001, HideEvent = 0x8003, LocationEvent = 0x800B;
@@ -17,20 +17,25 @@ public static class MonitorMoveService
     private static readonly WinEventProc EventProc = OnEvent;
     private static IntPtr _foregroundHook, _objectHook, _minimizeHook;
     private static readonly Dictionary<IntPtr, CaptionButton> Buttons = new();
-    private static readonly Dictionary<IntPtr, CaptionSnapshot> Captions = new();
+    private static readonly Dictionary<IntPtr, CaptionButton> PipButtons = new();
     private static readonly Dictionary<IntPtr, PipTarget> PipTargets = new();
-    private sealed class PipTarget(uint pid, Rectangle frame)
+    private sealed class PipTarget(uint pid)
     {
         internal readonly uint Pid=pid;
-        internal Rectangle Frame=frame;
         internal readonly PipHoverState Hover=new();
     }
     private static DispatcherTimer? _pipHoverTimer;
+    private static bool TryGetButton(IntPtr hwnd,out CaptionButton? button)
+        => Buttons.TryGetValue(hwnd,out button) || PipButtons.TryGetValue(hwnd,out button);
+    private static HashSet<IntPtr> CompanionHandles()
+        => Buttons.Values.Concat(PipButtons.Values).Select(b=>b.Handle).ToHashSet();
+    private static readonly Dictionary<IntPtr, CaptionSnapshot> Captions = new();
     private sealed record CaptionSnapshot(uint Pid, uint Style, uint ExStyle, uint Dpi, bool Maximized, Size FrameSize, Rectangle Relative);
     private static readonly Queue<string> Log = new();
     private static string? _lastDiagnostic;
     public static string Diagnostics => "Monitor move button: " + (_enabled ? "enabled" : "disabled") +
-        "; companions=" + Buttons.Count + "\r\n" + string.Join("\r\n",Log);
+        "; companions=" + Buttons.Count + "; PiP targets="+PipTargets.Count+
+        "; PiP companions="+PipButtons.Count+"\r\n" + string.Join("\r\n",Log);
     private static DispatcherTimer? _refresh, _move;
     private static bool _enabled;
     private static CaptionButton? _pressed;
@@ -98,7 +103,7 @@ public static class MonitorMoveService
 
     public static void RefreshAppearance()
     {
-        foreach (var button in Buttons.Values) ApplyAppearance(button);
+        foreach (var button in Buttons.Values.Concat(PipButtons.Values)) ApplyAppearance(button);
         QueueRefresh();
     }
 
@@ -116,8 +121,7 @@ public static class MonitorMoveService
             {
                 RemoveButton(hwnd);
                 Captions.Remove(hwnd);
-                PipTargets.Remove(hwnd);
-                UpdatePipTimer();
+                if(PipTargets.Remove(hwnd)) UpdatePipTimer();
                 QueueRefresh();
             }
             else if ((evt is 0x8002 or 0x8004 or LocationEvent or 0x17) &&
@@ -143,17 +147,24 @@ public static class MonitorMoveService
         timer.Start();
     }
 
-    private static void RemoveButton(IntPtr hwnd)
+    private static void RemoveFrom(Dictionary<IntPtr,CaptionButton> collection,IntPtr hwnd)
     {
-        if (!Buttons.Remove(hwnd,out var button)) return;
+        if (!collection.Remove(hwnd,out var button)) return;
         if (ReferenceEquals(_pressed,button)) CancelPress();
         button.DestroyHandle();
+    }
+
+    private static void RemoveButton(IntPtr hwnd)
+    {
+        RemoveFrom(Buttons,hwnd);
+        RemoveFrom(PipButtons,hwnd);
     }
 
     private static void HideButtons()
     {
         CancelPress();
-        foreach (var hwnd in Buttons.Keys.ToArray()) RemoveButton(hwnd);
+        foreach (var hwnd in Buttons.Keys.ToArray()) RemoveFrom(Buttons,hwnd);
+        foreach (var hwnd in PipButtons.Keys.ToArray()) RemoveFrom(PipButtons,hwnd);
     }
 
     private static bool VisibleFrame(IntPtr hwnd,out Rectangle frame)
@@ -167,72 +178,11 @@ public static class MonitorMoveService
         return frame.Width>0 && frame.Height>0;
     }
 
-    private static bool IsChromiumPip(IntPtr hwnd,bool topmost,out uint pid)
-    {
-        pid=0;
-        if(!topmost || GetAncestor(hwnd,2)!=hwnd) return false;
-        var title=new StringBuilder(128);
-        if(GetWindowText(hwnd,title,title.Capacity)==0 ||
-            !MediaIntegrations.IsFloatingVideoTitle(title.ToString())) return false;
-        GetWindowThreadProcessId(hwnd,out pid);
-        if(pid==0 || pid==(uint)Environment.ProcessId) return false;
-        try
-        {
-            using var process=Process.GetProcessById((int)pid);
-            return MonitorMovePolicy.IsChromiumPipProcess(process.ProcessName);
-        }
-        catch { return false; }
-    }
-
-    private static bool OverPip(IntPtr hwnd,Rectangle frame,Point cursor)
-    {
-        if(!frame.Contains(cursor)) return false;
-        var hit=WindowFromPoint(cursor);
-        return hit==hwnd || GetAncestor(hit,2)==hwnd ||
-            (Buttons.TryGetValue(hwnd,out var button) && hit==button.Handle);
-    }
-
-    private static void ClearPipTargets()
-    {
-        PipTargets.Clear();
-        UpdatePipTimer();
-    }
-
-    private static void UpdatePipTimer()
-    {
-        if(!_enabled || PipTargets.Count==0)
-        {
-            _pipHoverTimer?.Stop(); _pipHoverTimer=null;
-            return;
-        }
-        if(_pipHoverTimer!=null) return;
-        _pipHoverTimer=new DispatcherTimer(DispatcherPriority.Background)
-            { Interval=TimeSpan.FromMilliseconds(50) };
-        _pipHoverTimer.Tick+=(_,_)=>PollPipHover();
-        _pipHoverTimer.Start();
-    }
-
-    private static void PollPipHover()
-    {
-        // No scan of desktop windows on each tick. Only inspect the cursor
-        // and already identified PiP windows; suspend during a captured click.
-        if(!_enabled || _move!=null || _pressed!=null || !GetCursorPos(out var cursor)) return;
-        bool changed=false;
-        long now=Environment.TickCount64;
-        foreach(var (hwnd,target) in PipTargets.ToArray())
-        {
-            GetWindowThreadProcessId(hwnd,out uint pid);
-            if(pid!=target.Pid || !VisibleFrame(hwnd,out var frame))
-            { PipTargets.Remove(hwnd); RemoveButton(hwnd); changed=true; continue; }
-            target.Frame=frame;
-            changed|=target.Hover.Update(OverPip(hwnd,frame,cursor),cursor,now);
-        }
-        UpdatePipTimer();
-        if(changed) RefreshButtons();
-    }
-
     private static void RefreshButtons()
     {
+        // Discovery and hover errors cannot abort the standard caption pass.
+        try { DiscoverPipTargets(); }
+        catch(Exception ex) { Record("PiP discovery failed: "+ex.GetType().Name); ClearPipTargets(); }
         try
         {
             if (Forms.Screen.AllScreens.Length < 2) { HideButtons(); ClearPipTargets(); return; }
@@ -243,12 +193,9 @@ public static class MonitorMoveService
             var visited = new HashSet<IntPtr>();
             for (var hwnd=GetTopWindow(IntPtr.Zero); hwnd!=IntPtr.Zero && visited.Add(hwnd); hwnd=GetWindow(hwnd,2))
                 windows.Add(hwnd);
-            var own = Buttons.Values.Select(b=>b.Handle).ToHashSet();
+            var own = CompanionHandles();
             var seen = new HashSet<IntPtr>();
             var liveWindows = new HashSet<IntPtr>();
-            var livePip=new HashSet<IntPtr>();
-            bool haveCursor=GetCursorPos(out var cursor);
-            long now=Environment.TickCount64;
             IntPtr previousNormal = IntPtr.Zero, previousTopmost = IntPtr.Zero;
             foreach (var hwnd in windows)
             {
@@ -259,32 +206,20 @@ public static class MonitorMoveService
                 else previousNormal = hwnd;
                 if (!VisibleFrame(hwnd,out var frame)) continue;
                 liveWindows.Add(hwnd);
-                bool pip=IsChromiumPip(hwnd,topmost,out uint pid);
-                Rectangle caption=Rectangle.Empty;
-                if(pip)
-                {
-                    livePip.Add(hwnd);
-                    if(!PipTargets.TryGetValue(hwnd,out var target) || target.Pid!=pid)
-                        PipTargets[hwnd]=target=new PipTarget(pid,frame);
-                    target.Frame=frame;
-                    target.Hover.Update(haveCursor&&OverPip(hwnd,frame,cursor),cursor,now);
-                    if(!target.Hover.Visible) continue;
-                }
-                if (pip || TryTarget(hwnd,out pid,out _,out caption))
+                if (PipTargets.ContainsKey(hwnd)) continue;
+                if (TryTarget(hwnd,out var pid,out _,out var caption))
                 {
                     var screen = Forms.Screen.FromHandle(hwnd);
                     uint dpi = GetDpiForWindow(hwnd);
                     int size = Math.Clamp((int)Math.Round(22*(dpi==0?96:dpi)/96.0),18,64);
-                    var visible=Rectangle.Intersect(frame,screen.Bounds);
-                    var bounds = pip ? MonitorMovePolicy.PipButtonBounds(frame,visible,dpi) :
-                        MonitorMovePolicy.ButtonBounds(caption,visible,size);
+                    var bounds = MonitorMovePolicy.ButtonBounds(caption,Rectangle.Intersect(frame,screen.Bounds),size);
                     if (!bounds.IsEmpty)
                     {
-                        if (Buttons.TryGetValue(hwnd,out var button) && (button.TargetPid!=pid || button.IsPip!=pip))
-                        { RemoveButton(hwnd); button=null; }
+                        if (Buttons.TryGetValue(hwnd,out var button) && button.TargetPid!=pid)
+                        { RemoveFrom(Buttons,hwnd); button=null; }
                         if (button == null)
                         {
-                            button = new CaptionButton { Target=hwnd, TargetPid=pid, IsPip=pip };
+                            button = new CaptionButton { Target=hwnd, TargetPid=pid };
                             ApplyAppearance(button);
                             Buttons[hwnd]=button;
                         }
@@ -302,7 +237,7 @@ public static class MonitorMoveService
                                 if (!topmost && actualTopmost)
                                     SetWindowPos(button.Handle,new IntPtr(-2),0,0,0,0,NoActivate|3);
                                 if (!SetWindowPos(button.Handle,insert,bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
-                                { Record($"stacking failed: hwnd={hwnd:X}; insert={insert:X}; error={Marshal.GetLastWin32Error()}"); RemoveButton(hwnd); continue; }
+                                { Record($"stacking failed: hwnd={hwnd:X}; insert={insert:X}; error={Marshal.GetLastWin32Error()}"); RemoveFrom(Buttons,hwnd); continue; }
                                 button.Bounds=bounds; button.Predecessor=insert; button.Topmost=topmost;
                                 Record($"shown: hwnd={hwnd:X}; device={screen.DeviceName}; bounds={bounds}; max={IsZoomed(hwnd)}");
                             }
@@ -312,12 +247,147 @@ public static class MonitorMoveService
                     }
                 }
             }
-            foreach (var hwnd in Buttons.Keys.Where(h=>!seen.Contains(h)).ToArray()) RemoveButton(hwnd);
+            foreach (var hwnd in Buttons.Keys.Where(h=>!seen.Contains(h)).ToArray()) RemoveFrom(Buttons,hwnd);
             foreach (var hwnd in Captions.Keys.Where(h=>!liveWindows.Contains(h)).ToArray()) Captions.Remove(hwnd);
-            foreach (var hwnd in PipTargets.Keys.Where(h=>!livePip.Contains(h)).ToArray()) PipTargets.Remove(hwnd);
-            UpdatePipTimer();
         }
-        catch (Exception ex) { Record("refresh failed: "+ex.GetType().Name); HideButtons(); ClearPipTargets(); }
+        catch (Exception ex)
+        {
+            Record("refresh failed: "+ex.GetType().Name);
+            foreach(var hwnd in Buttons.Keys.ToArray()) RemoveFrom(Buttons,hwnd);
+        }
+        PollPipHover();
+    }
+
+    // A PiP window has the explicit native video caption and belongs to
+    // a known Chromium executable. Do not classify the ordinary browser
+    // window by class, aspect ratio or topmost state alone.
+    private static bool TryPipTarget(IntPtr hwnd,out uint pid)
+    {
+        pid=0;
+        if(GetAncestor(hwnd,2)!=hwnd || !VisibleFrame(hwnd,out _)) return false;
+        var title=new StringBuilder(256);
+        if(GetWindowText(hwnd,title,title.Capacity)==0 ||
+            !MediaIntegrations.IsFloatingVideoTitle(title.ToString())) return false;
+        GetWindowThreadProcessId(hwnd,out pid);
+        if(pid==0||pid==(uint)Environment.ProcessId) return false;
+        try
+        {
+            using var process=Process.GetProcessById((int)pid);
+            return MonitorMovePolicy.IsChromiumPipProcess(process.ProcessName);
+        }
+        catch { return false; }
+    }
+
+    private static void DiscoverPipTargets()
+    {
+        if(!_enabled || Forms.Screen.AllScreens.Length<2) { ClearPipTargets(); return; }
+        var seen=new HashSet<IntPtr>();
+        var visited=new HashSet<IntPtr>();
+        for(var hwnd=GetTopWindow(IntPtr.Zero);hwnd!=IntPtr.Zero&&visited.Add(hwnd);hwnd=GetWindow(hwnd,2))
+        {
+            if(!TryPipTarget(hwnd,out uint pid)) continue;
+            seen.Add(hwnd);
+            if(!PipTargets.TryGetValue(hwnd,out var target)||target.Pid!=pid)
+            {
+                RemoveFrom(PipButtons,hwnd);
+                PipTargets[hwnd]=new PipTarget(pid);
+                Record($"PiP detected: hwnd={hwnd:X}; pid={pid}");
+            }
+        }
+        foreach(var hwnd in PipTargets.Keys.Where(h=>!seen.Contains(h)).ToArray())
+        {
+            PipTargets.Remove(hwnd);
+            RemoveFrom(PipButtons,hwnd);
+        }
+        UpdatePipTimer();
+    }
+
+    private static void ClearPipTargets()
+    {
+        PipTargets.Clear();
+        foreach(var hwnd in PipButtons.Keys.ToArray()) RemoveFrom(PipButtons,hwnd);
+        UpdatePipTimer();
+    }
+
+    private static void UpdatePipTimer()
+    {
+        if(!_enabled||PipTargets.Count==0)
+        {
+            _pipHoverTimer?.Stop(); _pipHoverTimer=null; return;
+        }
+        if(_pipHoverTimer!=null) return;
+        _pipHoverTimer=new DispatcherTimer(DispatcherPriority.Background)
+            { Interval=TimeSpan.FromMilliseconds(50) };
+        _pipHoverTimer.Tick+=(_,_)=>PollPipHover();
+        _pipHoverTimer.Start();
+    }
+
+    private static void PollPipHover()
+    {
+        if(!_enabled||_move!=null||_pressed!=null||!GetCursorPos(out var cursor)) return;
+        long now=Environment.TickCount64;
+        foreach(var (hwnd,target) in PipTargets.ToArray())
+        {
+            try
+            {
+                GetWindowThreadProcessId(hwnd,out uint pid);
+                if(pid!=target.Pid||!VisibleFrame(hwnd,out var frame))
+                {
+                    PipTargets.Remove(hwnd); RemoveFrom(PipButtons,hwnd); continue;
+                }
+                // WindowFromPoint can hit a composition/theming overlay
+                // instead of the video. Use the actual video bounds. Z-order
+                // still allows any covering real window to obscure the button.
+                target.Hover.Update(frame.Contains(cursor),cursor,now);
+                if(!target.Hover.Visible)
+                {
+                    if(PipButtons.TryGetValue(hwnd,out var hidden)&&IsWindowVisible(hidden.Handle))
+                        ShowWindow(hidden.Handle,0);
+                    continue;
+                }
+                RenderPipButton(hwnd,target.Pid,frame);
+            }
+            catch(Exception ex)
+            {
+                Record("PiP companion failed: "+ex.GetType().Name);
+                RemoveFrom(PipButtons,hwnd);
+            }
+        }
+        UpdatePipTimer();
+    }
+
+    private static void RenderPipButton(IntPtr hwnd,uint pid,Rectangle frame)
+    {
+        var screen=Forms.Screen.FromHandle(hwnd);
+        var bounds=MonitorMovePolicy.PipButtonBounds(frame,Rectangle.Intersect(frame,screen.Bounds),GetDpiForWindow(hwnd));
+        if(bounds.IsEmpty) { RemoveFrom(PipButtons,hwnd); return; }
+        if(!PipButtons.TryGetValue(hwnd,out var button))
+        {
+            button=new CaptionButton { Target=hwnd,TargetPid=pid,IsPip=true };
+            ApplyAppearance(button);
+            PipButtons[hwnd]=button;
+        }
+        if(!button.Render(bounds)) return;
+        bool topmost=(unchecked((uint)GetWindowLong(hwnd,-20))&8u)!=0;
+        bool actualTopmost=(unchecked((uint)GetWindowLong(button.Handle,-20))&8u)!=0;
+        if(actualTopmost!=topmost)
+        {
+            // Explicitly set the companion's own band, never the browser's.
+            if(!SetWindowPos(button.Handle,new IntPtr(topmost?-1:-2),0,0,0,0,NoActivate|3))
+                return;
+        }
+        var own=CompanionHandles();
+        var predecessor=PreviousRealWindow(hwnd,own);
+        IntPtr insert=predecessor!=IntPtr.Zero?predecessor:new IntPtr(topmost?-1:0);
+        if(button.Bounds==bounds&&button.Predecessor==insert&&IsWindowVisible(button.Handle)&&
+            PreviousRealWindow(button.Handle,own)==predecessor) return;
+        if(!SetWindowPos(button.Handle,insert,bounds.X,bounds.Y,bounds.Width,bounds.Height,NoActivate|Show))
+        {
+            Record("PiP stacking failed: "+Marshal.GetLastWin32Error());
+            RemoveFrom(PipButtons,hwnd); return;
+        }
+        button.Bounds=bounds; button.Predecessor=insert; button.Topmost=topmost;
+        Record($"PiP button shown: hwnd={hwnd:X}; bounds={bounds}");
     }
 
     private static IntPtr PreviousRealWindow(IntPtr hwnd,HashSet<IntPtr> companions)
@@ -421,7 +491,7 @@ public static class MonitorMoveService
 
     private static void Press(CaptionButton button)
     {
-        if (!_enabled || _move != null || !Buttons.TryGetValue(button.Target,out var live) ||
+        if (!_enabled || _move != null || !TryGetButton(button.Target,out var live) ||
             !ReferenceEquals(live,button) || !IsWindowVisible(button.Handle)) return;
         CancelPress();
         _pressed = button;
@@ -451,8 +521,8 @@ public static class MonitorMoveService
         GetWindowThreadProcessId(hwnd,out var currentPid);
         // A click on an exposed inactive titlebar deliberately targets that
         // exact window, not whichever application happens to own focus.
-        if (hwnd == IntPtr.Zero || currentPid != pid || !Buttons.TryGetValue(hwnd,out var button) ||
-            button.TargetPid!=pid || !IsWindow(hwnd) || !IsWindowVisible(hwnd) ||
+        if (hwnd == IntPtr.Zero || currentPid != pid || !TryGetButton(hwnd,out var button) ||
+            button==null || button.TargetPid!=pid || !IsWindow(hwnd) || !IsWindowVisible(hwnd) ||
             IsIconic(hwnd) || !GetWindowRect(hwnd,out var rect))
         { Record($"click rejected: hwnd={hwnd:X}; pid={currentPid}; expected={pid}"); QueueRefresh(); return; }
         var original = rect.Rectangle;
@@ -676,7 +746,7 @@ public static class MonitorMoveService
     [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc,ref BitmapInfoHeader info,uint usage,out IntPtr pixels,IntPtr section,uint offset);
     [DllImport("user32.dll",SetLastError=true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr dest,ref Point position,ref Size size,IntPtr source,ref Point origin,uint key,ref BlendFunction blend,uint flags);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd,StringBuilder title,int max);
+    [DllImport("user32.dll",EntryPoint="GetWindowTextW",CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd,StringBuilder title,int max);
     [DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     private delegate void WinEventProc(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time);
