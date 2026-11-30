@@ -30,6 +30,15 @@
                     <ui:ToggleSwitch x:Name="ShowTextBox" Click="Changed"/>
                 </ui:CardControl>
                 <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Text click action" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <ComboBox x:Name="TextActionBox" MinWidth="180" SelectionChanged="ArtworkAction_Changed">
+                        <ComboBoxItem Content="Smart mini-player"/>
+                        <ComboBoxItem Content="BBL mini-player"/>
+                        <ComboBoxItem Content="Open source app"/>
+                        <ComboBoxItem Content="Do nothing"/>
+                    </ComboBox>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
                     <ui:CardControl.Header><TextBlock Text="Artwork size (px)" TextWrapping="Wrap"/></ui:CardControl.Header>
                     <controls:NumericBox x:Name="ArtworkSizeBox" Minimum="12" Maximum="100" Step="1" MinWidth="120" ValueChanged="Changed"/>
                 </ui:CardControl>

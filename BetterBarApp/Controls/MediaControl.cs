@@ -48,7 +48,7 @@ public sealed class MediaControl : UserControl
                     Background=Brushes.Transparent,ToolTip="Open mini-player",Focusable=false,Cursor=System.Windows.Input.Cursors.Hand };
                 artworkButton.SetResourceReference(StyleProperty,"BarIconButton");
                 System.Windows.Automation.AutomationProperties.SetName(artworkButton,"Open media player");
-                artworkButton.Click+=async (_,_)=>await OpenPlayer();
+                artworkButton.Click+=async (_,_)=>await OpenPlayer(_item.ArtworkAction);
                 _host.Children.Add(artworkButton);
             }
         }
@@ -57,7 +57,26 @@ public sealed class MediaControl : UserControl
         if (item.ShowText && !vertical)
         {
             var text = new StackPanel { Width = Math.Clamp(item.TextWidth,50,400), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3,0,3,0) };
-            text.Children.Add(_title); text.Children.Add(_artist); _host.Children.Add(text);
+            text.Children.Add(_title); text.Children.Add(_artist);
+            if (item.TextAction == MediaArtworkAction.None) _host.Children.Add(text);
+            else
+            {
+                // One click target for both title and artist, including the
+                // surrounding text area, with the same size as passive text.
+                var textButton = new Button
+                {
+                    Content=text, Padding=new Thickness(0), BorderThickness=new Thickness(0),
+                    Background=Brushes.Transparent, Focusable=false,
+                    HorizontalContentAlignment=HorizontalAlignment.Left,
+                    VerticalContentAlignment=VerticalAlignment.Center,
+                    Cursor=System.Windows.Input.Cursors.Hand,
+                    ToolTip=item.TextAction == MediaArtworkAction.Source ? "Open source app" : "Open mini-player"
+                };
+                textButton.SetResourceReference(StyleProperty,"BarIconButton");
+                System.Windows.Automation.AutomationProperties.SetName(textButton,"Media track and artist action");
+                textButton.Click+=async (_,_)=>await OpenPlayer(_item.TextAction);
+                _host.Children.Add(textButton);
+            }
         }
         _previous = MakeButton("⏮", "Previous track", s => s.TrySkipPreviousAsync().AsTask());
         _play = MakeButton("▶", "Play or pause", s => s.TryTogglePlayPauseAsync().AsTask());
@@ -69,11 +88,11 @@ public sealed class MediaControl : UserControl
         Unloaded += OnUnloaded;
     }
 
-    private async Task OpenPlayer()
+    private async Task OpenPlayer(MediaArtworkAction action)
     {
-        if(_openingPlayer || _session is not { } session) return;
+        if(action==MediaArtworkAction.None || _openingPlayer || _session is not { } session) return;
         _openingPlayer=true;
-        try { await MediaIntegrations.OpenAsync(_item.ArtworkAction,session,this,_title.Text,_artist.Text,_artwork.Source); }
+        try { await MediaIntegrations.OpenAsync(action,session,this,_title.Text,_artist.Text,_artwork.Source); }
         catch { }
         finally { _openingPlayer=false; }
     }
