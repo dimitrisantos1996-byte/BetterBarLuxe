@@ -1238,10 +1238,23 @@ public partial class PanelWindow : AppBarWindow
     }
 
     // Walks up the visual tree from the clicked element to the item control that carries the BarItem.
-    private static BarItem? FindItem(DependencyObject? node)
+    internal static BarItem? FindItem(DependencyObject? node)
     {
-        for (; node != null; node = VisualTreeHelper.GetParent(node))
+        // OriginalSource can be a Run/Hyperlink (a ContentElement), not a
+        // Visual. VisualTreeHelper.GetParent throws for those sources.
+        for (; node != null; node = GetMenuSourceParent(node))
             if (GetItem(node) is { } item) return item;
+        return null;
+    }
+
+    private static DependencyObject? GetMenuSourceParent(DependencyObject node)
+    {
+        if (node is Visual or System.Windows.Media.Media3D.Visual3D)
+            return VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node);
+        if (node is FrameworkContentElement content)
+            return content.Parent ?? ContentOperations.GetParent(content);
+        if (node is ContentElement element)
+            return ContentOperations.GetParent(element);
         return null;
     }
 
