@@ -139,18 +139,17 @@ jobs:
             git archive --format=zip --output=$source $env:GITHUB_SHA
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $source)) { throw 'Corresponding source archive failed' }
             Copy-Item LICENSE, THIRD-PARTY-NOTICES.md -Destination $stage
-            @"
-            BetterBarLuxe local development preview $version (Windows x64)
-            Commit: $env:GITHUB_SHA
-            Close any running BBL before using $($setup[0].Name).
-            This installer is self-contained and unsigned. Windows SmartScreen may warn.
-            This preview is not a published stable release. Existing newer stable versions
-            should not be downgraded. Private GitHub releases are not anonymously accessible;
-            use a newer Setup.exe for manual updates after closing BBL.
-            Before sharing outside private testing, review the exact source archive and all
-            bundled asset/dependency licenses. Supply corresponding source and notices with the installer.
-            Test install, upgrade and uninstall on a separate Windows profile/PC before sharing.
-            "@ | Set-Content -LiteralPath (Join-Path $stage 'READ-ME-INSTALLER.txt') -Encoding utf8
+            @(
+              "BetterBarLuxe local development preview $version (Windows x64)"
+              "Commit: $env:GITHUB_SHA"
+              "Close any running BBL before using $($setup[0].Name)."
+              'This installer is self-contained and unsigned. Windows SmartScreen may warn.'
+              'This preview is not a published stable release. Existing newer stable versions should not be downgraded.'
+              'Private GitHub releases are not anonymously accessible; use a newer Setup.exe for manual updates after closing BBL.'
+              'Before sharing outside private testing, review the exact source archive and all bundled asset/dependency licenses.'
+              'Supply corresponding source and notices with the installer.'
+              'Test install, upgrade and uninstall on a separate Windows profile/PC before sharing.'
+            ) | Set-Content -LiteralPath (Join-Path $stage 'READ-ME-INSTALLER.txt') -Encoding utf8
             Get-FileHash -LiteralPath $setup[0].FullName,$source -Algorithm SHA256 |
               ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } |
               Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Encoding ascii
