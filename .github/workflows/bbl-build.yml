@@ -32,6 +32,12 @@ jobs:
       - name: Test
         run: dotnet test BetterBarApp.Tests/BetterBarApp.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=bbl-test-results.trx"
 
+      - name: Verify native Jump List helper before delivery
+        shell: pwsh
+        run: |
+          dotnet run --project tools/JumpListProbe/JumpListProbe.csproj --configuration Release -- --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Native Jump List probe failed; no development build delivered' }
+
       - name: Publish portable development build to temporary staging
         shell: pwsh
         run: |

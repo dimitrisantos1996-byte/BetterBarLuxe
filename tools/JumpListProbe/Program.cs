@@ -128,17 +128,19 @@ internal static class Program
         if (!Path.IsPathFullyQualified(path) || path.Length>32767 ||
             !File.Exists(path) || !(Path.GetExtension(path).Equals(".lnk",StringComparison.OrdinalIgnoreCase) ||
             Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase))) throw new ArgumentException();
-        object? resolver=null,item=null;
-        IntPtr ptr=IntPtr.Zero;
+        object? resolver=null;
+        IntPtr ptr=IntPtr.Zero,item=IntPtr.Zero;
         try
         {
             resolver=Create(ResolverClass);
             var iid=ShellItemId;
+            // Native resolver requires the IShellItem interface pointer,
+            // not an RCW marshalled back as its canonical IUnknown.
             Check(SHCreateItemFromParsingName(path,IntPtr.Zero,ref iid,out item));
             Check(((IResolver)resolver).GetAppIDForShortcut(item,out ptr));
             return ReadId(ptr);
         }
-        finally { Marshal.FreeCoTaskMem(ptr); Release(item); Release(resolver); }
+        finally { Marshal.FreeCoTaskMem(ptr); if(item!=IntPtr.Zero) Marshal.Release(item); Release(resolver); }
     }
     private static string ResolveWindow(IntPtr hwnd)
     {
@@ -284,8 +286,9 @@ internal static class Program
                 }
                 else if(cat.Type==1)
                 {
-                    if(cat.NameOrKnown.ToInt64()==1) Auto(2,"Frequent");
-                    if(cat.NameOrKnown.ToInt64()==2) Auto(1,"Recent");
+                    uint known=unchecked((uint)cat.NameOrKnown.ToInt64());
+                    if(known==1) Auto(2,"Frequent");
+                    if(known==2) Auto(1,"Recent");
                 }
                 else if(cat.Type==2) tasks.Add(i);
             }
@@ -419,7 +422,7 @@ internal static class Program
         }
     }
 
-    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] private static extern int SHCreateItemFromParsingName(string path,IntPtr bind,ref Guid iid,[MarshalAs(UnmanagedType.Interface)] out object item);
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] private static extern int SHCreateItemFromParsingName(string path,IntPtr bind,ref Guid iid,out IntPtr item);
     [DllImport("shell32.dll")] private static extern int SHGetNameFromIDList(IntPtr pidl,uint mode,out IntPtr value);
     [DllImport("shell32.dll")] private static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object obj,out IntPtr pidl);
     [DllImport("shlwapi.dll",CharSet=CharSet.Unicode)] private static extern int SHLoadIndirectString(string source,StringBuilder dest,uint count,IntPtr reserved);
@@ -447,7 +450,7 @@ internal static class Program
     [ComImport, Guid("DE25675A-72DE-44B4-9373-05170450C140"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IResolver
     {
-        [PreserveSig] int GetAppIDForShortcut([MarshalAs(UnmanagedType.Interface)] object item,out IntPtr id);
+        [PreserveSig] int GetAppIDForShortcut(IntPtr item,out IntPtr id);
         [PreserveSig] int GetAppIDForShortcutObject(IntPtr link,IntPtr item,out IntPtr id);
         [PreserveSig] int GetAppIDForWindow(IntPtr hwnd,out IntPtr id,IntPtr pin,IntPtr explicitId,IntPtr embedded);
     }
