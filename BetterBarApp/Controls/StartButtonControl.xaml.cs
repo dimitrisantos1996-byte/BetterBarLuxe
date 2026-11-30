@@ -14,12 +14,13 @@ public partial class StartButtonControl : UserControl
     private double _lastBuiltLength = -1;
     private readonly bool _verticalBar;
 
-    public StartButtonControl(StartButtonItem item, bool verticalBar = false)
+    public StartButtonControl(StartButtonItem item, bool verticalBar = false, double initialSpan = 0)
     {
         _item = item;
         _verticalBar = verticalBar;
         InitializeComponent();
         StartBtn.Content = StartButtonIcons.Create(_item);
+        ApplySize(initialSpan);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -61,25 +62,39 @@ public partial class StartButtonControl : UserControl
     private void Rebuild()
     {
         double span = _verticalBar ? ActualWidth : ActualHeight;
-        if (span <= 0) return;
+        ApplySize(span);
+    }
+
+    internal static (double Size, double Margin) ResolveIconSize(double span, int requestedWidth, int requestedMargin)
+    {
+        if (!double.IsFinite(span) || span <= 0) return (0, 0);
+        double margin = Math.Clamp(requestedMargin, 0, Math.Max(0, (span - 12) / 2.0));
+        double available = span - 2 * margin;
+        return (requestedWidth > 0 ? Math.Min(requestedWidth, available) : available, margin);
+    }
+
+    private void ApplySize(double span)
+    {
+        if (!double.IsFinite(span) || span <= 0) return;
         _lastBuiltLength = span;
+        var (buttonSize, margin) = ResolveIconSize(span, _item.ButtonIconWidth, _item.Margin);
 
-        // Clamp the margin so the button is at least minSize px.
-        const double minSize = 12;
-        double maxMargin = Math.Max(0, (span - minSize) / 2.0);
-        double margin    = Math.Clamp(_item.Margin, 0, maxMargin);
+        // Size the actual image or vector as well as its button. Centered
+        // ContentPresenters otherwise keep the bitmap's intrinsic desired size.
+        if (StartBtn.Content is FrameworkElement icon)
+        {
+            icon.Width = buttonSize;
+            icon.Height = buttonSize;
+        }
 
-        double buttonSize = span - 2 * margin;
-
-        // A vertical panel stacks unrotated square buttons from top to bottom.
+        // Same unrotated square on horizontal and vertical bars.
         if (_verticalBar) Height = 2 * margin + buttonSize;
         else Width = 2 * margin + buttonSize;
 
-        // Button sits centered in the control with the user's margin on all sides.
-        // The icon fills the button (no extra inset) so margin alone controls spacing.
-        StartBtn.Width  = buttonSize;
+        StartBtn.Width = buttonSize;
         StartBtn.Height = buttonSize;
         StartBtn.Margin = new Thickness(margin);
+        BarItemsPanel.InvalidateForChild(this);
     }
 
     private void StartBtn_Click(object sender, RoutedEventArgs e) => OpenOrToggleMenu();

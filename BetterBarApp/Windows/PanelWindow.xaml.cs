@@ -1054,7 +1054,7 @@ public partial class PanelWindow : AppBarWindow
             LauncherItem    launcher => new LauncherControl(launcher, IsVertical(_panel.Position)),
             TaskButtonsItem tasks    => new TaskButtonsControl(tasks, IsVertical(_panel.Position)),
             SeparatorItem   sep      => new SeparatorControl(sep, IsVertical(_panel.Position)),
-            StartButtonItem start    => new StartButtonControl(start, IsVertical(_panel.Position)),
+            StartButtonItem start    => new StartButtonControl(start, IsVertical(_panel.Position), _def.HeightPx),
             ClockItem       clock    => new ClockControl(clock),
             SystemMonitorItem sysmon => new SystemMonitorControl(sysmon),
             AudioControlItem  audio  => new AudioControlControl(audio),

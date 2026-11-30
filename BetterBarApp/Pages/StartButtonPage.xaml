@@ -80,6 +80,12 @@
                                 <ComboBoxItem Content="Custom image"/>
                             </ComboBox>
                         </DockPanel>
+                        <TextBlock Text="Icon pixel width (on bar)" Margin="0,8,0,2"/>
+                        <controls:NumericBox x:Name="ButtonIconWidthBox" Minimum="0" Maximum="256" Step="1"
+                                             MinWidth="120" ValueChanged="Basics_Changed"/>
+                        <TextBlock Text="0 = automatic. Larger values are limited by the bar thickness and button margin."
+                                   TextWrapping="Wrap" MaxWidth="260" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         <CheckBox x:Name="TintBypassBox" Content="Bypass automatic icon tint"
                                   Click="TintBypass_Click" Margin="0,8,0,0"/>
                         <ui:Button Content="Browse image…" HorizontalAlignment="Right"
@@ -128,7 +134,7 @@
                 <ui:CardControl Margin="0,0,0,8">
                     <ui:CardControl.Header>
                         <StackPanel>
-                            <TextBlock Text="Icon size (px)" VerticalAlignment="Center"/>
+                            <TextBlock Text="Start menu row icon size (px)" VerticalAlignment="Center"/>
                             <TextBlock Text="Size of each row's icon in the menu's icon list."
                                        FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
