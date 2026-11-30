@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 
 namespace Bbl.JumpListProbe;
 
@@ -22,6 +24,20 @@ internal static class Program
             if (args.Length == 1 && args[0] == "--self-test")
             {
                 SelfTest();
+                return 0;
+            }
+            if (args.Length == 2 && args[0] == "--menu-shortcut")
+            {
+                ServeMenu(ResolveShortcut(args[1]));
+                return 0;
+            }
+            if (args.Length == 3 && args[0] == "--menu-window" &&
+                long.TryParse(args[1], out long hwnd) && uint.TryParse(args[2],out uint pid))
+            {
+                if (hwnd == 0 || pid == 0 || GetWindowThreadProcessId(new IntPtr(hwnd),out uint actual)==0 || actual!=pid) return 2;
+                var id=ResolveWindow(new IntPtr(hwnd));
+                if (GetWindowThreadProcessId(new IntPtr(hwnd),out actual)==0 || actual!=pid) return 2;
+                ServeMenu(id);
                 return 0;
             }
             if (args.Length != 2 || args[0] != "--app-id" || args[1].Length is < 1 or > 1024) return 2;
@@ -99,6 +115,231 @@ internal static class Program
         finally { Release(items); Release(instance); }
     }
 
+    // AppResolver 2 is the modern shell's own shortcut/HWND identity resolver.
+    // Source ABI cross-check: System Informer appresolverp.h and Windows shell.
+    private static readonly Guid ResolverClass = new("660B90C8-73A9-4B58-8CAE-355B7F55341B");
+    private static readonly Guid ShellItemId = new("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+    private static string ResolveShortcut(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || path.Length>32767 ||
+            !File.Exists(path) || !(Path.GetExtension(path).Equals(".lnk",StringComparison.OrdinalIgnoreCase) ||
+            Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase))) throw new ArgumentException();
+        object? resolver=null,item=null;
+        IntPtr ptr=IntPtr.Zero;
+        try
+        {
+            resolver=Create(ResolverClass);
+            var iid=ShellItemId;
+            Check(SHCreateItemFromParsingName(path,IntPtr.Zero,ref iid,out item));
+            Check(((IResolver)resolver).GetAppIDForShortcut(item,out ptr));
+            return ReadId(ptr);
+        }
+        finally { Marshal.FreeCoTaskMem(ptr); Release(item); Release(resolver); }
+    }
+    private static string ResolveWindow(IntPtr hwnd)
+    {
+        object? resolver=null;
+        IntPtr ptr=IntPtr.Zero;
+        try
+        {
+            resolver=Create(ResolverClass);
+            Check(((IResolver)resolver).GetAppIDForWindow(hwnd,out ptr,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero));
+            return ReadId(ptr);
+        }
+        finally { Marshal.FreeCoTaskMem(ptr); Release(resolver); }
+    }
+    private static string ReadId(IntPtr ptr)
+    {
+        var id=Marshal.PtrToStringUni(ptr);
+        if (string.IsNullOrWhiteSpace(id) || id.Length>1024) throw new InvalidOperationException("Missing shell identity");
+        return id;
+    }
+    private sealed record MenuEntry(int Index,string Group,string Label);
+    private sealed record Destination(MenuEntry Entry,object Item,string Key);
+    private static string? Name(IShellItem item,uint mode)
+    {
+        IntPtr p=IntPtr.Zero;
+        try { return item.GetDisplayName(mode,out p)>=0?Marshal.PtrToStringUni(p):null; }
+        finally { Marshal.FreeCoTaskMem(p); }
+    }
+    private static string? PropertyText(object item,Guid format,uint id)
+    {
+        if(item is not IPropertyStore store) return null;
+        var key=new PropertyKey { Format=format,Id=id };
+        PropVariant value=default;
+        try
+        {
+            return store.GetValue(ref key,out value)>=0 && value.Type==31
+                ? Marshal.PtrToStringUni(value.Pointer):null;
+        }
+        finally { PropVariantClear(ref value); }
+    }
+    private static string Localized(string value)
+    {
+        if(!value.StartsWith("@",StringComparison.Ordinal)) return value;
+        var buf=new StringBuilder(1024);
+        return SHLoadIndirectString(value,buf,(uint)buf.Capacity,IntPtr.Zero)>=0?buf.ToString():value;
+    }
+    private static (string? Label,string? Key) Describe(object item)
+    {
+        if(item is IShellItem si)
+            return (Name(si,0),Name(si,0x80028000));
+        if(item is not IShellLinkW link) return (null,null);
+        // Read the original title and target. The COM object itself is retained
+        // for invocation; we never reconstruct a command from the display text.
+        string? label=PropertyText(item,new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"),2);
+        IntPtr pidl=IntPtr.Zero, p=IntPtr.Zero;
+        string? target=null;
+        try
+        {
+            if(link.GetIDList(out pidl)>=0 && pidl!=IntPtr.Zero)
+            {
+                if(string.IsNullOrWhiteSpace(label) && SHGetNameFromIDList(pidl,0,out p)>=0)
+                    label=Marshal.PtrToStringUni(p);
+                Marshal.FreeCoTaskMem(p);p=IntPtr.Zero;
+                if(SHGetNameFromIDList(pidl,0x80028000,out p)>=0) target=Marshal.PtrToStringUni(p);
+            }
+        }
+        finally { Marshal.FreeCoTaskMem(p); Marshal.FreeCoTaskMem(pidl); }
+        string? arguments=PropertyText(item,new Guid("436F2667-14E2-4FEB-B30A-146C53B5B674"),100);
+        return (label==null?null:Localized(label),target==null?null:target+"\0"+arguments);
+    }
+    private static void AddEntries(object array,string group,List<Destination> results,HashSet<string> pinned,bool markPinned)
+    {
+        var a=(IObjectArray)array;
+        uint count=Count(array);
+        for(uint i=0;i<count && results.Count<128;i++)
+        {
+            object? item=null;
+            try
+            {
+                var iid=UnknownId;
+                Check(a.GetAt(i,ref iid,out item));
+                if(item==null) continue;
+                var (label,key)=Describe(item);
+                if(string.IsNullOrWhiteSpace(label) || label.Length>1024) continue;
+                if(!markPinned && group!="Tasks" && key!=null && pinned.Contains(key)) continue;
+                if(markPinned && key!=null) pinned.Add(key);
+                results.Add(new Destination(new MenuEntry(results.Count,group,label),item,key??""));
+                item=null; // ownership transferred to snapshot
+            }
+            finally { Release(item); }
+        }
+    }
+    private static List<Destination> MenuSnapshot(string appId)
+    {
+        var results=new List<Destination>();
+        var pinned=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        object? automatic=null,custom=null;
+        void Auto(uint kind,string group)
+        {
+            if(automatic is not IPrivateAutomatic list) return;
+            object? items=null;
+            try
+            {
+                var iid=CollectionId;
+                if(list.GetList(kind,100,1,ref iid,out items)>=0 && items!=null)
+                    AddEntries(items,group,results,pinned,kind==0);
+            }
+            finally { Release(items); }
+        }
+        void Custom(IPrivateCustom list,uint index,string name)
+        {
+            object? items=null;
+            try
+            {
+                var iid=CollectionId;
+                if(list.EnumerateCategoryDestinations(index,ref iid,out items)>=0 && items!=null)
+                    AddEntries(items,name,results,pinned,false);
+            }
+            finally { Release(items); }
+        }
+        try
+        {
+            automatic=Create(AutoClass);
+            Check(((IPrivateAutomatic)automatic).Initialize(appId,null,null));
+            Auto(0,"Pinned");
+            custom=Create(CustomClass);
+            var list=(IPrivateCustom)custom;
+            Check(list.SetApplicationID(appId));
+            Check(list.GetCategoryCount(out uint categories));
+            if(categories>128) throw new InvalidOperationException("Unexpected category count");
+            var tasks=new List<uint>();
+            for(uint i=0;i<categories;i++)
+            {
+                if(list.GetCategory(i,1,out var cat)<0) continue;
+                if(cat.Type==0)
+                {
+                    try
+                    {
+                        var name=Marshal.PtrToStringUni(cat.NameOrKnown);
+                        if(!string.IsNullOrWhiteSpace(name) && name.Length<=1024)
+                            Custom(list,i,Localized(name));
+                    }
+                    finally { Marshal.FreeCoTaskMem(cat.NameOrKnown); }
+                }
+                else if(cat.Type==1)
+                {
+                    if(cat.NameOrKnown.ToInt64()==1) Auto(2,"Frequent");
+                    if(cat.NameOrKnown.ToInt64()==2) Auto(1,"Recent");
+                }
+                else if(cat.Type==2) tasks.Add(i);
+            }
+            if(categories==0) Auto(1,"Recent");
+            foreach(uint i in tasks) Custom(list,i,"Tasks");
+            return results;
+        }
+        catch { foreach(var item in results) Release(item.Item); throw; }
+        finally { Release(automatic); Release(custom); }
+    }
+    private static void ServeMenu(string appId)
+    {
+        var items=MenuSnapshot(appId);
+        try
+        {
+            Console.WriteLine(JsonSerializer.Serialize(items.Select(x=>x.Entry)));
+            Console.Out.Flush();
+            // Parent sends exactly one numeric selection after an explicit
+            // menu click. EOF/dismissal cannot invoke any shell item.
+            string? selection=Console.ReadLine();
+            if(selection!=null && selection.Length<=4 && int.TryParse(selection,out int index) &&
+                index>=0 && index<items.Count)
+                InvokeDestination(items[index].Item);
+        }
+        finally { foreach(var entry in items) Release(entry.Item); }
+    }
+    private static void InvokeDestination(object item)
+    {
+        // Use the original shell object's default verb, preserving original
+        // arguments and activation metadata. Never run a generated command line.
+        if(item is IShellItem)
+        {
+            IntPtr pidl=IntPtr.Zero;
+            try
+            {
+                Check(SHGetIDListFromObject(item,out pidl));
+                var info=new ShellExecuteInfo { Size=Marshal.SizeOf<ShellExecuteInfo>(),Mask=0x4|0x4000000,
+                    IdList=pidl,Show=1 };
+                if(!ShellExecuteEx(ref info)) throw new InvalidOperationException("Shell item activation failed");
+            }
+            finally { Marshal.FreeCoTaskMem(pidl); }
+            return;
+        }
+        if(item is not IContextMenu context) throw new InvalidOperationException("No shell action");
+        IntPtr menu=CreatePopupMenu();
+        if(menu==IntPtr.Zero) throw new InvalidOperationException("No menu");
+        try
+        {
+            Check(context.QueryContextMenu(menu,0,1,1000,1));
+            uint command=GetMenuDefaultItem(menu,false,0);
+            if(command<1 || command>1000) throw new InvalidOperationException("No default verb");
+            var invoke=new InvokeInfo { Size=Marshal.SizeOf<InvokeInfo>(),Mask=0x04000000,
+                Verb=new IntPtr(command-1),Show=1 };
+            Check(context.InvokeCommand(ref invoke));
+        }
+        finally { DestroyMenu(menu); }
+    }
+
     private static void Probe(string appId)
     {
         // Counts only: no titles, filenames, arguments, or clipboard contents
@@ -139,6 +380,25 @@ internal static class Program
             var counts=ReadCustom(id);
             if (counts.Tasks!=1) throw new InvalidOperationException("Synthetic task not returned by internal reader");
             Console.WriteLine("JUMPLIST_CUSTOM_TASK_ROUNDTRIP_OK");
+            var snapshot=MenuSnapshot(id);
+            try
+            {
+                if(snapshot.Count!=1 || snapshot[0].Entry.Group!="Tasks" ||
+                    snapshot[0].Entry.Label!="BBL synthetic task")
+                    throw new InvalidOperationException("Synthetic task title/category did not round-trip");
+                Console.WriteLine("JUMPLIST_MENU_SNAPSHOT_OK");
+            }
+            finally { foreach(var entry in snapshot) Release(entry.Item); }
+            // Resolve a real local shell link without guessing an identity.
+            var temp=Path.Combine(Path.GetTempPath(),"BBL-JumpList-"+Guid.NewGuid().ToString("N")+".lnk");
+            try
+            {
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(temp,true);
+                var resolved=ResolveShortcut(temp);
+                if(string.IsNullOrWhiteSpace(resolved)) throw new InvalidOperationException("Shortcut identity absent");
+                Console.WriteLine("JUMPLIST_SHORTCUT_RESOLUTION_OK");
+            }
+            finally { File.Delete(temp); }
             // Prove the read-only automatic interface can initialize and
             // distinguish a fresh identity without creating real history.
             if (ReadAutomatic(id,0)!=0) throw new InvalidOperationException("Unexpected synthetic pins");
@@ -153,6 +413,53 @@ internal static class Program
             }
             Release(removed); Release(collection); Release(link); Release(dest);
         }
+    }
+
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] private static extern int SHCreateItemFromParsingName(string path,IntPtr bind,ref Guid iid,[MarshalAs(UnmanagedType.Interface)] out object item);
+    [DllImport("shell32.dll")] private static extern int SHGetNameFromIDList(IntPtr pidl,uint mode,out IntPtr value);
+    [DllImport("shell32.dll")] private static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object obj,out IntPtr pidl);
+    [DllImport("shlwapi.dll",CharSet=CharSet.Unicode)] private static extern int SHLoadIndirectString(string source,StringBuilder dest,uint count,IntPtr reserved);
+    [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PropVariant value);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")] private static extern uint GetMenuDefaultItem(IntPtr menu,bool byPosition,uint flags);
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] private static extern bool ShellExecuteEx(ref ShellExecuteInfo info);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    private struct ShellExecuteInfo
+    {
+        public int Size; public uint Mask; public IntPtr Hwnd;
+        public string? Verb,File,Parameters,Directory;
+        public int Show; public IntPtr Instance,IdList;
+        public string? Class; public IntPtr Key; public uint HotKey;
+        public IntPtr IconOrMonitor,Process;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InvokeInfo
+    {
+        public int Size; public uint Mask; public IntPtr Hwnd,Verb,Parameters,Directory;
+        public int Show; public uint HotKey; public IntPtr Icon;
+    }
+    [ComImport, Guid("DE25675A-72DE-44B4-9373-05170450C140"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IResolver
+    {
+        [PreserveSig] int GetAppIDForShortcut([MarshalAs(UnmanagedType.Interface)] object item,out IntPtr id);
+        [PreserveSig] int GetAppIDForShortcutObject(IntPtr link,IntPtr item,out IntPtr id);
+        [PreserveSig] int GetAppIDForWindow(IntPtr hwnd,out IntPtr id,IntPtr pin,IntPtr explicitId,IntPtr embedded);
+    }
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem
+    {
+        [PreserveSig] int BindToHandler(IntPtr ctx,ref Guid bhid,ref Guid iid,out IntPtr obj);
+        [PreserveSig] int GetParent(out IntPtr parent);
+        [PreserveSig] int GetDisplayName(uint mode,out IntPtr name);
+    }
+    [ComImport,Guid("000214E4-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IContextMenu
+    {
+        [PreserveSig] int QueryContextMenu(IntPtr menu,uint index,uint first,uint last,uint flags);
+        [PreserveSig] int InvokeCommand(ref InvokeInfo info);
+        [PreserveSig] int GetCommandString(UIntPtr id,uint type,IntPtr reserved,IntPtr text,uint count);
     }
 
     [StructLayout(LayoutKind.Sequential)]
