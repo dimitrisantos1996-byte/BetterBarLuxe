@@ -57,10 +57,13 @@ jobs:
           git archive --format=zip --output=$source $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $source)) { throw 'Corresponding source archive failed' }
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.md -Destination $out
-          Get-ChildItem -LiteralPath $out -File | Sort-Object Name |
-            Get-FileHash -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } |
-            Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          # Use absolute file paths and LF-only ASCII so the Linux publisher
+          # can verify the exact bytes packaged on Windows without ambiguity.
+          $checksums = @(Get-ChildItem -LiteralPath $out -File | Sort-Object Name | ForEach-Object {
+            $hash = Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256
+            "$($hash.Hash.ToLowerInvariant())  $($_.Name)"
+          })
+          [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS.txt'), (($checksums -join "`n") + "`n"), [Text.Encoding]::ASCII)
           "BBL_RELEASE_DIR=$out" >> $env:GITHUB_ENV
       - name: Save installer, update feed and source
         uses: actions/upload-artifact@v4
