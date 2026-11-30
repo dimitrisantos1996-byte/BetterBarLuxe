@@ -1184,26 +1184,23 @@ public partial class PanelWindow : AppBarWindow
     }
 
     // ── Context menu / commands ──────────────────────────────────────────────────
-    private MenuItem? _positionItem;
-    private MenuItem? _configureItem;   // the dynamically-injected "Configure <type>" entry, if any
-
     private void Grid_MouseRightButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        var menu = (ContextMenu)FindResource("PanelMenu");
-
-        // Drop any Configure entry from a previous right-click, then add one for the item under the
-        // cursor (right-clicking the bar background, between items, shows just Settings / Exit).
-        if (_configureItem != null) { menu.Items.Remove(_configureItem); _configureItem = null; }
-        if (_positionItem != null) { menu.Items.Remove(_positionItem); _positionItem = null; }
-        if (FindItem(e.OriginalSource as DependencyObject) is { } item)
+        if (e.Handled) return;
+        var item = FindItem(e.OriginalSource as DependencyObject);
+        // Separate menu instances prevent app-wide entries or item configuration
+        // from leaking between successive clicks on different bar items.
+        var menu = BarItemMenu.Create(this, this);
+        if (item != null)
         {
-            _configureItem = BarItemMenu.MakeConfigureItem(this, _def, item);
-            menu.Items.Insert(0, _configureItem);
-            _positionItem=BarItemMenu.MakePositionItem(this,_def,item);
-            menu.Items.Insert(1,_positionItem);
+            menu.Items.Add(BarItemMenu.MakeConfigureItem(this, _def, item));
+            menu.Items.Add(BarItemMenu.MakePositionItem(this, _def, item));
         }
-
-        menu.PlacementTarget = this;
+        if (BarItemMenu.IncludesAppCommands(item))
+        {
+            if (menu.Items.Count > 0) menu.Items.Add(BarItemMenu.MakeSeparator(this));
+            BarItemMenu.AddBetterBarCommands(this, menu);
+        }
         menu.IsOpen = true;
         e.Handled = true;
     }
@@ -1216,15 +1213,4 @@ public partial class PanelWindow : AppBarWindow
         return null;
     }
 
-    private void Configure_Click(object sender, RoutedEventArgs e) =>
-        Dispatcher.BeginInvoke(SettingsWindow.ShowOrActivate);
-
-    private void Restart_Click(object sender, RoutedEventArgs e) =>
-        Dispatcher.BeginInvoke(RestartService.Restart);   // let the menu close before the app goes down
-
-    private void Exit_Click(object sender, RoutedEventArgs e)
-    {
-        PanelManager.ShutdownAll();   // unregister AppBars / free reserved space
-        Application.Current.Shutdown();
-    }
 }

@@ -746,7 +746,7 @@ public partial class TaskButtonsControl : UserControl
     }
 
     // ── Right-click menu — styled like the Windows window menu (RetroBar-style), with BetterBar's
-    //    own items at the TOP above a divider, then the standard Marlett window-action commands. ──
+    //    item configuration above a divider, then standard Marlett window-action commands. ──
     private static void RefreshGroup(WindowButton b)
     {
         var active = b.Members.Any(w => w.State == ApplicationWindow.WindowState.Active);
@@ -763,8 +763,7 @@ public partial class TaskButtonsControl : UserControl
             menu.Items.Add(BarItemMenu.MakeConfigureItem(this, pw.Definition, _item));
             menu.Items.Add(BarItemMenu.MakePositionItem(this, pw.Definition, _item));
         }
-        BarItemMenu.AddBetterBarCommands(this, menu);   // BetterBar's items at the TOP
-        menu.Items.Add(MakeSeparator());
+        if (menu.Items.Count > 0) menu.Items.Add(MakeSeparator());
         if (wb.Members.Count == 1) AddSystemCommands(menu, wb.Window);
         else
         {

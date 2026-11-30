@@ -322,7 +322,7 @@ public partial class LauncherControl : UserControl
         e.Handled = true;
     }
 
-    // ── Themed right-click menu (same look as the task-button menu): BetterBar items at the top,
+    // ── Themed right-click menu (same look as the task-button menu): item configuration at the top,
     //    then "Add Item", then — over an icon — a standard set of file actions and "Hide". ──
     private void ShowLauncherMenu(string? path, UIElement placementTarget)
     {
@@ -333,8 +333,7 @@ public partial class LauncherControl : UserControl
             menu.Items.Add(BarItemMenu.MakeConfigureItem(this, pw.Definition, _item));
             menu.Items.Add(BarItemMenu.MakePositionItem(this, pw.Definition, _item));
         }
-        BarItemMenu.AddBetterBarCommands(this, menu);     // BetterBar's items at the TOP
-        menu.Items.Add(BarItemMenu.MakeSeparator(this));
+        if (menu.Items.Count > 0) menu.Items.Add(BarItemMenu.MakeSeparator(this));
 
         BarItemMenu.AddCommand(this, menu, "Add Item", AddItem);
 
