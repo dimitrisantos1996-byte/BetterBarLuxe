@@ -24,6 +24,15 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // The isolated, read-only Jump List helper is not a second BBL
+        // instance and must not touch app settings, tray, updater or AppBars.
+        if (args.Length >= 2 && args[0] == "--bbl-jump-list" &&
+            args[1] is "--menu-window" or "--menu-shortcut")
+        {
+            Environment.ExitCode = Bbl.JumpListProbe.Program.Main(args[1..]);
+            return;
+        }
+
         // Velopack hooks (install/update/uninstall) run and exit here before WPF starts. They are NOT
         // subject to the single-instance guard below, because Run() exits the process on a hook invocation.
         VelopackApp.Build().Run();

@@ -371,6 +371,7 @@ public partial class LauncherControl : UserControl
                 () => Dispatcher.BeginInvoke(() => ShowRunningMatchMenu(path, placementTarget)));
         }
 
+        if (path != null) NativeJumpListMenu.AttachShortcut(this, menu, path);
         menu.IsOpen = true;
     }
 

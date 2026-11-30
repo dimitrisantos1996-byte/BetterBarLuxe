@@ -776,6 +776,7 @@ public partial class TaskButtonsControl : UserControl
             }
         }
 
+        NativeJumpListMenu.AttachWindow(this, menu, wb.Window.Handle);
         menu.IsOpen = true;
     }
 
