@@ -19,6 +19,7 @@ namespace BetterBarApp.Models;
 public abstract partial class BarItem : ObservableObject
 {
     [ObservableProperty] private string _typeKey     = string.Empty;
+    [ObservableProperty] private bool _bypassIconTint;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]
     private ItemPositionAnchor _positionAnchor;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]

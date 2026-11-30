@@ -132,6 +132,9 @@
                                         </Thumb>
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
                                         <TextBlock Text="{Binding PositionSummary}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <CheckBox Content="Bypass automatic icon tint"
+                                                  IsChecked="{Binding BypassIconTint, Mode=OneWay}"
+                                                  Click="TintBypass_Click" FontSize="12" Margin="0,4,0,0"/>
                                         <TextBlock Text="{Binding Description}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                    FontSize="12" TextTrimming="CharacterEllipsis"/>

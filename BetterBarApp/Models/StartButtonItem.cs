@@ -9,6 +9,8 @@ public partial class StartButtonItem : BarItem
     {
         TypeKey     = ItemTypes.StartButton;
         DisplayName = "Start Button";
+        // Preserve the full-colour bundled BBL logo by default.
+        BypassIconTint = true;
     }
 
     /// <summary>Whether this button opens Start11/Windows or the built-in BBL menu.</summary>

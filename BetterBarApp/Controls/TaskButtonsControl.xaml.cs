@@ -163,7 +163,7 @@ public partial class TaskButtonsControl : UserControl
                 UpdateButtonIconIfAvailable(button, window.Icon);
     }
 
-    private static void UpdateButtonIconIfAvailable(WindowButton button, ImageSource? next)
+    private void UpdateButtonIconIfAvailable(WindowButton button, ImageSource? next)
     {
         if (next == null || ReferenceEquals(button.LastSourceIcon, next))
             return;
@@ -173,7 +173,7 @@ public partial class TaskButtonsControl : UserControl
         if (button.HiResSource != null &&
             TaskIconService.NeedsUpgrade(next, button.RequestedIconPixels))
             return;
-        IconTintService.SetOriginal(button.Icon, next);
+        IconTintService.SetOriginal(button.Icon, next, _item.BypassIconTint);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -393,7 +393,7 @@ public partial class TaskButtonsControl : UserControl
         // the low-resolution one with the exe's real shell icon when possible.
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         var initialIcon = w.Icon;
-        IconTintService.SetOriginal(icon, initialIcon ?? MissingAppIcon);
+        IconTintService.SetOriginal(icon, initialIcon ?? MissingAppIcon, _item.BypassIconTint);
 
         var label = new TextBlock
         {
@@ -509,7 +509,7 @@ public partial class TaskButtonsControl : UserControl
                 return;
 
             active.HiResSource = highRes;
-            IconTintService.SetOriginal(active.Icon, highRes);
+            IconTintService.SetOriginal(active.Icon, highRes, _item.BypassIconTint);
         });
     }
 

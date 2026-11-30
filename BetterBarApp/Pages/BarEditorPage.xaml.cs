@@ -57,6 +57,15 @@ public partial class BarEditorPage : Page
 
     private void Apply() { SettingsService.Save(); PanelManager.RefreshDefinition(_def); }
 
+    private void TintBypass_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { DataContext: BarItem item } box)
+        {
+            item.BypassIconTint = box.IsChecked == true;
+            Apply();
+        }
+    }
+
     private void Back_Click(object sender, RoutedEventArgs e) =>
         SettingsWindow.Navigate(typeof(BarsPage));
 

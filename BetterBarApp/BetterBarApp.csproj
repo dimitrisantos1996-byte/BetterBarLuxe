@@ -53,6 +53,7 @@
        and menus can show it via pack://application:,,,/app.ico. -->
   <ItemGroup>
     <Resource Include="app.ico" />
+    <Resource Include="Resources\BblStart.png" />
   </ItemGroup>
 
 </Project>

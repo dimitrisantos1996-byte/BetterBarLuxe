@@ -126,6 +126,7 @@ public partial class StartButtonPage : Page
         {
             ButtonIconBox.SelectedIndex = Enum.IsDefined(_item.ButtonIcon)
                 ? (int)_item.ButtonIcon : (int)StartButtonIconKind.Bbl;
+            TintBypassBox.IsChecked = _item.BypassIconTint;
             ButtonIconPreview.Content = StartButtonIcons.Create(_item);
             CustomIconStatus.Text = _item.ButtonIcon == StartButtonIconKind.Custom
                 ? (StartButtonIcons.Decode(_item.CustomIconPng) != null
@@ -133,6 +134,15 @@ public partial class StartButtonPage : Page
                 : "";
         }
         finally { _updatingButtonIcon = false; }
+    }
+
+    private void TintBypass_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _updatingButtonIcon || _item == null) return;
+        _item.BypassIconTint = TintBypassBox.IsChecked == true;
+        SyncButtonIcon();
+        SettingsService.Save();
+        if (_def != null) PanelManager.RefreshDefinition(_def);
     }
 
     private void ButtonIcon_Changed(object sender, SelectionChangedEventArgs e)

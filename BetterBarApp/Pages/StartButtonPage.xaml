@@ -80,6 +80,8 @@
                                 <ComboBoxItem Content="Custom image"/>
                             </ComboBox>
                         </DockPanel>
+                        <CheckBox x:Name="TintBypassBox" Content="Bypass automatic icon tint"
+                                  Click="TintBypass_Click" Margin="0,8,0,0"/>
                         <ui:Button Content="Browse image…" HorizontalAlignment="Right"
                                    Margin="0,8,0,0" Click="BrowseButtonIcon_Click"/>
                         <TextBlock x:Name="CustomIconStatus" TextWrapping="Wrap" MaxWidth="260"

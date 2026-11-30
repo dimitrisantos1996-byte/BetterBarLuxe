@@ -293,7 +293,7 @@ public partial class LauncherControl : UserControl
             VerticalAlignment   = VerticalAlignment.Center,
             Opacity             = 0.65,   // reads as a placeholder, not a real launcher icon
         };
-        glyph.SetResourceReference(Control.ForegroundProperty, "BBLIconForeground");
+        glyph.SetResourceReference(Control.ForegroundProperty, IconTintService.GlyphResource(_item.BypassIconTint));
 
         var btn = new Button { Width = cellSize, Height = cellSize, Content = glyph };
         if (TryFindResource("BarIconButton") is Style style) btn.Style = style;
@@ -477,7 +477,7 @@ public partial class LauncherControl : UserControl
     {
         IconLoader.Queue(path, sizePixels, Dispatcher, icon =>
         {
-            if (btn.Content is Image img) IconTintService.SetOriginal(img, icon);
+            if (btn.Content is Image img) IconTintService.SetOriginal(img, icon, _item.BypassIconTint);
         });
     }
 
