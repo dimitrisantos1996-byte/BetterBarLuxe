@@ -109,18 +109,27 @@
                 </DockPanel>
                 <ui:Button Appearance="Secondary" Content="Convert exact item locks to automatic resting"
                            Click="ConvertItemLocks_Click" HorizontalAlignment="Left" Margin="0,0,0,8"/>
-                <ItemsControl x:Name="ItemsList" AllowDrop="True"
-                              DragOver="Items_DragOver" Drop="Items_Drop">
+                <ItemsControl x:Name="ItemsList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <ui:CardControl Margin="0,0,0,6" MouseDoubleClick="Item_DoubleClick">
                                 <ui:CardControl.Header>
                                     <StackPanel>
-                                        <TextBlock Text="⋮⋮ Drag item to reorder" FontSize="11"
-                                                   Cursor="SizeAll" Margin="0,0,0,4"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                   PreviewMouseLeftButtonDown="Items_PreviewDown"
-                                                   PreviewMouseMove="Items_PreviewMove"/>
+                                        <Thumb Cursor="SizeAll" Margin="0,0,0,4"
+                                               Focusable="False" HorizontalAlignment="Stretch"
+                                               DragStarted="Items_DragStarted" DragDelta="Items_DragDelta"
+                                               DragCompleted="Items_DragCompleted"
+                                               AutomationProperties.Name="Drag item to reorder">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border Background="Transparent" Padding="0,2">
+                                                        <TextBlock Text="⋮⋮ Drag item to reorder" FontSize="11"
+                                                                   IsHitTestVisible="False"
+                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
                                         <TextBlock Text="{Binding PositionSummary}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                         <TextBlock Text="{Binding Description}"
