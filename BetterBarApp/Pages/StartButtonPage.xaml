@@ -86,6 +86,12 @@
                         <TextBlock Text="0 = automatic. Larger values are limited by the bar thickness and button margin."
                                    TextWrapping="Wrap" MaxWidth="260" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="Horizontal offset (vertical bars)" Margin="0,8,0,2"/>
+                        <controls:NumericBox x:Name="VerticalHorizontalOffsetBox" Minimum="-128" Maximum="128" Step="1"
+                                             MinWidth="120" ValueChanged="Basics_Changed"/>
+                        <TextBlock Text="0 = centred; negative = left; positive = right. Limited to the available bar width. Horizontal bars are unaffected."
+                                   TextWrapping="Wrap" MaxWidth="260" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         <CheckBox x:Name="TintBypassBox" Content="Bypass automatic icon tint"
                                   Click="TintBypass_Click" Margin="0,8,0,0"/>
                         <ui:Button Content="Browse image…" HorizontalAlignment="Right"

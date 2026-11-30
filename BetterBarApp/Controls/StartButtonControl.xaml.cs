@@ -73,6 +73,13 @@ public partial class StartButtonControl : UserControl
         return (requestedWidth > 0 ? Math.Min(requestedWidth, available) : available, margin);
     }
 
+    internal static double ResolveHorizontalOffset(bool vertical, double span, double buttonSize, int requestedOffset)
+    {
+        if (!vertical || !double.IsFinite(span) || !double.IsFinite(buttonSize)) return 0;
+        double limit = Math.Max(0, (span - buttonSize) / 2.0);
+        return Math.Clamp((double)requestedOffset, -limit, limit);
+    }
+
     private void ApplySize(double span)
     {
         if (!double.IsFinite(span) || span <= 0) return;
@@ -94,6 +101,12 @@ public partial class StartButtonControl : UserControl
         StartBtn.Width = buttonSize;
         StartBtn.Height = buttonSize;
         StartBtn.Margin = new Thickness(margin);
+        // Keep the click target and the hover surface aligned with the icon.
+        // Translation affects rendering and hit-testing, not the stacking axis.
+        StartBtn.HorizontalAlignment = HorizontalAlignment.Center;
+        StartBtn.VerticalAlignment = VerticalAlignment.Center;
+        StartBtn.RenderTransform = new System.Windows.Media.TranslateTransform(
+            ResolveHorizontalOffset(_verticalBar, span, buttonSize, _item.VerticalHorizontalOffset), 0);
         BarItemsPanel.InvalidateForChild(this);
     }
 

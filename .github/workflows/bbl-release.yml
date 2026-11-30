@@ -1,26 +1,25 @@
 name: BBL installer and releases
 
+# The public distribution repository alone can publish stable releases.
+# Changing repository visibility does not trigger a push: use Run workflow
+# on main for the first release after the owner completes the public audit.
 on:
   push:
-    branches: [main, develop]
-    paths:
-      - '**'
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only main publishes. Develop runs a packaging smoke build when release
-# infrastructure changes; existing local development workflow stays separate.
 concurrency:
-  group: bbl-release-${{ github.ref }}
+  group: bbl-stable-release-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/develop' && (github.event_name == 'workflow_dispatch' || github.event.repository.private == false || contains(github.event.head_commit.message, 'release pipeline')))
-    runs-on: windows-2022
-    timeout-minutes: 35
+    if: github.repository == 'dimitrisantos1996-byte/BetterBarLuxe' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -30,7 +29,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Assign monotonic version
+      - name: Assign monotonic stable version
         id: version
         shell: pwsh
         run: |
@@ -39,23 +38,35 @@ jobs:
       - name: Restore, build and test
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           dotnet restore BetterBar.sln
           if ($LASTEXITCODE) { throw 'Restore failed' }
           dotnet build BetterBar.sln -c Release --no-restore
           if ($LASTEXITCODE) { throw 'Build failed' }
           dotnet test BetterBarApp.Tests/BetterBarApp.Tests.csproj -c Release --no-build --logger "trx;LogFileName=bbl-release.trx"
           if ($LASTEXITCODE) { throw 'Tests failed' }
-      - name: Package self-contained Windows installer
+      - name: Package self-contained Windows installer and corresponding source
         shell: pwsh
         env:
           BBL_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          ./pack.ps1 -Version $env:BBL_VERSION -OutputDir "$env:RUNNER_TEMP/BBL-Releases"
-      - name: Save installer and update feed
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP "BBL-Releases-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          ./pack.ps1 -Version $env:BBL_VERSION -OutputDir $out
+          $source = Join-Path $out "BetterBarLuxe-source-$env:BBL_VERSION.zip"
+          git archive --format=zip --output=$source $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $source)) { throw 'Corresponding source archive failed' }
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md -Destination $out
+          Get-ChildItem -LiteralPath $out -File | Sort-Object Name |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          "BBL_RELEASE_DIR=$out" >> $env:GITHUB_ENV
+      - name: Save installer, update feed and source
         uses: actions/upload-artifact@v4
         with:
           name: BBL-${{ steps.version.outputs.version }}-windows-x64
-          path: ${{ runner.temp }}/BBL-Releases/*
+          path: ${{ env.BBL_RELEASE_DIR }}/*
           if-no-files-found: error
           retention-days: 14
       - name: Save tests
@@ -67,9 +78,9 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'dimitrisantos1996-byte/BetterBarLuxe' && github.event.repository.private == false && github.ref == 'refs/heads/main'
     needs: package
-    runs-on: windows-2022
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
@@ -78,36 +89,43 @@ jobs:
         with:
           name: BBL-${{ needs.package.outputs.version }}-windows-x64
           path: packages
-      - name: Publish validated assets as a GitHub Release
-        shell: pwsh
+      - name: Validate and publish approved main release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          # Never let a stale queued job replace the most recent release.
-          $main = gh api "repos/$env:GITHUB_REPOSITORY/branches/main" --jq '.commit.sha'
-          if ($LASTEXITCODE) { throw 'Cannot verify main' }
-          if ($main -ne $env:GITHUB_SHA) { Write-Host 'Main advanced; skipping superseded release'; exit 0 }
-          $tag = "v$env:VERSION"
-          $assets = @(Get-ChildItem packages -File)
-          if (-not ($assets | Where-Object Name -like '*-Setup.exe') -or
-              -not ($assets | Where-Object Name -like '*-full.nupkg') -or
-              -not ($assets | Where-Object Name -eq 'releases.win.json')) {
-            throw 'Incomplete Velopack release'
-          }
-          # A retry must never silently replace a published version. A failed
-          # draft can be inspected/deleted by the owner before rerunning.
-          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists; inspect it before retrying" }
-          $notes = "BetterBarLuxe $env:VERSION. Windows x64 beta build from approved main commit $env:GITHUB_SHA. Install using Setup.exe; existing installed copies can update in Settings > Advanced. Unsigned installer. Corresponding GPL source is the source archive for this tag."
-          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "BetterBarLuxe $env:VERSION" --notes $notes --draft
-          if ($LASTEXITCODE) { throw 'Draft creation failed' }
-          foreach ($asset in $assets) {
-            gh release upload $tag $asset.FullName --repo $env:GITHUB_REPOSITORY
-            if ($LASTEXITCODE) { throw "Upload failed: $($asset.Name). Draft remains unpublished." }
-          }
-          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
-          if ($LASTEXITCODE) { throw 'Release publish failed' }
-          "### Published $tag" >> $env:GITHUB_STEP_SUMMARY
-          "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$tag" >> $env:GITHUB_STEP_SUMMARY
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo 'Main advanced; skipping superseded release'
+            exit 0
+          fi
+          tag="v$VERSION"
+          cd packages
+          shopt -s nullglob
+          setups=(*-Setup.exe)
+          fulls=(*-full.nupkg)
+          [[ "${#setups[@]}" -eq 1 && "${#fulls[@]}" -eq 1 ]]
+          [[ -s "${setups[0]}" && -s "${fulls[0]}" && -s releases.win.json ]]
+          [[ -s "BetterBarLuxe-source-$VERSION.zip" && -s LICENSE && -s THIRD-PARTY-NOTICES.md ]]
+          sha256sum --check SHA256SUMS.txt
+          jq -e --arg name "${fulls[0]}" '.Assets | any(.FileName == $name)' releases.win.json >/dev/null
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; inspect it before retrying" >&2
+            exit 1
+          fi
+          notes="BetterBarLuxe $VERSION. Windows x64 beta from approved main commit $GITHUB_SHA. Install with Setup.exe; installed copies can check for updates in Settings > Advanced. Unsigned installer. Corresponding GPL source and notices included."
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "BetterBarLuxe $VERSION" --notes "$notes" --draft
+          for asset in *; do
+            [[ -f "$asset" ]] || continue
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+          done
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "Main advanced during upload; leaving $tag as a draft"
+            exit 0
+          fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          echo "### Published $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"

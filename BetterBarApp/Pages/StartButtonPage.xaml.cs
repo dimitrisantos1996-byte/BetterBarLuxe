@@ -47,6 +47,7 @@ public partial class StartButtonPage : Page
             DirectoryBox.Text   = _item.SourceDirectory;
             MarginBox.Value = _item.Margin;
             ButtonIconWidthBox.Value = _item.ButtonIconWidth;
+            VerticalHorizontalOffsetBox.Value = _item.VerticalHorizontalOffset;
             IconSizeBox.Value = _item.IconSize;
             IconMarginBox.Value = _item.IconMargin;
             TextMarginBox.Value = _item.TextMargin;
@@ -195,6 +196,7 @@ public partial class StartButtonPage : Page
         if (!_loaded || _item == null) return;
         _item.Margin = MarginBox.Value;
         _item.ButtonIconWidth = ButtonIconWidthBox.Value;
+        _item.VerticalHorizontalOffset = VerticalHorizontalOffsetBox.Value;
         _item.IconSize = IconSizeBox.Value;
         _item.IconMargin = IconMarginBox.Value;
         _item.TextMargin = TextMarginBox.Value;

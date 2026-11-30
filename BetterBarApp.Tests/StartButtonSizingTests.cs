@@ -23,6 +23,26 @@ public class StartButtonSizingTests
         Assert.Equal(expectedMargin, result.Margin);
     }
 
+    [Theory]
+    [InlineData(true, 48, 28, 3, 3)]
+    [InlineData(true, 48, 28, -4, -4)]
+    [InlineData(true, 48, 28, 100, 10)]
+    [InlineData(true, 48, 28, -100, -10)]
+    [InlineData(true, 48, 48, 4, 0)]
+    [InlineData(false, 48, 28, 5, 0)]
+    public void Horizontal_offset_stays_inside_vertical_bar(
+        bool vertical, double span, double buttonSize, int offset, double expected)
+        => Assert.Equal(expected, StartButtonControl.ResolveHorizontalOffset(vertical, span, buttonSize, offset));
+
+    [Fact]
+    public void Horizontal_offset_survives_clone_and_defaults_to_zero()
+    {
+        var clone = Assert.IsType<StartButtonItem>(SettingsService.CloneItem(
+            new StartButtonItem { VerticalHorizontalOffset = -3 }));
+        Assert.Equal(-3, clone.VerticalHorizontalOffset);
+        Assert.Equal(0, System.Text.Json.JsonSerializer.Deserialize<StartButtonItem>("{}")!.VerticalHorizontalOffset);
+    }
+
     [Fact]
     public void Button_width_is_persisted_independently_of_menu_row_size()
     {
