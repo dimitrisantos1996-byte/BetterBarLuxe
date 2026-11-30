@@ -76,7 +76,7 @@ between releases.
 
 ## Requirements
 
-- **Windows 10/11** (designed for and tested on Windows 11).
+- **Windows 10/11 x64** (designed for and tested on Windows 11).
 - **No separate runtime for the installer** — the released build is self-contained and bundles
   everything it needs. Building or running **from source** needs the **.NET 8 SDK**.
 
@@ -84,7 +84,7 @@ between releases.
 
 ### Install (recommended)
 
-Download the latest **`BetterBarLuxe-win-Setup.exe`** from the
+Download the latest **`*-Setup.exe`** (Windows x64) from the
 [Releases](https://github.com/dimitrisantos1996-byte/BetterBarLuxe/releases) page and run it. BBL installs
 per-user and afterwards updates itself from GitHub Releases — use **Settings → Advanced → Check for
 updates**, or let the automatic background check stage the next version for you. Builds are currently **unsigned**, so Windows SmartScreen may warn on first run. Only install builds from the official release page after checking their provenance. The repository's releases are accessible only to authorised users while private; in-app checks require public releases.
@@ -419,21 +419,7 @@ GPLv3-compatible) are reproduced in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES
 
 ## Support the project
 
-BBL is free and open-source, built in my own time. If it's useful to you and you'd like
-to help support its continued development, donations are welcome and entirely optional.
-
-**Bitcoin (BTC)**
-
-```
-bc1qykz8q6m4yrctfazra2yfclcta2f9298pe28uac
-```
-
-**Monero (XMR)**
-
-```
-8BHA64nccm2GT3S7NbtEaLCP47FBhPfcyJd8BybXYdwHEWUwgzyFDErZjdLAh7VSf2GMThgdreToGXNDcCAyDdPSNc3PhHb
-```
-
+Feedback and bug reports are welcome. No donation address is currently advertised.
 
 ## Upstream attribution
 

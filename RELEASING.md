@@ -1,25 +1,38 @@
 # BetterBarLuxe release pipeline
 
-## Normal owner workflow
-- Develop remains the test branch. The private local Windows runner delivers the existing portable build first, then packages a self-contained x64 Velopack Setup.exe in a separate Downloads folder, with the full update package, matching source ZIP, license/notices and checksums. A packaging failure does not remove the portable build.
-- Local installer previews use version `0.8.<local build workflow run number>` and are never published to the stable feed. Stable main releases remain `0.9.x`, so a stable release can supersede a preview. Do not install a preview over a newer stable install. The installers are unsigned and require install/upgrade/uninstall testing; review the exact source and asset licenses before redistribution.
-- A push to main triggers **BBL installer and releases** on GitHub-hosted Windows. Restore, build, tests and packaging must pass before publishing. It produces a self-contained Windows x64 installer and full Velopack update package, with GPL license/notices included.
-- Version is `0.9.<GitHub release workflow run number>` (gaps are normal). Channel is `win`, package ID `BetterBarLuxe`. Do not change them after distribution. Full packages are intentionally used initially; no delta complexity.
-- The publish job has write permission only for the release, tags the approved main SHA, uploads to a draft and publishes after all assets upload. Superseded main jobs skip publishing. No PAT, code-signing secret, separate hosting, or public visibility change is required to create private releases.
-- Do not overwrite published versions. If a failed run leaves a draft, inspect/delete only that incomplete draft before retrying the same run, or make a new approved main push.
+## Two repositories, one public update feed
 
-## While private
-Download the installer from Releases while signed in to GitHub. Close the portable BBL first. Install once; user settings live in `%APPDATA%\BetterBarLuxe`. No token is shipped in the app. Anonymous update checks will report that no public release is accessible. Installed updates start working once releases are publicly readable. A private installer can be upgraded manually by installing a newer Setup.exe; test this first. Do not distribute GPL binaries outside the private testing context without providing corresponding source and required notices.
+- **Private development repository** (owner creates it): normal development on `develop`, self-hosted Windows runner, portable builds and local `0.8.x` preview installers in Downloads. Do not publish previews to the stable feed. Copy the tested source and private workflow to the new repository before removing the runner from this repository.
+- **Public distribution repository**: `dimitrisantos1996-byte/BetterBarLuxe`. Its owner-approved `main` is the only source for public stable releases. Do not attach personal self-hosted runners to this repository. The app's existing anonymous update URL stays unchanged.
+- The public release workflow is restricted to that exact public repository and main; a copy in the private development repository cannot publish there. The private build and probe workflows are additionally guarded by the private-repository condition. Remove those workflows from the public distribution branch once the private development copy is established.
+- Only promote the reviewed source you actually intend to disclose, including GPL corresponding source and build scripts. Do not publish private config, test data, tokens, or private-only commit history accidentally.
 
-## Before making public — mandatory owner checks
-1. **Remove the self-hosted runner registration from this repository and stop/remove the runner service on your PC.** Settings > Actions > Runners. The private workflow has an additional private/develop condition, but it is not a security boundary against public untrusted workflow code. GitHub-hosted releases do not depend on that runner.
-2. Audit all Git history, branches, workflow logs, documentation, screenshots, assets, and credentials. Remove private material and inherited donation addresses; rotate exposed credentials. Check full third-party and asset licensing and corresponding source, including build scripts. A visibility switch does not itself perform this audit.
-3. Test clean install, manual upgrade, configuration preservation, Explorer restoration, uninstall and startup paths on a disposable Windows profile/VM. Installer is unsigned; SmartScreen may warn. Current packaging targets x64 only.
-4. Make repository public yourself when satisfied. Verify Releases assets and source archive are publicly available. Protect main and keep release publishing restricted to trusted changes. The public develop path uses hosted package/test builds; no personal PC runner.
-5. Test a real installed version N -> N+1 via Advanced > Check for updates > Restart to update. Verify settings, taskbar recovery and installed version. Do not advertise automatic updates as verified until that succeeds.
+## Before switching visibility — owner checklist
+
+1. Create the private development repository and migrate the intended development history/code there. Register the Windows runner on the private repository only. Stop/remove the old runner registration and service from the distribution repository **before** switching visibility. Check Settings > Actions > Runners for zero self-hosted runners. Workflow conditions are not a security boundary against untrusted workflow code.
+2. Audit all reachable Git history, branches, tags, PRs/issues, screenshots/assets, workflow logs and artifacts, account identifiers, credentials and licensing. Remove or rewrite private material as needed; rotate exposed credentials. The current README no longer advertises unverified inherited donation addresses, but old commits may still contain them. Review the new logo and all third-party/dependency notices before redistribution.
+3. Test clean installation, manual upgrade, settings preservation, Explorer restoration, uninstall and startup on a separate Windows profile/VM. The current package is unsigned Windows x64; SmartScreen may warn.
+4. Protect public main (reviewed owner-approved changes only), review Actions permissions, enable GitHub-hosted Actions, and make the distribution repository public yourself.
+
+## First public release
+
+Visibility changes do not trigger a workflow. In the public repository open **Actions > BBL installer and releases > Run workflow**, select **main**, and run it. A later push to public main automatically runs the same workflow.
+- GitHub-hosted Windows restores, builds, tests, and calls the same pinned Velopack packaging script as local development; it includes a self-contained x64 installer, full package, `releases.win.json`, exact source ZIP, licence/notices and SHA-256 checksums.
+- Stable version is `0.9.<release workflow run number>`, above local `0.8.x` previews. Keep pack ID `BetterBarLuxe` and channel `win` unchanged. Gaps are normal.
+- A separate GitHub-hosted publish job checks hashes and feed, verifies main has not advanced, creates a draft tagged at the approved commit, uploads assets, then publishes it as latest. It alone has contents write permission. No PAT or private runner is needed. Never overwrite an existing version. If a run leaves a draft, inspect it before deleting/retrying, or create a new approved release run.
+- If hosted jobs fail before checkout, inspect GitHub Actions availability, account billing/limits and repository Actions policy; code cannot resolve an account-level runner denial. Do not reconnect a personal runner to the public repository. The local preview build's successful packaging is not proof that hosted release publishing works.
+
+## Verify the real updater
+
+1. Open the release page signed out and confirm the Setup.exe, full nupkg and releases.win.json can be downloaded.
+2. Back up `%APPDATA%\BetterBarLuxe`, then start a previously installed local preview (0.8.x) or older stable copy. Settings > Advanced should display its installed version. Click Check for updates; it should download the latest 0.9.x stable package. Click Restart to update, then verify installed version, taskbar/Explorer recovery, settings, and sign-in startup. Test a second stable-to-stable release as well.
+3. Repeat from another Windows x64 PC without a GitHub account. Test an offline check and an already-up-to-date check. Do not claim the update path is verified until these tests pass.
+
+The application only reads the public GitHub release feed; it never needs the private development repository or a token. While the distribution repo is private, use a newer local Setup.exe manually. Installed updates are versioned: do not downgrade a newer stable installation to an older preview.
 
 ## Local packaging
-From repo root on Windows, run `pwsh ./pack.ps1 -Version 0.9.1 -OutputDir C:\Temp\BBL-test` (empty output directory). Do not use a manually packaged build with a higher version than the official feed for normal installation.
+
+Private local builds deliver portable builds first, then an installer folder with matching source ZIP, license/notices and hashes; packaging failure does not remove the portable build. For isolated testing, run `pwsh ./pack.ps1 -Version 0.8.1 -OutputDir C:\Temp\BBL-test` (empty output directory). Never publish a manually built preview to the stable feed.
 
 ## References
 - https://docs.velopack.io/distributing/github-actions
