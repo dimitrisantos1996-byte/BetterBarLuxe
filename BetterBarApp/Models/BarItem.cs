@@ -15,6 +15,7 @@ namespace BetterBarApp.Models;
 [JsonDerivedType(typeof(WeatherItem), typeDiscriminator: "Weather")]
 [JsonDerivedType(typeof(ShowDesktopItem), typeDiscriminator: "ShowDesktop")]
 [JsonDerivedType(typeof(MediaItem), typeDiscriminator: "Media")]
+[JsonDerivedType(typeof(ClipboardItem), typeDiscriminator: "Clipboard")]
 public abstract partial class BarItem : ObservableObject
 {
     [ObservableProperty] private string _typeKey     = string.Empty;

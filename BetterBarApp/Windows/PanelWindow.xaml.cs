@@ -1035,6 +1035,7 @@ public partial class PanelWindow : AppBarWindow
             WeatherItem       weather => new WeatherControl(weather),
             ShowDesktopItem desktop => new ShowDesktopControl(desktop, IsVertical(_panel.Position)),
             MediaItem media => new MediaControl(media, IsVertical(_panel.Position)),
+            ClipboardItem clipboard => new ClipboardControl(clipboard, IsVertical(_panel.Position)),
             _                       => null,
         };
         if (ctrl == null) return;
