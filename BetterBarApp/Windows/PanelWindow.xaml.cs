@@ -623,8 +623,31 @@ public partial class PanelWindow : AppBarWindow
         return AppBarScreen.FromPrimaryScreen();
     }
 
-    /// <summary>The overflow menu must keep the bar visible while a tray icon is
-    /// being selected. Re-evaluate when the popup opens or closes.</summary>
+    private readonly ContextMenuHold _contextMenus = new();
+
+    internal void TrackContextMenu(ContextMenu menu)
+    {
+        if (!_panel.AutoHide) return;
+        menu.Opened += (_, _) =>
+        {
+            _contextMenus.Open(menu);
+            RefreshAutoHideState();
+        };
+        menu.Closed += (_, _) =>
+        {
+            _contextMenus.Close(menu);
+            RefreshAutoHideState();
+        };
+    }
+
+    internal void HoldForNativeTrayMenu(uint threadId)
+    {
+        if (!_panel.AutoHide || threadId == 0) return;
+        _contextMenus.BeginNative(threadId, Environment.TickCount64);
+        RefreshAutoHideState();
+    }
+
+    /// <summary>Re-evaluate the originating auto-hide bar as menus and flyouts open or close.</summary>
     public void RefreshAutoHideState()
     {
         if (AppBarMode == AppBarMode.AutoHide)
@@ -662,8 +685,12 @@ public partial class PanelWindow : AppBarWindow
             RaiseAutoHideWindow(_hwnd, new IntPtr(-1), 0, 0, 0, 0,
                 0x0013); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
         }
-        if (hover == _edgeHover) return;
         bool previous = AllowAutoHide;
+        // Check only the explicitly clicked tray owner's native menu loop;
+        // no global menu polling when there is no pending/active tray menu.
+        if (_contextMenus.NativeThread != 0)
+            _contextMenus.UpdateNative(Environment.TickCount64,
+                ContextMenuHold.IsNativeMenuActive(_contextMenus.NativeThread));
         _edgeHover = hover;
         if (previous != AllowAutoHide)
             OnPropertyChanged("AllowAutoHide");
@@ -679,11 +706,12 @@ public partial class PanelWindow : AppBarWindow
         _edgeHoverTimer?.Stop();
         _edgeHoverTimer = null;
         _edgeHover = false;
+        _contextMenus?.Clear();
     }
 
     protected override bool ShouldAllowAutoHide()
     {
-        if (_edgeHover || StartBarVisibility.IsOpen || TaskPreview.IsGroupOpenFor(this) || !base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || _contextMenus?.IsHeld == true || StartBarVisibility.IsOpen || TaskPreview.IsGroupOpenFor(this) || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);

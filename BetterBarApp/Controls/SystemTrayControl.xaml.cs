@@ -597,6 +597,8 @@ public partial class SystemTrayControl : UserControl
 
                 var placement = CapturePlacement(button);
                 if (!onBar) KeepOverflowOpenForContextMenu();
+                if (Window.GetWindow(this) is BetterBarApp.Windows.PanelWindow panel)
+                    panel.HoldForNativeTrayMenu(snapshot.OwnerThreadId);
                 TrayHostService.Post(() =>
                 {
                     if (placement.HasValue) owner.Placement = placement.Value;

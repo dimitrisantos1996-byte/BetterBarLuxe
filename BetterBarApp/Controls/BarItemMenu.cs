@@ -19,6 +19,10 @@ internal static class BarItemMenu
     {
         var menu = new ContextMenu { PlacementTarget = placementTarget, Placement = PlacementMode.Top };
         if (owner.TryFindResource("SystemContextMenu") is Style s) menu.Style = s;
+        // WPF popups are separate HWNDs, so mouse-over alone cannot hold
+        // the originating auto-hide panel visible.
+        if ((owner as PanelWindow ?? Window.GetWindow(owner) as PanelWindow) is { } panel)
+            panel.TrackContextMenu(menu);
         return menu;
     }
 
