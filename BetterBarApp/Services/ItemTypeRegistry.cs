@@ -23,6 +23,7 @@ public static class ItemTypeRegistry
         new(ItemTypes.Power,         "Power",          () => new PowerItem()),
         new(ItemTypes.ShowDesktop, "Show Desktop", () => new ShowDesktopItem()),
         new(ItemTypes.Media, "Media Player", () => new MediaItem()),
+        new(ItemTypes.Clipboard, "Clipboard History", () => new ClipboardItem()),
         new(ItemTypes.Weather,       "Weather",        () => new WeatherItem()),
     ];
 

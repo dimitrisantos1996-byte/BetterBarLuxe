@@ -17,8 +17,26 @@
                     <ui:ToggleSwitch x:Name="ShowArtworkBox" Click="Changed"/>
                 </ui:CardControl>
                 <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Artwork click action" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <ComboBox x:Name="ArtworkActionBox" MinWidth="180" SelectionChanged="ArtworkAction_Changed">
+                        <ComboBoxItem Content="Smart mini-player"/>
+                        <ComboBoxItem Content="BBL mini-player"/>
+                        <ComboBoxItem Content="Open source app"/>
+                        <ComboBoxItem Content="Do nothing"/>
+                    </ComboBox>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
                     <ui:CardControl.Header><TextBlock Text="Show track and artist on horizontal bars" TextWrapping="Wrap"/></ui:CardControl.Header>
                     <ui:ToggleSwitch x:Name="ShowTextBox" Click="Changed"/>
+                </ui:CardControl>
+                <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl.Header><TextBlock Text="Text click action" TextWrapping="Wrap"/></ui:CardControl.Header>
+                    <ComboBox x:Name="TextActionBox" MinWidth="180" SelectionChanged="ArtworkAction_Changed">
+                        <ComboBoxItem Content="Smart mini-player"/>
+                        <ComboBoxItem Content="BBL mini-player"/>
+                        <ComboBoxItem Content="Open source app"/>
+                        <ComboBoxItem Content="Do nothing"/>
+                    </ComboBox>
                 </ui:CardControl>
                 <ui:CardControl Margin="0,0,0,8">
                     <ui:CardControl.Header><TextBlock Text="Artwork size (px)" TextWrapping="Wrap"/></ui:CardControl.Header>

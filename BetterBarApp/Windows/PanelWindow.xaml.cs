@@ -623,8 +623,31 @@ public partial class PanelWindow : AppBarWindow
         return AppBarScreen.FromPrimaryScreen();
     }
 
-    /// <summary>The overflow menu must keep the bar visible while a tray icon is
-    /// being selected. Re-evaluate when the popup opens or closes.</summary>
+    private readonly ContextMenuHold _contextMenus = new();
+
+    internal void TrackContextMenu(ContextMenu menu)
+    {
+        if (!_panel.AutoHide) return;
+        menu.Opened += (_, _) =>
+        {
+            _contextMenus.Open(menu);
+            RefreshAutoHideState();
+        };
+        menu.Closed += (_, _) =>
+        {
+            _contextMenus.Close(menu);
+            RefreshAutoHideState();
+        };
+    }
+
+    internal void HoldForNativeTrayMenu(uint threadId)
+    {
+        if (!_panel.AutoHide || threadId == 0) return;
+        _contextMenus.BeginNative(threadId, Environment.TickCount64);
+        RefreshAutoHideState();
+    }
+
+    /// <summary>Re-evaluate the originating auto-hide bar as menus and flyouts open or close.</summary>
     public void RefreshAutoHideState()
     {
         if (AppBarMode == AppBarMode.AutoHide)
@@ -662,8 +685,12 @@ public partial class PanelWindow : AppBarWindow
             RaiseAutoHideWindow(_hwnd, new IntPtr(-1), 0, 0, 0, 0,
                 0x0013); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
         }
-        if (hover == _edgeHover) return;
         bool previous = AllowAutoHide;
+        // Check only the explicitly clicked tray owner's native menu loop;
+        // no global menu polling when there is no pending/active tray menu.
+        if (_contextMenus.NativeThread != 0)
+            _contextMenus.UpdateNative(Environment.TickCount64,
+                ContextMenuHold.IsNativeMenuActive(_contextMenus.NativeThread));
         _edgeHover = hover;
         if (previous != AllowAutoHide)
             OnPropertyChanged("AllowAutoHide");
@@ -679,11 +706,12 @@ public partial class PanelWindow : AppBarWindow
         _edgeHoverTimer?.Stop();
         _edgeHoverTimer = null;
         _edgeHover = false;
+        _contextMenus?.Clear();
     }
 
     protected override bool ShouldAllowAutoHide()
     {
-        if (_edgeHover || StartBarVisibility.IsOpen || TaskPreview.IsGroupOpenFor(this) || !base.ShouldAllowAutoHide()) return false;
+        if (_edgeHover || _contextMenus?.IsHeld == true || StartBarVisibility.IsOpen || TaskPreview.IsGroupOpenFor(this) || !base.ShouldAllowAutoHide()) return false;
         // During the AppBarWindow base constructor ItemsHost is not initialized yet.
         if (ItemsHost == null) return true;
         return !ItemsHost.Children.OfType<SystemTrayControl>().Any(x => x.IsOverflowOpen);
@@ -1026,7 +1054,7 @@ public partial class PanelWindow : AppBarWindow
             LauncherItem    launcher => new LauncherControl(launcher, IsVertical(_panel.Position)),
             TaskButtonsItem tasks    => new TaskButtonsControl(tasks, IsVertical(_panel.Position)),
             SeparatorItem   sep      => new SeparatorControl(sep, IsVertical(_panel.Position)),
-            StartButtonItem start    => new StartButtonControl(start, IsVertical(_panel.Position)),
+            StartButtonItem start    => new StartButtonControl(start, IsVertical(_panel.Position), _def.HeightPx),
             ClockItem       clock    => new ClockControl(clock),
             SystemMonitorItem sysmon => new SystemMonitorControl(sysmon),
             AudioControlItem  audio  => new AudioControlControl(audio),
@@ -1035,6 +1063,7 @@ public partial class PanelWindow : AppBarWindow
             WeatherItem       weather => new WeatherControl(weather),
             ShowDesktopItem desktop => new ShowDesktopControl(desktop, IsVertical(_panel.Position)),
             MediaItem media => new MediaControl(media, IsVertical(_panel.Position)),
+            ClipboardItem clipboard => new ClipboardControl(clipboard, IsVertical(_panel.Position)),
             _                       => null,
         };
         if (ctrl == null) return;
@@ -1183,47 +1212,50 @@ public partial class PanelWindow : AppBarWindow
     }
 
     // ── Context menu / commands ──────────────────────────────────────────────────
-    private MenuItem? _positionItem;
-    private MenuItem? _configureItem;   // the dynamically-injected "Configure <type>" entry, if any
-
     private void Grid_MouseRightButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        var menu = (ContextMenu)FindResource("PanelMenu");
-
-        // Drop any Configure entry from a previous right-click, then add one for the item under the
-        // cursor (right-clicking the bar background, between items, shows just Settings / Exit).
-        if (_configureItem != null) { menu.Items.Remove(_configureItem); _configureItem = null; }
-        if (_positionItem != null) { menu.Items.Remove(_positionItem); _positionItem = null; }
-        if (FindItem(e.OriginalSource as DependencyObject) is { } item)
+        if (e.Handled) return;
+        var item = FindItem(e.OriginalSource as DependencyObject);
+        // Separate menu instances prevent app-wide entries or item configuration
+        // from leaking between successive clicks on different bar items.
+        var menu = BarItemMenu.Create(this, this);
+        // The original panel menu used ContextMenu's MousePoint default.
+        // Only the panel fallback uses it; dedicated item menus keep their
+        // existing anchor. WPF constrains the popup to the clicked monitor.
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        if (item != null)
         {
-            _configureItem = BarItemMenu.MakeConfigureItem(this, _def, item);
-            menu.Items.Insert(0, _configureItem);
-            _positionItem=BarItemMenu.MakePositionItem(this,_def,item);
-            menu.Items.Insert(1,_positionItem);
+            menu.Items.Add(BarItemMenu.MakeConfigureItem(this, _def, item));
+            menu.Items.Add(BarItemMenu.MakePositionItem(this, _def, item));
         }
-
-        menu.PlacementTarget = this;
+        if (BarItemMenu.IncludesAppCommands(item))
+        {
+            if (menu.Items.Count > 0) menu.Items.Add(BarItemMenu.MakeSeparator(this));
+            BarItemMenu.AddBetterBarCommands(this, menu);
+        }
         menu.IsOpen = true;
         e.Handled = true;
     }
 
     // Walks up the visual tree from the clicked element to the item control that carries the BarItem.
-    private static BarItem? FindItem(DependencyObject? node)
+    internal static BarItem? FindItem(DependencyObject? node)
     {
-        for (; node != null; node = VisualTreeHelper.GetParent(node))
+        // OriginalSource can be a Run/Hyperlink (a ContentElement), not a
+        // Visual. VisualTreeHelper.GetParent throws for those sources.
+        for (; node != null; node = GetMenuSourceParent(node))
             if (GetItem(node) is { } item) return item;
         return null;
     }
 
-    private void Configure_Click(object sender, RoutedEventArgs e) =>
-        Dispatcher.BeginInvoke(SettingsWindow.ShowOrActivate);
-
-    private void Restart_Click(object sender, RoutedEventArgs e) =>
-        Dispatcher.BeginInvoke(RestartService.Restart);   // let the menu close before the app goes down
-
-    private void Exit_Click(object sender, RoutedEventArgs e)
+    private static DependencyObject? GetMenuSourceParent(DependencyObject node)
     {
-        PanelManager.ShutdownAll();   // unregister AppBars / free reserved space
-        Application.Current.Shutdown();
+        if (node is Visual or System.Windows.Media.Media3D.Visual3D)
+            return VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node);
+        if (node is FrameworkContentElement content)
+            return content.Parent ?? ContentOperations.GetParent(content);
+        if (node is ContentElement element)
+            return ContentOperations.GetParent(element);
+        return null;
     }
+
 }

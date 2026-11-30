@@ -20,6 +20,7 @@ public static class ItemPages
         WeatherItem       => typeof(WeatherPage),
         ShowDesktopItem   => typeof(ShowDesktopPage),
         MediaItem         => typeof(MediaPage),
+        ClipboardItem     => typeof(ClipboardPage),
         _               => typeof(BarsPage),
     };
 }

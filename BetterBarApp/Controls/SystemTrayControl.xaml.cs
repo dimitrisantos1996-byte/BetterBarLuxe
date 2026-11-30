@@ -325,7 +325,7 @@ public partial class SystemTrayControl : UserControl
             {
                 image.Width = image.Height = iconSize;
                 if (old >= 0 && !ReferenceEquals(_renderedPinned[old].Icon, snap.Icon))
-                    IconTintService.SetOriginal(image, snap.Icon);
+                    IconTintService.SetOriginal(image, snap.Icon, _item.BypassIconTint);
             }
             int slot = i + 1; // slot zero is never occupied by a notification icon
             Canvas.SetLeft(btn, (slot % numCols) * cellSize);
@@ -346,7 +346,7 @@ public partial class SystemTrayControl : UserControl
         TrayVisualIdentity.SameSlots(previous, current,
             static icon => icon.Identifier, static icon => icon.Source);
 
-    private static void RefreshExistingIconTiles(
+    private void RefreshExistingIconTiles(
         IReadOnlyList<Button> children,
         IReadOnlyList<TrayIconSnapshot> previous,
         IReadOnlyList<TrayIconSnapshot> current)
@@ -360,7 +360,7 @@ public partial class SystemTrayControl : UserControl
                 button.ToolTip = current[i].Title;
             if (button.Content is Image image && current[i].Icon != null &&
                 !ReferenceEquals(previous[i].Icon, current[i].Icon))
-                IconTintService.SetOriginal(image, current[i].Icon);
+                IconTintService.SetOriginal(image, current[i].Icon, _item.BypassIconTint);
         }
     }
 
@@ -475,7 +475,7 @@ public partial class SystemTrayControl : UserControl
             SnapsToDevicePixels = true,
             IsHitTestVisible = false,
         };
-        IconTintService.SetOriginal(iconImage, snapshot.Icon);
+        IconTintService.SetOriginal(iconImage, snapshot.Icon, _item.BypassIconTint);
         var button = new Button
         {
             Width = cellSize, Height = cellSize,
@@ -597,6 +597,8 @@ public partial class SystemTrayControl : UserControl
 
                 var placement = CapturePlacement(button);
                 if (!onBar) KeepOverflowOpenForContextMenu();
+                if (Window.GetWindow(this) is BetterBarApp.Windows.PanelWindow panel)
+                    panel.HoldForNativeTrayMenu(snapshot.OwnerThreadId);
                 TrayHostService.Post(() =>
                 {
                     if (placement.HasValue) owner.Placement = placement.Value;

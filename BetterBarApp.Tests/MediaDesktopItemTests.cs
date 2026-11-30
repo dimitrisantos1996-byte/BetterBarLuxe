@@ -19,4 +19,23 @@ public class MediaDesktopItemTests
         Assert.False(clone.HideWhenIdle);
         Assert.Equal(38,clone.ArtworkSize);
     }
+    [Fact] public void Existing_media_configs_keep_passive_text()
+    {
+        var item = System.Text.Json.JsonSerializer.Deserialize<MediaItem>("{\"ArtworkAction\":0}")!;
+        Assert.Equal(MediaArtworkAction.Smart,item.ArtworkAction);
+        Assert.Equal(MediaArtworkAction.None,item.TextAction);
+    }
+
+    [Theory]
+    [InlineData(MediaArtworkAction.Smart, MediaArtworkAction.Source)]
+    [InlineData(MediaArtworkAction.None, MediaArtworkAction.BblPlayer)]
+    [InlineData(MediaArtworkAction.BblPlayer, MediaArtworkAction.None)]
+    [InlineData(MediaArtworkAction.Smart, MediaArtworkAction.Smart)]
+    public void Media_click_actions_clone_independently(MediaArtworkAction artwork, MediaArtworkAction text)
+    {
+        var item = new MediaItem { ArtworkAction=artwork, TextAction=text };
+        var clone = Assert.IsType<MediaItem>(SettingsService.CloneItem(item));
+        Assert.Equal(artwork,clone.ArtworkAction);
+        Assert.Equal(text,clone.TextAction);
+    }
 }

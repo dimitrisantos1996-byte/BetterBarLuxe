@@ -15,9 +15,11 @@ namespace BetterBarApp.Models;
 [JsonDerivedType(typeof(WeatherItem), typeDiscriminator: "Weather")]
 [JsonDerivedType(typeof(ShowDesktopItem), typeDiscriminator: "ShowDesktop")]
 [JsonDerivedType(typeof(MediaItem), typeDiscriminator: "Media")]
+[JsonDerivedType(typeof(ClipboardItem), typeDiscriminator: "Clipboard")]
 public abstract partial class BarItem : ObservableObject
 {
     [ObservableProperty] private string _typeKey     = string.Empty;
+    [ObservableProperty] private bool _bypassIconTint;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]
     private ItemPositionAnchor _positionAnchor;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PositionSummary))]

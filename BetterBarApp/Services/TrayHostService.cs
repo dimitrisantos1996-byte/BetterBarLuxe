@@ -17,6 +17,7 @@ public sealed record TrayIconSnapshot(
     string Identifier, bool IsPinned, int PinOrder)
 {
     public uint OwnerProcessId { get; init; }
+    public uint OwnerThreadId { get; init; }
 }
 
 /// <summary>
@@ -227,10 +228,10 @@ public static class TrayHostService
                 if (o is NotifyIcon ni && !ni.IsHidden)
                 {
                     ImageSource? icon = FrozenFor(ni);
-                    GetWindowThreadProcessId(ni.HWnd, out uint processId);
+                    uint threadId = GetWindowThreadProcessId(ni.HWnd, out uint processId);
                     list.Add(new TrayIconSnapshot(ni, icon, ni.Title ?? "",
                         ni.GUID.ToString(), ni.Identifier, ni.IsPinned, ni.PinOrder)
-                    { OwnerProcessId = processId });
+                    { OwnerProcessId = processId, OwnerThreadId = threadId });
                 }
 
         _snapshot = list;

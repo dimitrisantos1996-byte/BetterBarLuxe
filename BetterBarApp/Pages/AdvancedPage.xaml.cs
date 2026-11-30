@@ -20,11 +20,48 @@ public partial class AdvancedPage : Page
         AdaptiveFullscreenToggle.IsChecked = AppPrefs.AdaptiveFullscreenPerformance;
         CursorMonitorToggle.IsChecked = AppPrefs.OpenWindowsOnCursorMonitor;
         RenderingModeCombo.SelectedIndex = (int)AppPrefs.RenderingMode;
+        SpotifyMediaIntegrationToggle.IsChecked=AppPrefs.SpotifyMediaIntegration;
+        XenonMediaIntegrationToggle.IsChecked=AppPrefs.XenonMediaIntegration;
+        ChromeMediaIntegrationToggle.IsChecked=AppPrefs.ChromeMediaIntegration;
+        EdgeMediaIntegrationToggle.IsChecked=AppPrefs.EdgeMediaIntegration;
+        FirefoxMediaIntegrationToggle.IsChecked=AppPrefs.FirefoxMediaIntegration;
+        BraveMediaIntegrationToggle.IsChecked=AppPrefs.BraveMediaIntegration;
+        MediaMiniPlayerTopmostToggle.IsChecked=AppPrefs.MediaMiniPlayerTopmost;
+        MediaFallbackCombo.SelectedIndex=(int)AppPrefs.MediaIntegrationFallback;
+        MediaIntegrationStatus.Text=MediaIntegrations.LastStatus;
         _renderModeReady = true;
         RefreshResources();
         RefreshStart11Status();
         RefreshQuickSettingsStatus();
         InitUpdateCard();
+    }
+
+    private void MediaFallback_Changed(object sender,SelectionChangedEventArgs e) => MediaIntegrations_Changed(sender,e);
+    private void MediaIntegrations_Changed(object sender,RoutedEventArgs e)
+    {
+        if(!_renderModeReady) return;
+        AppPrefs.SpotifyMediaIntegration=SpotifyMediaIntegrationToggle.IsChecked==true;
+        AppPrefs.XenonMediaIntegration=XenonMediaIntegrationToggle.IsChecked==true;
+        AppPrefs.ChromeMediaIntegration=ChromeMediaIntegrationToggle.IsChecked==true;
+        AppPrefs.EdgeMediaIntegration=EdgeMediaIntegrationToggle.IsChecked==true;
+        AppPrefs.FirefoxMediaIntegration=FirefoxMediaIntegrationToggle.IsChecked==true;
+        AppPrefs.BraveMediaIntegration=BraveMediaIntegrationToggle.IsChecked==true;
+        AppPrefs.MediaMiniPlayerTopmost=MediaMiniPlayerTopmostToggle.IsChecked==true;
+        AppPrefs.MediaIntegrationFallback=(BetterBarApp.Models.MediaFallback)Math.Clamp(MediaFallbackCombo.SelectedIndex,0,2);
+        AppPrefs.Save();
+    }
+    private async void TestMediaIntegration_Click(object sender,RoutedEventArgs e)
+    {
+        if(sender is FrameworkElement button) button.IsEnabled=false;
+        try
+        {
+            var manager=await global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var session=manager.GetCurrentSession();
+            MediaIntegrationStatus.Text=session==null?"No active Windows media session.":
+                await MediaIntegrations.TestAsync(session);
+        }
+        catch { MediaIntegrationStatus.Text="Windows media session is unavailable."; }
+        finally { if(sender is FrameworkElement control) control.IsEnabled=true; }
     }
 
     private void AdaptiveFullscreen_Toggled(object sender, RoutedEventArgs e)

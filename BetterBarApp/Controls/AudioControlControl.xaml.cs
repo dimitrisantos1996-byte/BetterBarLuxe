@@ -84,7 +84,7 @@ public partial class AudioControlControl : UserControl
     private void AddChannel(AudioEndpoint endpoint, bool isSpeaker, Color meterColor, ref bool first)
     {
         var glyph = new SymbolIcon { FontSize = Math.Max(8, _item.IconSize) };
-        glyph.SetResourceReference(Control.ForegroundProperty, "BBLIconForeground");
+        glyph.SetResourceReference(Control.ForegroundProperty, IconTintService.GlyphResource(_item.BypassIconTint));
 
         var iconButton = new Button
         {

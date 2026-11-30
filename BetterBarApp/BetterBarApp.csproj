@@ -38,6 +38,12 @@
     <PackageReference Include="WPF-UI" Version="4.3.0" />
   </ItemGroup>
 
+  <!-- Same isolated shell reader in the shipped executable; the helper
+       entry point exits before WPF, Velopack and the single-instance guard. -->
+  <ItemGroup>
+    <Compile Include="..\tools\JumpListProbe\Program.cs" Link="Services\NativeJumpListWorker.cs" />
+  </ItemGroup>
+
   <!-- Ship the README so the in-app Help tab can render it (read from the assembly manifest). -->
   <ItemGroup>
     <EmbeddedResource Include="..\README.md" Link="README.md" LogicalName="BetterBarApp.README.md" />
@@ -47,6 +53,7 @@
        and menus can show it via pack://application:,,,/app.ico. -->
   <ItemGroup>
     <Resource Include="app.ico" />
+    <Resource Include="Resources\BblStart.png" />
   </ItemGroup>
 
 </Project>

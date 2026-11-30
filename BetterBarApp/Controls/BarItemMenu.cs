@@ -10,7 +10,7 @@ namespace BetterBarApp.Controls;
 /// <summary>
 /// Shared builders for the bar-item right-click menus (task buttons, launcher icons …) so every
 /// bar item gets the SAME themed look (the <c>SystemContextMenu</c> / <c>SystemMenuItem</c> /
-/// <c>SystemMenuSeparator</c> styles) and the SAME BetterBar commands at the top.
+/// <c>SystemMenuSeparator</c> styles).
 /// </summary>
 internal static class BarItemMenu
 {
@@ -19,6 +19,10 @@ internal static class BarItemMenu
     {
         var menu = new ContextMenu { PlacementTarget = placementTarget, Placement = PlacementMode.Top };
         if (owner.TryFindResource("SystemContextMenu") is Style s) menu.Style = s;
+        // WPF popups are separate HWNDs, so mouse-over alone cannot hold
+        // the originating auto-hide panel visible.
+        if ((owner as PanelWindow ?? Window.GetWindow(owner) as PanelWindow) is { } panel)
+            panel.TrackContextMenu(menu);
         return menu;
     }
 
@@ -70,12 +74,15 @@ internal static class BarItemMenu
     public static MenuItem MakePositionItem(FrameworkElement owner,BarDefinition def,BarItem item)
     {
         var panel=owner as PanelWindow ?? Window.GetWindow(owner) as PanelWindow;
-        var menu=MakeItem(owner,"Item position…");
+        var menu=MakeItem(owner,"Position");
         menu.Click+=(_,_)=>owner.Dispatcher.BeginInvoke(new Action(()=>ItemPositionWindow.Open(def,item,panel)));
         return menu;
     }
 
-    /// <summary>Adds BetterBar's own items (Settings, Restart, Exit) — placed at the TOP of every bar-item menu.</summary>
+    /// <summary>Only the bare bar and Start buttons expose app-wide commands.</summary>
+    internal static bool IncludesAppCommands(BarItem? item) => item is null or StartButtonItem;
+
+    /// <summary>Adds BetterBar's own items (Settings, Restart, Exit) for app-wide menus.</summary>
     public static void AddBetterBarCommands(FrameworkElement owner, ContextMenu menu)
     {
         var settings = MakeItem(owner, "BBL Settings");
@@ -90,7 +97,11 @@ internal static class BarItemMenu
 
         var exit = MakeItem(owner, "Exit BBL");
         exit.Icon = SymbolGlyph(Wpf.Ui.Controls.SymbolRegular.Power24);
-        exit.Click += (_, _) => Application.Current.Shutdown();
+        exit.Click += (_, _) =>
+        {
+            PanelManager.ShutdownAll(); // preserve the bar menu's safe AppBar teardown
+            Application.Current.Shutdown();
+        };
         menu.Items.Add(exit);
     }
 }

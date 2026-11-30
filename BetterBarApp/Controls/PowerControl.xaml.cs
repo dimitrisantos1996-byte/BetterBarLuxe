@@ -51,7 +51,7 @@ public partial class PowerControl : UserControl
     private void AddButton(PowerEntry entry, ref bool first)
     {
         var icon = new SymbolIcon { Symbol = entry.Icon, FontSize = Math.Max(8, _item.IconSize) };
-        icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "BBLIconForeground");
+        icon.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, IconTintService.GlyphResource(_item.BypassIconTint));
 
         var content = new StackPanel { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Center };
         content.Children.Add(icon);

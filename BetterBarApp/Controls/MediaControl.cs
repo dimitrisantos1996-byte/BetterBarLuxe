@@ -4,6 +4,8 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BetterBarApp.Models;
+using BetterBarApp.Services;
+using BetterBarApp.Windows;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -16,6 +18,7 @@ public sealed class MediaControl : UserControl
     private readonly MediaItem _item;
     private readonly StackPanel _host;
     private readonly Image _artwork;
+    private bool _openingPlayer;
     private readonly TextBlock _title, _artist;
     private readonly Button _previous, _play, _next;
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
@@ -34,13 +37,46 @@ public sealed class MediaControl : UserControl
         _host.Margin = vertical ? new Thickness(0,margin,0,margin) : new Thickness(margin,0,margin,0);
         _artwork = new Image { Width = Math.Clamp(item.ArtworkSize,12,100), Height = Math.Clamp(item.ArtworkSize,12,100),
             Stretch = Stretch.Uniform, Margin = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
-        if (item.ShowArtwork) _host.Children.Add(_artwork);
+        if (item.ShowArtwork)
+        {
+            // Same artwork dimensions; a transparent button keeps the existing
+            // layout and also supports keyboard/accessibility activation.
+            if(item.ArtworkAction==MediaArtworkAction.None) _host.Children.Add(_artwork);
+            else
+            {
+                var artworkButton=new Button { Content=_artwork,Padding=new Thickness(0),BorderThickness=new Thickness(0),
+                    Background=Brushes.Transparent,ToolTip="Open mini-player",Focusable=false,Cursor=System.Windows.Input.Cursors.Hand };
+                artworkButton.SetResourceReference(StyleProperty,"BarIconButton");
+                System.Windows.Automation.AutomationProperties.SetName(artworkButton,"Open media player");
+                artworkButton.Click+=async (_,_)=>await OpenPlayer(_item.ArtworkAction);
+                _host.Children.Add(artworkButton);
+            }
+        }
         _title = MakeText(12, true);
         _artist = MakeText(10, false);
         if (item.ShowText && !vertical)
         {
             var text = new StackPanel { Width = Math.Clamp(item.TextWidth,50,400), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3,0,3,0) };
-            text.Children.Add(_title); text.Children.Add(_artist); _host.Children.Add(text);
+            text.Children.Add(_title); text.Children.Add(_artist);
+            if (item.TextAction == MediaArtworkAction.None) _host.Children.Add(text);
+            else
+            {
+                // One click target for both title and artist, including the
+                // surrounding text area, with the same size as passive text.
+                var textButton = new Button
+                {
+                    Content=text, Padding=new Thickness(0), BorderThickness=new Thickness(0),
+                    Background=Brushes.Transparent, Focusable=false,
+                    HorizontalContentAlignment=HorizontalAlignment.Left,
+                    VerticalContentAlignment=VerticalAlignment.Center,
+                    Cursor=System.Windows.Input.Cursors.Hand,
+                    ToolTip=item.TextAction == MediaArtworkAction.Source ? "Open source app" : "Open mini-player"
+                };
+                textButton.SetResourceReference(StyleProperty,"BarIconButton");
+                System.Windows.Automation.AutomationProperties.SetName(textButton,"Media track and artist action");
+                textButton.Click+=async (_,_)=>await OpenPlayer(_item.TextAction);
+                _host.Children.Add(textButton);
+            }
         }
         _previous = MakeButton("⏮", "Previous track", s => s.TrySkipPreviousAsync().AsTask());
         _play = MakeButton("▶", "Play or pause", s => s.TryTogglePlayPauseAsync().AsTask());
@@ -50,6 +86,15 @@ public sealed class MediaControl : UserControl
         SetIdle();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private async Task OpenPlayer(MediaArtworkAction action)
+    {
+        if(action==MediaArtworkAction.None || _openingPlayer || _session is not { } session) return;
+        _openingPlayer=true;
+        try { await MediaIntegrations.OpenAsync(action,session,this,_title.Text,_artist.Text,_artwork.Source); }
+        catch { }
+        finally { _openingPlayer=false; }
     }
 
     private static TextBlock MakeText(int size, bool bold)
@@ -201,7 +246,7 @@ public sealed class MediaControl : UserControl
         }
     }
 
-    private static async Task<BitmapSource?> ReadArtwork(IRandomAccessStreamReference reference, int size)
+    internal static async Task<BitmapSource?> ReadArtwork(IRandomAccessStreamReference reference, int size)
     {
         try
         {

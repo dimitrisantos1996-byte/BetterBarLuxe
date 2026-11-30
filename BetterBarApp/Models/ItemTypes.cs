@@ -13,5 +13,6 @@ public static class ItemTypes
     public const string Power         = "Power";
     public const string ShowDesktop = "ShowDesktop";
     public const string Media = "Media";
+    public const string Clipboard = "Clipboard";
     public const string Weather       = "Weather";
 }

@@ -9,6 +9,8 @@ public partial class StartButtonItem : BarItem
     {
         TypeKey     = ItemTypes.StartButton;
         DisplayName = "Start Button";
+        // Preserve the full-colour bundled BBL logo by default.
+        BypassIconTint = true;
     }
 
     /// <summary>Whether this button opens Start11/Windows or the built-in BBL menu.</summary>
@@ -23,6 +25,9 @@ public partial class StartButtonItem : BarItem
 
     // The button on the bar, independent of the menu's row icons.
     [ObservableProperty] private StartButtonIconKind _buttonIcon = StartButtonIconKind.Bbl;
+    // 0 retains the original automatic (bar thickness minus margin) sizing.
+    // This is independent of IconSize, which belongs to the Start menu rows.
+    [ObservableProperty] private int _buttonIconWidth;
     // A bounded PNG stored in settings, so a copied/exported bar does not depend on the source file.
     [ObservableProperty] private string _customIconPng = string.Empty;
     [ObservableProperty] private string _customIconName = string.Empty;

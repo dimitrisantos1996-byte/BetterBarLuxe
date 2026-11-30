@@ -14,18 +14,41 @@ public static class StartButtonIcons
     private const int MaxSide = 256;
     private const int MaxEncodedLength = 500_000;
 
+    private static BitmapSource? _brand;
+    private static BitmapSource? Brand()
+    {
+        if (_brand != null) return _brand;
+        try
+        {
+            var resource = Application.GetResourceStream(new Uri("pack://application:,,,/Resources/BblStart.png"));
+            if (resource == null) return null;
+            using var stream = resource.Stream;
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return _brand = image;
+        }
+        catch { return null; }
+    }
+
     public static FrameworkElement Create(StartButtonItem item)
     {
-        if (item.ButtonIcon == StartButtonIconKind.Custom && Decode(item.CustomIconPng) is { } bitmap)
+        BitmapSource? bitmap = item.ButtonIcon == StartButtonIconKind.Custom
+            ? Decode(item.CustomIconPng) ?? Brand()
+            : item.ButtonIcon == StartButtonIconKind.Bbl ? Brand() : null;
+        if (bitmap != null)
         {
             var image = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            IconTintService.SetOriginal(image, bitmap);
+            IconTintService.SetOriginal(image, bitmap, item.BypassIconTint);
             return image;
         }
 
         var path = new ShapePath { Stretch = Stretch.Uniform, IsHitTestVisible = false };
-        path.SetResourceReference(ShapePath.FillProperty, "BBLIconForeground");
+        path.SetResourceReference(ShapePath.FillProperty, IconTintService.GlyphResource(item.BypassIconTint));
         string? data = item.ButtonIcon switch
         {
             StartButtonIconKind.Windows => "M0,0 H46 V46 H0 Z M54,0 H100 V46 H54 Z M0,54 H46 V100 H0 Z M54,54 H100 V100 H54 Z",

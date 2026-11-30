@@ -1,6 +1,10 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Threading;
 using System.Windows.Input;
 using BetterBarApp.Models;
 using BetterBarApp.Services;
@@ -46,11 +50,21 @@ public partial class BarEditorPage : Page
         foreach (var p in PanelManager.PanelsFor(_def)) _placements.Add(p);
         PanelsList.ItemsSource = _placements;
         ItemsList.ItemsSource  = _def.Items;
+        Unloaded += (_, _) => EndItemDrag();
 
         _loaded = true;
     }
 
     private void Apply() { SettingsService.Save(); PanelManager.RefreshDefinition(_def); }
+
+    private void TintBypass_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { DataContext: BarItem item } box)
+        {
+            item.BypassIconTint = box.IsChecked == true;
+            Apply();
+        }
+    }
 
     private void Back_Click(object sender, RoutedEventArgs e) =>
         SettingsWindow.Navigate(typeof(BarsPage));
@@ -215,46 +229,156 @@ public partial class BarEditorPage : Page
         }
     }
 
-    // ── Drag-and-drop reordering of items (the up/down buttons still work too) ──
-    private const string ItemDragFormat = "BarItemDrag";
-    private Point     _itemDragStart;
-    private BarItem?  _itemDragCandidate;
+    // Thumb provides real mouse capture, so leaving the small handle does
+    // not interrupt the gesture. No OLE drag, serialized payload or hit-test
+    // on nested CardControl content is needed for a same-list reorder.
+    private BarItem? _draggedItem;
+    private Point _dragOrigin;
+    private bool _dragMoved;
+    private DispatcherTimer? _dragScroll;
+    private InsertionMarker? _marker;
+    private AdornerLayer? _markerLayer;
 
-    private void Items_PreviewDown(object sender, MouseButtonEventArgs e)
+    private void Items_DragStarted(object sender, DragStartedEventArgs e)
     {
-        _itemDragStart = e.GetPosition(ItemsList);
-        // A drag can start only from the explicit handle; normal controls remain clickable.
-        _itemDragCandidate = (sender as FrameworkElement)?.DataContext as BarItem;
-    }
-
-    private void Items_PreviewMove(object sender, MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || _itemDragCandidate is null) return;
-        var diff = e.GetPosition(ItemsList) - _itemDragStart;
-        if (Math.Abs(diff.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(diff.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-
-        var item = _itemDragCandidate;
-        _itemDragCandidate = null;
-        DragDrop.DoDragDrop(ItemsList, new DataObject(ItemDragFormat, item), DragDropEffects.Move);
-    }
-
-    private void Items_DragOver(object sender, DragEventArgs e)
-    {
-        e.Effects = e.Data.GetDataPresent(ItemDragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        EndItemDrag();
+        if ((sender as FrameworkElement)?.DataContext is not BarItem item ||
+            !_def.Items.Contains(item)) return;
+        _draggedItem = item;
+        _dragOrigin = Mouse.GetPosition(PageScroll);
+        _dragMoved = false;
         e.Handled = true;
     }
 
-    private void Items_Drop(object sender, DragEventArgs e)
+    private void Items_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (e.Data.GetData(ItemDragFormat) is not BarItem dragged) return;
-        var target = (e.OriginalSource as FrameworkElement)?.DataContext as BarItem;
+        if (_draggedItem == null) return;
+        var delta = Mouse.GetPosition(PageScroll) - _dragOrigin;
+        if (!_dragMoved && Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragMoved = true;
+        if (_dragScroll == null)
+        {
+            _dragScroll = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(50) };
+            _dragScroll.Tick += DragScroll_Tick;
+            _dragScroll.Start();
+        }
+        UpdateInsertionMarker();
+        e.Handled = true;
+    }
 
-        int from = _def.Items.IndexOf(dragged);
-        int to   = target != null ? _def.Items.IndexOf(target) : _def.Items.Count - 1;
-        if (from < 0 || to < 0 || from == to) return;
+    private void DragScroll_Tick(object? sender, EventArgs e)
+    {
+        if (_draggedItem == null || Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            EndItemDrag();
+            return;
+        }
+        var p = Mouse.GetPosition(PageScroll);
+        if (p.X >= 0 && p.X <= PageScroll.ActualWidth &&
+            p.Y >= 0 && p.Y <= PageScroll.ActualHeight)
+        {
+            const double edge = 30;
+            double step = p.Y < edge ? -18 : p.Y > PageScroll.ActualHeight-edge ? 18 : 0;
+            if (step != 0)
+                PageScroll.ScrollToVerticalOffset(Math.Clamp(PageScroll.VerticalOffset+step,0,PageScroll.ScrollableHeight));
+        }
+        UpdateInsertionMarker();
+    }
 
-        _def.Items.Move(from, to);
-        Apply();
+    // An insertion slot is between rows, including before the first and after
+    // the last. Use generated containers, not the nested visual's DataContext.
+    private bool TryGetInsertion(out int slot, out double lineY)
+    {
+        slot = 0; lineY = 0;
+        if (_draggedItem == null || !_dragMoved || ItemsList.ActualWidth <= 0) return false;
+        var p = Mouse.GetPosition(ItemsList);
+        var viewport = Mouse.GetPosition(PageScroll);
+        if (p.X < 0 || p.X > ItemsList.ActualWidth ||
+            viewport.Y < 0 || viewport.Y > PageScroll.ActualHeight ||
+            viewport.X < 0 || viewport.X > PageScroll.ActualWidth) return false;
+        double lastBottom = 0;
+        for (int i=0; i<ItemsList.Items.Count; i++)
+        {
+            if (ItemsList.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement row ||
+                row.ActualHeight <= 0) return false;
+            double top = row.TranslatePoint(new Point(0,0),ItemsList).Y;
+            double bottom = top+row.ActualHeight;
+            if (p.Y < top+row.ActualHeight/2)
+            {
+                slot=i; lineY=top; return true;
+            }
+            lastBottom=bottom;
+        }
+        slot=ItemsList.Items.Count;
+        lineY=lastBottom;
+        return true;
+    }
+
+    private void UpdateInsertionMarker()
+    {
+        if (!TryGetInsertion(out int slot,out double y) ||
+            !BarItemReorder.TryGetDestination(_def.Items.Count,_def.Items.IndexOf(_draggedItem!),slot,out _))
+        {
+            RemoveInsertionMarker();
+            return;
+        }
+        if (_marker == null)
+        {
+            _markerLayer=AdornerLayer.GetAdornerLayer(ItemsList);
+            if (_markerLayer == null) return;
+            _marker=new InsertionMarker(ItemsList);
+            _markerLayer.Add(_marker);
+        }
+        _marker.LineY=y;
+        _marker.InvalidateVisual();
+    }
+
+    private void Items_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        var item=_draggedItem;
+        int from=item == null ? -1 : _def.Items.IndexOf(item);
+        int to=-1;
+        bool move=!e.Canceled && TryGetInsertion(out int slot,out _) &&
+            BarItemReorder.TryGetDestination(_def.Items.Count,from,slot,out to);
+        EndItemDrag(); // release visual state before changing the collection
+        if (move)
+        {
+            _def.Items.Move(from,to);
+            Apply();
+        }
+        e.Handled=true;
+    }
+
+    private void RemoveInsertionMarker()
+    {
+        if (_marker != null) _markerLayer?.Remove(_marker);
+        _marker=null;
+        _markerLayer=null;
+    }
+
+    private void EndItemDrag()
+    {
+        if (_dragScroll != null)
+        {
+            _dragScroll.Stop();
+            _dragScroll.Tick -= DragScroll_Tick;
+            _dragScroll=null;
+        }
+        RemoveInsertionMarker();
+        _draggedItem=null;
+        _dragMoved=false;
+    }
+
+    private sealed class InsertionMarker : Adorner
+    {
+        public double LineY { get; set; }
+        public InsertionMarker(UIElement element) : base(element) { IsHitTestVisible=false; }
+        protected override void OnRender(DrawingContext dc)
+        {
+            double y=Math.Clamp(LineY,0,AdornedElement.RenderSize.Height);
+            var brush=TryFindResource("Accent") as Brush ?? Brushes.DodgerBlue;
+            dc.DrawLine(new Pen(brush,2),new Point(1,y),new Point(Math.Max(1,AdornedElement.RenderSize.Width-1),y));
+        }
     }
 }

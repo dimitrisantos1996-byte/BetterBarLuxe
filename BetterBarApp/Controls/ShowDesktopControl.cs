@@ -18,7 +18,7 @@ public sealed class ShowDesktopControl : UserControl
             Visibility = item.ShowIcon ? Visibility.Visible : Visibility.Collapsed,
             VerticalAlignment = VerticalAlignment.Center
         };
-        glyph.SetResourceReference(Shape.StrokeProperty, "BBLIconForeground");
+        glyph.SetResourceReference(Shape.StrokeProperty, IconTintService.GlyphResource(item.BypassIconTint));
         var button = new Button { Content = glyph, Padding = new Thickness(0),
             ToolTip = "Show or restore desktop (Win+D)", Focusable = false,
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };

@@ -41,6 +41,14 @@ public static class AppPrefs
     public static bool MonitorMoveButton { get; set; }
     public static bool AdaptiveFullscreenPerformance { get; set; }
     public static bool OpenWindowsOnCursorMonitor { get; set; }
+    public static bool SpotifyMediaIntegration { get; set; } = true;
+    public static bool XenonMediaIntegration { get; set; } = true;
+    public static bool ChromeMediaIntegration { get; set; } = true;
+    public static bool EdgeMediaIntegration { get; set; } = true;
+    public static bool FirefoxMediaIntegration { get; set; } = true;
+    public static bool BraveMediaIntegration { get; set; } = true;
+    public static bool MediaMiniPlayerTopmost { get; set; } = true;
+    public static BetterBarApp.Models.MediaFallback MediaIntegrationFallback { get; set; }
     public static List<ScreenAssignment> ScreenAssignments { get; set; } = new();
     public const string DefaultMonitorMoveIconColour = "#B09AAF";
     public const string DefaultMonitorMoveBackground = "#00000000";
@@ -104,6 +112,14 @@ public static class AppPrefs
         public bool MonitorMoveButton { get; set; }
         public bool AdaptiveFullscreenPerformance { get; set; }
         public bool OpenWindowsOnCursorMonitor { get; set; }
+        public bool SpotifyMediaIntegration { get; set; } = true;
+        public bool XenonMediaIntegration { get; set; } = true;
+        public bool ChromeMediaIntegration { get; set; } = true;
+        public bool EdgeMediaIntegration { get; set; } = true;
+        public bool FirefoxMediaIntegration { get; set; } = true;
+        public bool BraveMediaIntegration { get; set; } = true;
+        public bool MediaMiniPlayerTopmost { get; set; } = true;
+        public BetterBarApp.Models.MediaFallback MediaIntegrationFallback { get; set; }
         public List<ScreenAssignment> ScreenAssignments { get; set; } = new();
         public string MonitorMoveIconColour { get; set; } = DefaultMonitorMoveIconColour;
         public string MonitorMoveBackground { get; set; } = DefaultMonitorMoveBackground;
@@ -147,6 +163,14 @@ public static class AppPrefs
                 MonitorMoveButton = model.MonitorMoveButton;
                 AdaptiveFullscreenPerformance = model.AdaptiveFullscreenPerformance;
                 OpenWindowsOnCursorMonitor = model.OpenWindowsOnCursorMonitor;
+                SpotifyMediaIntegration = model.SpotifyMediaIntegration;
+                XenonMediaIntegration = model.XenonMediaIntegration;
+                ChromeMediaIntegration = model.ChromeMediaIntegration;
+                EdgeMediaIntegration = model.EdgeMediaIntegration;
+                FirefoxMediaIntegration = model.FirefoxMediaIntegration;
+                BraveMediaIntegration = model.BraveMediaIntegration;
+                MediaMiniPlayerTopmost = model.MediaMiniPlayerTopmost;
+                MediaIntegrationFallback = model.MediaIntegrationFallback;
                 ScreenAssignments = (model.ScreenAssignments ?? new()).Where(a=>a != null && a.Number>=0 && !string.IsNullOrWhiteSpace(a.DeviceName)).GroupBy(a=>a.Number).Select(g=>g.First()).ToList();
                 MonitorMoveIconColour = model.MonitorMoveIconColour ?? DefaultMonitorMoveIconColour;
                 MonitorMoveBackground = model.MonitorMoveBackground ?? DefaultMonitorMoveBackground;
@@ -202,6 +226,14 @@ public static class AppPrefs
                     MonitorMoveButton = MonitorMoveButton,
                     AdaptiveFullscreenPerformance = AdaptiveFullscreenPerformance,
                     OpenWindowsOnCursorMonitor = OpenWindowsOnCursorMonitor,
+                    SpotifyMediaIntegration = SpotifyMediaIntegration,
+                    XenonMediaIntegration = XenonMediaIntegration,
+                    ChromeMediaIntegration = ChromeMediaIntegration,
+                    EdgeMediaIntegration = EdgeMediaIntegration,
+                    FirefoxMediaIntegration = FirefoxMediaIntegration,
+                    BraveMediaIntegration = BraveMediaIntegration,
+                    MediaMiniPlayerTopmost = MediaMiniPlayerTopmost,
+                    MediaIntegrationFallback = MediaIntegrationFallback,
                     ScreenAssignments = ScreenAssignments,
                     MonitorMoveIconColour = MonitorMoveIconColour,
                     MonitorMoveBackground = MonitorMoveBackground,

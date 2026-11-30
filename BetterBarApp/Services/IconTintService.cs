@@ -65,21 +65,28 @@ public static class IconTintService
             }));
     }
 
-    public static void SetOriginal(Image image, ImageSource? original)
+    private static readonly DependencyProperty BypassProperty =
+        DependencyProperty.RegisterAttached("Bypass", typeof(bool), typeof(IconTintService),
+            new PropertyMetadata(false));
+
+    public static string GlyphResource(bool bypass) => bypass ? "TaskBtnFg" : "BBLIconForeground";
+
+    public static void SetOriginal(Image image, ImageSource? original, bool bypass = false)
     {
         image.SetValue(OriginalSourceProperty, original);
-        image.Source = Tint(original);
+        image.SetValue(BypassProperty, bypass);
+        image.Source = Tint(original, bypass);
     }
 
     public static void Refresh(Image image)
     {
         var original = image.GetValue(OriginalSourceProperty) as ImageSource;
-        image.Source = Tint(original);
+        image.Source = Tint(original, (bool)image.GetValue(BypassProperty));
     }
 
-    public static ImageSource? Tint(ImageSource? original)
+    public static ImageSource? Tint(ImageSource? original, bool bypass = false)
     {
-        if (original == null || !AppPrefs.IconTintEnabled ||
+        if (bypass || original == null || !AppPrefs.IconTintEnabled ||
             AppPrefs.IconTintStrength <= 0) return original;
         Initialize();
 
