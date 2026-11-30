@@ -4,7 +4,7 @@
 
 - **Private development repository** (owner creates it): normal development on `develop`, self-hosted Windows runner, portable builds and local `0.8.x` preview installers in Downloads. Do not publish previews to the stable feed. Copy the tested source and private workflow to the new repository before removing the runner from this repository.
 - **Public distribution repository**: `dimitrisantos1996-byte/BetterBarLuxe`. Its owner-approved `main` is the only source for public stable releases. Do not attach personal self-hosted runners to this repository. The app's existing anonymous update URL stays unchanged.
-- The public release workflow is restricted to that exact public repository and main; a copy in the private development repository cannot publish there. The private build and probe workflows are additionally guarded by the private-repository condition. Remove those workflows from the public distribution branch once the private development copy is established.
+- The public release workflow is restricted to that exact public repository and main; a copy in the private development repository cannot publish there. The private build and probe workflows are additionally guarded by the private-repository condition. The distribution main branch omits those workflows; develop retains them for migration. After migrating, remove the old develop branch or its private workflows before publishing. Never merge the private runner workflows back to public main.
 - Only promote the reviewed source you actually intend to disclose, including GPL corresponding source and build scripts. Do not publish private config, test data, tokens, or private-only commit history accidentally.
 
 ## Before switching visibility — owner checklist
