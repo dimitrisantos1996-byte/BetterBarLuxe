@@ -1191,6 +1191,10 @@ public partial class PanelWindow : AppBarWindow
         // Separate menu instances prevent app-wide entries or item configuration
         // from leaking between successive clicks on different bar items.
         var menu = BarItemMenu.Create(this, this);
+        // The original panel menu used ContextMenu's MousePoint default.
+        // Only the panel fallback uses it; dedicated item menus keep their
+        // existing anchor. WPF constrains the popup to the clicked monitor.
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
         if (item != null)
         {
             menu.Items.Add(BarItemMenu.MakeConfigureItem(this, _def, item));
