@@ -28,6 +28,8 @@ public partial class StartButtonItem : BarItem
     // 0 retains the original automatic (bar thickness minus margin) sizing.
     // This is independent of IconSize, which belongs to the Start menu rows.
     [ObservableProperty] private int _buttonIconWidth;
+    // Signed cross-axis adjustment, only applied to vertical bars.
+    [ObservableProperty] private int _verticalHorizontalOffset;
     // A bounded PNG stored in settings, so a copied/exported bar does not depend on the source file.
     [ObservableProperty] private string _customIconPng = string.Empty;
     [ObservableProperty] private string _customIconName = string.Empty;

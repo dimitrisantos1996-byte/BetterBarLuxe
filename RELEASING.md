@@ -1,7 +1,8 @@
 # BetterBarLuxe release pipeline
 
 ## Normal owner workflow
-- Develop remains the test branch. Private local runner delivers the same portable builds to Downloads.
+- Develop remains the test branch. The private local Windows runner delivers the existing portable build first, then packages a self-contained x64 Velopack Setup.exe in a separate Downloads folder, with the full update package, matching source ZIP, license/notices and checksums. A packaging failure does not remove the portable build.
+- Local installer previews use version `0.8.<local build workflow run number>` and are never published to the stable feed. Stable main releases remain `0.9.x`, so a stable release can supersede a preview. Do not install a preview over a newer stable install. The installers are unsigned and require install/upgrade/uninstall testing; review the exact source and asset licenses before redistribution.
 - A push to main triggers **BBL installer and releases** on GitHub-hosted Windows. Restore, build, tests and packaging must pass before publishing. It produces a self-contained Windows x64 installer and full Velopack update package, with GPL license/notices included.
 - Version is `0.9.<GitHub release workflow run number>` (gaps are normal). Channel is `win`, package ID `BetterBarLuxe`. Do not change them after distribution. Full packages are intentionally used initially; no delta complexity.
 - The publish job has write permission only for the release, tags the approved main SHA, uploads to a draft and publishes after all assets upload. Superseded main jobs skip publishing. No PAT, code-signing secret, separate hosting, or public visibility change is required to create private releases.
